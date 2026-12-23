@@ -1,0 +1,26 @@
+@page "/account"
+@model AccountModel
+@{
+    ViewData["Title"] = "Hesabım";
+    ViewData["MainClass"] = "narrow";
+}
+<h1>Hesabım</h1>
+<p class="muted">@HttpContext.CurrentUser().Username olarak giriş yaptınız.</p>
+@if (Model.Changed)
+{
+    <p class="message success" role="status">Şifreniz değiştirildi. Diğer oturumlarınız kapatıldı.</p>
+}
+<div class="card">
+    <h2>Şifre değiştir</h2>
+    <partial name="_Message" model="Model.Error" />
+    <form method="post">
+        <label for="current">Mevcut şifre</label>
+        <input id="current" name="Current" type="password" autocomplete="current-password" required>
+        <label for="next">Yeni şifre</label>
+        <input id="next" name="Next" type="password" autocomplete="new-password" minlength="@AccountService.MinPasswordLength" aria-describedby="next-hint" required>
+        <p id="next-hint" class="hint">En az @AccountService.MinPasswordLength karakter. Git de bu şifreyi kullanır.</p>
+        <label for="confirm">Yeni şifre (tekrar)</label>
+        <input id="confirm" name="Confirm" type="password" autocomplete="new-password" minlength="@AccountService.MinPasswordLength" required>
+        <button type="submit">Şifreyi değiştir</button>
+    </form>
+</div>

@@ -1,14 +1,20 @@
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Unicode;
 using JustGitNet;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
 using JustGitNet.Git;
+using JustGitNet.Web;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.WebEncoders;
 
 var builder = WebApplication.CreateBuilder(args);
 var services = builder.Services;
@@ -30,11 +36,35 @@ services.AddDataProtection().SetApplicationName("JustGitNet");
 services.AddOptions<KeyManagementOptions>().Configure<IOptions<AppOptions>, ILoggerFactory>((keys, options, loggers) =>
     keys.XmlRepository = new FileSystemXmlRepository(new DirectoryInfo(options.Value.KeysPath), loggers));
 
+services.AddSingleton<TrustedNetworks>();
+services.AddOptions<ForwardedHeadersOptions>().Configure<TrustedNetworks>((forwarded, trusted) =>
+{
+    forwarded.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    forwarded.KnownProxies.Clear();
+    forwarded.KnownIPNetworks.Clear();
+    foreach (var network in trusted.All)
+    {
+        forwarded.KnownIPNetworks.Add(network);
+    }
+});
+
 services.AddSingleton(TimeProvider.System);
 services.AddSingleton<GitRunner>();
 services.AddSingleton<LoginThrottle>();
 services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 services.AddScoped<AccountService>();
+
+services.AddSessions();
+services.AddAntiforgery(antiforgery => antiforgery.Cookie.Name = "justgitnet-form");
+services.AddRazorPages(pages =>
+{
+    pages.Conventions.AuthorizeFolder("/");
+    pages.Conventions.AllowAnonymousToPage("/Login");
+    pages.Conventions.AllowAnonymousToPage("/Error");
+});
+
+// Turkish letters go out as they are; characters that matter to HTML are still encoded.
+services.Configure<WebEncoderOptions>(encoder => encoder.TextEncoderSettings = new TextEncoderSettings(UnicodeRanges.All));
 
 var app = builder.Build();
 await Startup.InitializeAsync(app.Services);
@@ -44,6 +74,30 @@ if (isAdminCommand)
     Console.OutputEncoding = Encoding.UTF8;
     return await AdminCommands.RunAsync(args, app.Services, AdminCommands.ReadPassword, Console.Out);
 }
+
+app.UseForwardedHeaders();
+app.UseSecurityHeaders();
+app.UseExceptionHandler("/error/500");
+app.UseStatusCodePagesWithReExecute("/error/{0}");
+app.Use((context, next) =>
+{
+    // git shows the status code itself; an HTML page would only get in its way.
+    if (context.Request.Path.Value!.Contains(".git/", StringComparison.OrdinalIgnoreCase)
+        && context.Features.Get<IStatusCodePagesFeature>() is { } statusPages)
+    {
+        statusPages.Enabled = false;
+    }
+
+    return next(context);
+});
+app.UseStaticFiles();
+app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapGet("/health", async (AppDbContext db, CancellationToken ct) =>
+    await db.Database.CanConnectAsync(ct) ? Results.Ok() : Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
+app.MapRazorPages();
 
 app.Run();
 return 0;

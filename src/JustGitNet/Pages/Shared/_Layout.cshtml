@@ -1,0 +1,38 @@
+@{ var user = Context.FindCurrentUser(); }
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>@(ViewData["Title"] is string title ? $"{title} · JustGitNet" : "JustGitNet")</title>
+    <link rel="icon" href="~/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true">
+    <script src="~/js/site.js" asp-append-version="true" defer></script>
+</head>
+<body>
+    <a class="skip" href="#content">İçeriğe geç</a>
+    @if (user is not null)
+    {
+        <header class="topbar">
+            <div class="topbar-inner">
+                <a class="brand" href="/"><img src="~/favicon.svg" alt="" width="22" height="22">JustGitNet</a>
+                <nav aria-label="Ana menü">
+                    @if (user.IsAdmin)
+                    {
+                        <a href="/admin/users">Kullanıcılar</a>
+                    }
+                    <a href="/account" title="Hesabım">@user.Username</a>
+                    <form method="post" action="/logout">
+                        @Html.AntiForgeryToken()
+                        <button class="link" type="submit">Çıkış</button>
+                    </form>
+                </nav>
+            </div>
+        </header>
+    }
+    <main id="content" class="@ViewData["MainClass"]">
+        @RenderBody()
+    </main>
+</body>
+</html>

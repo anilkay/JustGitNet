@@ -1,0 +1,24 @@
+@page "/login"
+@model LoginModel
+@{
+    ViewData["Title"] = "Giriş";
+    ViewData["MainClass"] = "narrow centered";
+}
+<div class="card">
+    <h1 class="brand large"><img src="~/favicon.svg" alt="" width="32" height="32">JustGitNet</h1>
+    @if (Model.NeedsFirstAdmin)
+    {
+        <div class="message">
+            <p>Henüz kullanıcı yok. İlk yöneticiyi oluşturmak için sunucuda şu komutu çalıştırın:</p>
+            <pre><code>JustGitNet admin create &lt;kullanıcı adı&gt;</code></pre>
+        </div>
+    }
+    <partial name="_Message" model="Model.Error" />
+    <form method="post">
+        <label for="username">Kullanıcı adı</label>
+        <input id="username" name="Username" value="@Model.Username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+        <label for="password">Şifre</label>
+        <input id="password" name="Password" type="password" autocomplete="current-password" required>
+        <button type="submit" class="wide">Giriş yap</button>
+    </form>
+</div>

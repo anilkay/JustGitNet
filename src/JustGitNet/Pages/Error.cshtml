@@ -1,0 +1,12 @@
+@page "/error/{code:int}"
+@model ErrorModel
+@{
+    ViewData["Title"] = Model.Heading;
+    ViewData["MainClass"] = "narrow centered";
+}
+<div class="empty">
+    <p class="error-code">@Model.Code</p>
+    <h1>@Model.Heading</h1>
+    <p class="muted">@Model.Explanation</p>
+    <p><a class="button secondary" href="/">Ana sayfaya dön</a></p>
+</div>
