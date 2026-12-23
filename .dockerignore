@@ -1,0 +1,12 @@
+.git
+.github
+.vs
+.superpowers
+docs
+tests
+deploy
+progress.md
+**/bin
+**/obj
+**/justgitnet-data
+**/*.env

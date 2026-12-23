@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Checks an image from the outside: starts it, uses it like a person would, and starts it again.
+#
+#   ENGINE=podman tests/container/smoke.sh IMAGE
+#
+# Needs podman or docker, curl and git. Everything it creates is removed at the end.
+set -euo pipefail
+
+ENGINE=${ENGINE:-podman}
+IMAGE=${1:?usage: smoke.sh IMAGE}
+PORT=${PORT:-18080}
+NAME="justgitnet-smoke-$$"
+PASSWORD="smoke-$RANDOM-$RANDOM"
+URL="http://127.0.0.1:$PORT"
+WORK=$(mktemp -d)
+
+cleanup() {
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        echo "FAILED. Container log:" >&2
+        "$ENGINE" logs "$NAME" >&2 2>/dev/null || true
+    fi
+    "$ENGINE" rm -f "$NAME" "$NAME-offline" >/dev/null 2>&1 || true
+    "$ENGINE" volume rm -f "$NAME" >/dev/null 2>&1 || true
+    rm -rf "$WORK"
+    exit "$status"
+}
+trap cleanup EXIT
+
+step() { echo "== $*"; }
+fail() { echo "$*" >&2; exit 1; }
+
+wait_healthy() {
+    for _ in $(seq 60); do
+        if "$ENGINE" exec "$1" wget -q -O /dev/null http://127.0.0.1:8080/health 2>/dev/null; then
+            return
+        fi
+        sleep 0.5
+    done
+    "$ENGINE" logs "$1" >&2 || true
+    fail "$1 did not become healthy within 30 seconds"
+}
+
+start() {
+    "$ENGINE" run -d --name "$NAME" -v "$NAME:/data" -p "127.0.0.1:$PORT:8080" "$IMAGE" >/dev/null
+    wait_healthy "$NAME"
+}
+
+# The machine's git settings and stored passwords stay out of this.
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$WORK/gitconfig" GIT_TERMINAL_PROMPT=0
+git config --global user.name smoke
+git config --global user.email smoke@example.com
+git config --global init.defaultBranch main
+
+browse() { curl -sS --fail-with-body -b "$WORK/cookies" -c "$WORK/cookies" "$@"; }
+status() { browse -o /dev/null -w '%{http_code}' "$@"; }
+token() { browse "$URL$1" | sed -n 's/.*name="__RequestVerificationToken" type="hidden" value="\([^"]*\)".*/\1/p' | head -n 1; }
+
+step "needs no network"
+"$ENGINE" run -d --name "$NAME-offline" --network none "$IMAGE" >/dev/null
+wait_healthy "$NAME-offline"
+"$ENGINE" rm -f "$NAME-offline" >/dev/null
+
+step "runs as an ordinary user"
+start
+[ "$("$ENGINE" exec "$NAME" id -u)" = 1654 ] || fail "expected user 1654"
+
+step "creates the first admin"
+printf '%s\n%s\n' "$PASSWORD" "$PASSWORD" | "$ENGINE" exec -i "$NAME" JustGitNet admin create ali
+
+step "logs in and creates a repository"
+[ "$(status "$URL/css/site.css")" = 200 ] || fail "static files are missing"
+[ "$(status "$URL/login" --data-urlencode "Username=ali" --data-urlencode "Password=$PASSWORD" \
+    --data-urlencode "__RequestVerificationToken=$(token /login)")" = 302 ] || fail "login failed"
+[ "$(status "$URL/repos/new" --data-urlencode "Name=proje" \
+    --data-urlencode "__RequestVerificationToken=$(token /repos/new)")" = 302 ] || fail "creating a repository failed"
+
+step "takes a push and serves a clone"
+REMOTE="http://ali:$PASSWORD@127.0.0.1:$PORT/ali/proje.git"
+git clone -q "$REMOTE" "$WORK/first" 2>/dev/null
+echo "merhaba" > "$WORK/first/oku.txt"
+git -C "$WORK/first" add oku.txt
+git -C "$WORK/first" commit -q -m "İlk commit"
+git -C "$WORK/first" push -q origin main
+browse "$URL/ali/proje" | grep -q "İlk commit" || fail "the commit is not on the page"
+
+step "keeps everything when the container is replaced"
+"$ENGINE" rm -f "$NAME" >/dev/null
+start
+[ "$(status "$URL/")" = 200 ] || fail "the session was lost"
+git clone -q "$REMOTE" "$WORK/second"
+[ "$(git -C "$WORK/first" rev-parse HEAD)" = "$(git -C "$WORK/second" rev-parse HEAD)" ] || fail "the commit was lost"
+
+step "OK"

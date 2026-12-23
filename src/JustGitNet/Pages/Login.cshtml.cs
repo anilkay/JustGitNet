@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace JustGitNet.Pages;
 
-public sealed class LoginModel(AccountService accounts) : PageModel
+public sealed class LoginModel(AccountService accounts, ILogger<LoginModel> logger) : PageModel
 {
     [BindProperty]
     public string? Username { get; set; }
@@ -36,6 +36,7 @@ public sealed class LoginModel(AccountService accounts) : PageModel
         if (result is { Status: LoginStatus.Success, User: { } user })
         {
             await Session.SignInAsync(HttpContext, user);
+            logger.LogInformation("{Username} logged in from {Address}", user.Username, ClientIp.Of(HttpContext));
             return Redirect(Url.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/");
         }
 
