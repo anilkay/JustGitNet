@@ -243,9 +243,9 @@ This repository contains only the application and its image. Podman Quadlet, tun
 | Health check | `wget -q -O /dev/null http://127.0.0.1:8080/health` |
 
 - TLS is terminated by a proxy in front, such as Cloudflare. The application also works without one.
-- GitHub Actions builds the image on a push to `main`. It is not published until the tests and the container check pass.
+- GitHub Actions tests every branch and checks its image. Only `main` is published, and only after the tests and the container check pass.
 - Everything in `/data` survives replacing the container. Only one container at a time may use a volume.
-- **[Decision]** The base image is `aspnet:11.0-alpine`, with only `git` and `tzdata` added. The process runs as the non-root `app` user (UID 1654).
+- **[Decision]** The base image is `aspnet:11.0-alpine`, with only `git` added. The process runs as the non-root `app` user (UID 1654).
 - `GET /health` needs no login and returns `200` if the database is reachable.
 
 **Known limit:** On its Free and Pro plans, Cloudflare refuses requests over 100 MB, and therefore large pushes, with `413`. This version does not address it; it is deferred.

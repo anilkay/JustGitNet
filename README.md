@@ -1,20 +1,130 @@
 # JustGitNet
 
-A git server that only hosts git: login, permissions, repositories, and a small page to look at commits and branches.
-No issues, no pull requests, no wiki, no CI.
+A git server that only hosts git. It offers login, permissions, repositories, and a small page to look at commits and
+branches. There are no issues, pull requests, wikis, file browser or CI, and none are planned.
 
-> **Status: under development.** It is not ready for use yet.
-
-What it will do:
+It is meant for a small team that wants its code on its own server:
 
 - `clone`, `fetch` and `push` over HTTP, with the same username and password as the web pages
-- Read and write access per repository, and rules for who may push to which branch
-- Force pushes and branch deletion only for those an admin allows
-- Commit history and branch list in the browser (the interface is in Turkish)
-- One container, one data folder, no other services
+- every repository is private; its owner gives others read or write access
+- rules for who may push to which branch, including branches that do not exist yet
+- force pushes and branch deletion only for those an admin allows
+- one container and one data folder; no database server, no internet access needed
 
-The [design](docs/superpowers/specs/2026-12-23-git-hosting-design.md) and the
-[implementation plan](docs/superpowers/plans/2026-12-23-git-hosting.md) describe it in detail.
+The web interface is in Turkish.
+
+## Try it
+
+With Podman, or with `docker` in place of `podman`:
+
+```
+podman run -d --name justgitnet -p 127.0.0.1:8085:8080 -v justgitnet-data:/data ghcr.io/anilkay/justgitnet
+podman exec -it justgitnet JustGitNet admin create ali
+```
+
+The second command asks for a password and creates the first admin. There is no default account. Open
+<http://127.0.0.1:8085>, log in and create a repository; its page shows the commands for the first push.
+
+If a password is lost: `podman exec -it justgitnet JustGitNet admin reset-password ali`
+
+## Before others can reach it
+
+**The application speaks plain HTTP, and git sends the password with every request.** Put a reverse proxy that handles
+HTTPS in front of it (Caddy, nginx, a Cloudflare tunnel, ...) and do not open port 8080 to the internet.
+
+The proxy should
+
+- send `X-Forwarded-For` and `X-Forwarded-Proto`. They are believed only on connections from loopback and private
+  networks; `TrustedProxyNetworks` changes that.
+- keep the original `Host` header, or set `PublicUrl`, so that the clone addresses on the pages are right.
+- allow large request bodies and not collect them first. In nginx: `client_max_body_size 0` and
+  `proxy_request_buffering off`.
+
+Cloudflare's Free and Pro plans refuse requests over 100 MB, so larger pushes fail there.
+
+## The image
+
+| What | Value |
+|---|---|
+| Image | `ghcr.io/anilkay/justgitnet:latest`, or a full commit id as the tag |
+| Port | 8080, plain HTTP |
+| Volume | `/data`, everything that must be kept |
+| User | `app` (UID 1654), not root |
+| Health check | `wget -q -O /dev/null http://127.0.0.1:8080/health` |
+
+Only one container at a time may use a volume. Database changes are applied at startup.
+
+## Settings
+
+All of them are optional. In a container they are environment variables such as `JustGitNet__PublicUrl`; elsewhere they
+can also go into the `JustGitNet` section of `appsettings.json`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `DataPath` | `justgitnet-data`, in the image `/data` | Database, repositories and session keys |
+| `GitPath` | `git` | The git executable |
+| `MaxPushBytes` | `2147483648` (2 GB) | Largest push, measured after decompression |
+| `PublicUrl` | taken from the request | Start of the clone addresses, e.g. `https://git.example.com` |
+| `TrustedProxyNetworks` | loopback and private networks | Networks whose forwarded headers are believed, e.g. `JustGitNet__TrustedProxyNetworks__0=10.89.0.0/24` |
+
+## Who may do what
+
+| | Read | Write | Write + force | Owner | Admin |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Look at it, `clone`, `fetch` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Push, create branches, push and delete tags | | ✓ | ✓ | ✓ | ✓ |
+| Force push, delete branches | | | ✓ | ✓ | ✓ |
+| Manage access and branch rules, delete the repository | | | | ✓ | ✓ |
+| Grant force permission, manage users | | | | | ✓ |
+
+A **branch rule** narrows this down. Only the users listed in it, the owner and admins may push to a branch it matches:
+
+| Rule | Who can push | Force |
+|---|---|---|
+| `main` | Ayşe | nobody |
+| `release/*` | Ayşe, Mehmet | Mehmet |
+| *(no rule)* | everyone with write access | those with force permission |
+
+A rule is a full branch name, or a beginning followed by `*`. The full name wins over a pattern, and a longer pattern
+over a shorter one. An empty `*` rule closes every branch that has no rule of its own. Upper and lower case are treated
+as the same. Tags have no rules.
+
+If one push contains several branches, those you may not push to are refused and the others go through. Force is the
+exception: when it is missing for any branch in the push, no branch in that push is rewritten. Push the permitted branch
+on its own.
+
+## Backup
+
+Stop the application, copy the data folder (`/data`) and start it again. A copy made while it is running may be
+inconsistent. The folder contains password hashes and session keys, so keep copies as safe as the server itself.
+
+## Run from source
+
+You need the [.NET 11 SDK](https://dotnet.microsoft.com/download) and git, on Windows or Linux.
+
+```
+dotnet run --project src/JustGitNet -- admin create ali
+dotnet run --project src/JustGitNet
+```
+
+The application listens on <http://localhost:5080> and keeps its data in `src/JustGitNet/justgitnet-data`.
+
+```
+dotnet test
+```
+
+The tests use a real git client against the running application and push a 100 MB file; they take about a minute.
+`ENGINE=podman tests/container/smoke.sh IMAGE` checks a container image.
+
+To install it without a container, run `dotnet publish src/JustGitNet -c Release -o <folder>` and start `JustGitNet` in
+that folder as a service. It then listens on port 5000 of the local machine; `ASPNETCORE_HTTP_PORTS=8080` opens another
+port on all network interfaces.
+
+The [design](docs/superpowers/specs/2026-12-23-git-hosting-design.md) explains the decisions behind all this.
+
+## Security
+
+Please report vulnerabilities [privately](SECURITY.md).
 
 ## License
 

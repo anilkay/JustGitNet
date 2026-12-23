@@ -2,7 +2,7 @@
   "profiles": {
     "JustGitNet": {
       "commandName": "Project",
-      "applicationUrl": "http://localhost:8080",
+      "applicationUrl": "http://localhost:5080",
       "environmentVariables": { "ASPNETCORE_ENVIRONMENT": "Development" }
     }
   }
