@@ -52,12 +52,14 @@ services.AddOptions<ForwardedHeadersOptions>().Configure<TrustedNetworks>((forwa
 
 services.AddSingleton(TimeProvider.System);
 services.AddSingleton<GitRunner>();
+services.AddSingleton<GitReader>();
 services.AddSingleton<LoginThrottle>();
 services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 services.AddScoped<AccountService>();
 services.AddScoped<AccessService>();
 services.AddScoped<PermissionService>();
 services.AddScoped<RepoService>();
+services.AddScoped<GitHttpHandler>();
 
 services.AddSessions();
 services.AddAntiforgery(antiforgery => antiforgery.Cookie.Name = "justgitnet-form");
@@ -102,6 +104,7 @@ app.UseAuthorization();
 
 app.MapGet("/health", async (AppDbContext db, CancellationToken ct) =>
     await db.Database.CanConnectAsync(ct) ? Results.Ok() : Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
+app.MapGitHttp();
 app.MapRazorPages();
 
 app.Run();

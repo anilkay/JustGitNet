@@ -1,5 +1,6 @@
 using JustGitNet.Accounts;
 using JustGitNet.Data;
+using JustGitNet.Git;
 using JustGitNet.Repos;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -91,6 +92,18 @@ public class AppFixture : IAsyncLifetime
             });
             return db.SaveChangesAsync();
         });
+
+    public string PathOf(Repository repo) => Path.Combine(DataPath, "repos", $"{repo.Id}.git");
+
+    /// <summary>The repository is consistent and holds no remains of an unfinished push.</summary>
+    public async Task AssertIntactAsync(Repository repo)
+    {
+        var path = PathOf(repo);
+        var check = await Services.GetRequiredService<GitRunner>().RunAsync(["--git-dir", path, "fsck", "--full"]);
+        Assert.True(check.ExitCode == 0, check.Output + check.Error);
+        Assert.Empty(Directory.GetDirectories(Path.Combine(path, "objects"), "tmp_objdir-*"));
+        Assert.Empty(Directory.GetFiles(path, "*.lock", SearchOption.AllDirectories));
+    }
 
     private sealed class Factory(string dataPath, Dictionary<string, string> settings) : WebApplicationFactory<Program>
     {
