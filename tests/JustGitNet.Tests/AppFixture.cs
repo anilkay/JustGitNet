@@ -1,6 +1,8 @@
+using JustGitNet.Accounts;
 using JustGitNet.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace JustGitNet.Tests;
@@ -49,24 +51,16 @@ public class AppFixture : IAsyncLifetime
         return await action(scope.ServiceProvider.GetRequiredService<TService>());
     }
 
-    public async Task<User> AddUserAsync(string name, string password = "parola-12345", bool admin = false)
-    {
-        return await WithServiceAsync<AppDbContext, User>(async db =>
+    public Task<User> AddUserAsync(string name, string password = "parola-12345", bool admin = false) =>
+        WithServiceAsync<IServiceProvider, User>(async services =>
         {
-            var user = new User
-            {
-                Username = name,
-                PasswordHash = password,
-                SecurityStamp = Guid.NewGuid().ToString("N"),
-                IsAdmin = admin,
-                IsActive = true,
-                CreatedAt = DateTimeOffset.UtcNow,
-            };
-            db.Users.Add(user);
-            await db.SaveChangesAsync();
-            return user;
+            var result = await services.GetRequiredService<AccountService>().CreateAsync(name, password, admin);
+            Assert.Equal(new OpResult(OpStatus.Ok), result);
+            return await services.GetRequiredService<AppDbContext>().Users.AsNoTracking().SingleAsync(u => u.Username == name);
         });
-    }
+
+    public Task<User> ReloadAsync(User user) =>
+        WithServiceAsync<AppDbContext, User>(db => db.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id));
 
     private sealed class Factory(string dataPath, Dictionary<string, string> settings) : WebApplicationFactory<Program>
     {
