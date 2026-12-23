@@ -1,0 +1,165 @@
+@page "/{owner}/{repo}/settings"
+@model SettingsModel
+@{
+    ViewData["Title"] = $"Ayarlar · {Model.FullName}";
+    ViewData["Tab"] = "settings";
+}
+<partial name="_RepoHeader" model="Model" />
+<partial name="_Message" model="Model.Error" />
+
+<section class="card" id="access">
+    <h2>Erişim</h2>
+    <p class="muted">Repo sahibi <strong>@Model.Access.Repo.Owner.Username</strong> ve yöneticiler her zaman tam yetkilidir.</p>
+    @if (Model.Grants.Count > 0)
+    {
+        <ul class="rows inset">
+            @foreach (var grant in Model.Grants)
+            {
+                <li>
+                    <strong class="row-name">@grant.User.Username</strong>
+                    <span class="tag">@(grant.Level == AccessLevel.Write ? "Yazma" : "Okuma")</span>
+                    @if (!grant.User.IsActive)
+                    {
+                        <span class="tag">devre dışı</span>
+                    }
+                    @if (grant.CanForce)
+                    {
+                        <span class="tag accent">force yetkili</span>
+                    }
+                    <span class="row-actions">
+                        @if (Model.IsAdmin && grant.Level == AccessLevel.Write)
+                        {
+                            <form method="post" asp-page-handler="SetForce">
+                                <input type="hidden" name="userId" value="@grant.UserId">
+                                <input type="hidden" name="value" value="@(grant.CanForce ? "false" : "true")">
+                                <button type="submit" class="secondary small">@(grant.CanForce ? "Force'u kaldır" : "Force ver")</button>
+                            </form>
+                        }
+                        <form method="post" asp-page-handler="SetAccess">
+                            <input type="hidden" name="username" value="@grant.User.Username">
+                            <input type="hidden" name="level" value="@(grant.Level == AccessLevel.Write ? "Read" : "Write")">
+                            <button type="submit" class="secondary small">@(grant.Level == AccessLevel.Write ? "Okumaya düşür" : "Yazma ver")</button>
+                        </form>
+                        <form method="post" asp-page-handler="RemoveAccess">
+                            <input type="hidden" name="username" value="@grant.User.Username">
+                            <button type="submit" class="secondary small" aria-label="@grant.User.Username kullanıcısının erişimini kaldır">Kaldır</button>
+                        </form>
+                    </span>
+                </li>
+            }
+        </ul>
+    }
+    <form method="post" asp-page-handler="SetAccess" class="inline-form">
+        <div>
+            <label for="username">Kullanıcı adı</label>
+            <input id="username" name="username" value="@Model.Username" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        </div>
+        <div>
+            <label for="level">İzin</label>
+            <select id="level" name="level">
+                <option value="Read">Okuma</option>
+                <option value="Write">Yazma</option>
+            </select>
+        </div>
+        <button type="submit">İzin ver</button>
+    </form>
+    <p class="hint">Force yetkisi, geçmişi değiştiren push'lara ve branch silmeye izin verir; yalnızca yönetici verebilir. Yazma izni kalkınca force yetkisi ve kurallardaki yeri de silinir.</p>
+</section>
+
+<section class="card" id="rules">
+    <h2>Branch kuralları</h2>
+    <p class="muted">Kurala uyan branch'e yalnızca kuralda seçilen kullanıcılar push yapabilir. Kuralı olmayan branch'lere yazma izni olan herkes push yapabilir.</p>
+    @foreach (var rule in Model.Rules)
+    {
+        var candidates = Model.UsersWithWriteAccess.Where(user => rule.Users.All(entry => entry.UserId != user.Id)).ToList();
+        <div class="rule">
+            <div class="rule-head">
+                <h3><code>@rule.Pattern</code></h3>
+                @if (Model.IsForMissingBranch(rule))
+                {
+                    <span class="tag">branch henüz yok</span>
+                }
+                <form method="post" asp-page-handler="RemoveRule" class="row-actions">
+                    <input type="hidden" name="ruleId" value="@rule.Id">
+                    <button type="submit" class="secondary small" aria-label="@rule.Pattern kuralını sil">Kuralı sil</button>
+                </form>
+            </div>
+            @if (rule.Users.Count == 0)
+            {
+                <p class="muted">Bu branch'lere yalnızca sahip ve yönetici push yapabilir.</p>
+            }
+            else
+            {
+                <ul class="rows inset">
+                    @foreach (var entry in rule.Users)
+                    {
+                        <li>
+                            <strong class="row-name">@entry.User.Username</strong>
+                            @if (entry.CanForce)
+                            {
+                                <span class="tag accent">force yetkili</span>
+                            }
+                            <span class="row-actions">
+                                @if (Model.IsAdmin)
+                                {
+                                    <form method="post" asp-page-handler="SetRuleForce">
+                                        <input type="hidden" name="ruleId" value="@rule.Id">
+                                        <input type="hidden" name="userId" value="@entry.UserId">
+                                        <input type="hidden" name="value" value="@(entry.CanForce ? "false" : "true")">
+                                        <button type="submit" class="secondary small">@(entry.CanForce ? "Force'u kaldır" : "Force ver")</button>
+                                    </form>
+                                }
+                                <form method="post" asp-page-handler="SetRuleUser">
+                                    <input type="hidden" name="ruleId" value="@rule.Id">
+                                    <input type="hidden" name="userId" value="@entry.UserId">
+                                    <input type="hidden" name="listed" value="false">
+                                    <button type="submit" class="secondary small" aria-label="@entry.User.Username kullanıcısını @rule.Pattern kuralından çıkar">Çıkar</button>
+                                </form>
+                            </span>
+                        </li>
+                    }
+                </ul>
+            }
+            @if (candidates.Count > 0)
+            {
+                <form method="post" asp-page-handler="SetRuleUser" class="inline-form compact">
+                    <input type="hidden" name="ruleId" value="@rule.Id">
+                    <input type="hidden" name="listed" value="true">
+                    <select name="userId" aria-label="@rule.Pattern kuralına eklenecek kullanıcı">
+                        @foreach (var user in candidates)
+                        {
+                            <option value="@user.Id">@user.Username</option>
+                        }
+                    </select>
+                    <button type="submit" class="secondary">Kurala ekle</button>
+                </form>
+            }
+        </div>
+    }
+    <form method="post" asp-page-handler="AddRule" class="inline-form">
+        <div>
+            <label for="pattern">Yeni kural</label>
+            <input id="pattern" name="pattern" value="@Model.Pattern" list="branches" maxlength="@BranchPattern.MaxLength" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="main veya release/*" aria-describedby="pattern-hint" required>
+            <datalist id="branches">
+                @foreach (var branch in Model.Branches)
+                {
+                    <option value="@branch.Name"></option>
+                }
+            </datalist>
+        </div>
+        <button type="submit">Kural ekle</button>
+    </form>
+    <p id="pattern-hint" class="hint">Tam ad (<code>main</code>) ya da sonunda <code>*</code> olan bir başlangıç (<code>release/*</code>). Branch'in var olması gerekmez. Birden çok kural uyarsa en belirgin olanı geçerlidir.</p>
+</section>
+
+<section class="card danger-zone">
+    <h2>Repoyu sil</h2>
+    <p class="muted">Tüm commit'ler, branch'ler ve izinler kalıcı olarak silinir. Geri alınamaz.</p>
+    <form method="post" asp-page-handler="Delete" class="inline-form">
+        <div>
+            <label for="confirmation">Onaylamak için <code>@Model.FullName</code> yazın</label>
+            <input id="confirmation" name="confirmation" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        </div>
+        <button type="submit" class="danger">Kalıcı olarak sil</button>
+    </form>
+</section>

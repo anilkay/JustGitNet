@@ -9,5 +9,9 @@
     <nav class="tabs" aria-label="Repo">
         <a href="@Model.Path" aria-current="@(active == "commits" ? "page" : null)">Commitler</a>
         <a href="@Model.Path/branches" aria-current="@(active == "branches" ? "page" : null)">Branch'ler (@Model.Branches.Count)</a>
+        @if (Model.Access.Level == RepoLevel.Full)
+        {
+            <a href="@Model.Path/settings" aria-current="@(active == "settings" ? "page" : null)">Ayarlar</a>
+        }
     </nav>
 </div>

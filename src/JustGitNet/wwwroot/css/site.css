@@ -133,3 +133,24 @@ button.hash:hover { background: var(--border); }
 .pager .next { margin-left: auto; }
 .card > pre { margin: .5rem 0 1rem; }
 .card > pre + .hint { margin-top: 0; }
+
+/* Settings */
+.inset { margin: 1rem 0; border: 1px solid var(--border); border-radius: 6px; }
+.inset > li { padding: .625rem .875rem; }
+.row-name { overflow-wrap: anywhere; min-width: 0; }
+.row-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-left: auto; }
+.row-actions button[type=submit], .inline-form > button[type=submit] { margin-top: 0; }
+.inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; margin-top: 1rem; }
+.inline-form > div { flex: 1 1 12rem; min-width: 0; }
+.inline-form label { margin-top: 0; }
+.inline-form.compact { margin-top: .75rem; }
+.inline-form.compact > select, .inline-form.compact > input { flex: 0 1 16rem; width: auto; min-width: 0; }
+.rule { margin-top: 1rem; padding: 1rem; border: 1px solid var(--border); border-radius: 8px; }
+.rule-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-bottom: .5rem; }
+.rule-head h3 { font-size: 1rem; min-width: 0; }
+.rule .inset { margin: .75rem 0 0; }
+.danger-zone { border-color: var(--danger); }
+.danger-zone h2 { color: var(--danger); }
+summary { width: fit-content; padding: .25rem 0; color: var(--accent); cursor: pointer; }
+.check { display: flex; align-items: flex-start; gap: .625rem; font-weight: 400; }
+.check input { flex: none; width: 1.25rem; height: 1.25rem; min-height: 0; margin: .1rem 0 0; accent-color: var(--accent-fill); }

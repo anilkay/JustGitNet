@@ -1,0 +1,55 @@
+@page "/admin/users"
+@model JustGitNet.Pages.Admin.UsersModel
+@{ ViewData["Title"] = "Kullanıcılar"; }
+<h1>Kullanıcılar</h1>
+<partial name="_Message" model="Model.Error" />
+<ul class="card rows">
+    @foreach (var user in Model.Users)
+    {
+        <li>
+            <strong class="row-name">@user.Username</strong>
+            @if (user.IsAdmin)
+            {
+                <span class="tag accent">yönetici</span>
+            }
+            @if (!user.IsActive)
+            {
+                <span class="tag">devre dışı</span>
+            }
+            <span class="row-actions">
+                <form method="post" asp-page-handler="SetAdmin">
+                    <input type="hidden" name="userId" value="@user.Id">
+                    <input type="hidden" name="value" value="@(user.IsAdmin ? "false" : "true")">
+                    <button type="submit" class="secondary small">@(user.IsAdmin ? "Yöneticiliği al" : "Yönetici yap")</button>
+                </form>
+                <form method="post" asp-page-handler="SetActive">
+                    <input type="hidden" name="userId" value="@user.Id">
+                    <input type="hidden" name="value" value="@(user.IsActive ? "false" : "true")">
+                    <button type="submit" class="secondary small">@(user.IsActive ? "Devre dışı bırak" : "Etkinleştir")</button>
+                </form>
+            </span>
+            <details class="row-detail">
+                <summary>Şifre sıfırla</summary>
+                <form method="post" asp-page-handler="ResetPassword" class="inline-form compact">
+                    <input type="hidden" name="userId" value="@user.Id">
+                    <input type="password" name="password" minlength="@AccountService.MinPasswordLength" autocomplete="new-password" aria-label="@user.Username için yeni şifre" placeholder="Yeni şifre" required>
+                    <button type="submit" class="secondary">Sıfırla</button>
+                </form>
+                <p class="hint">Kullanıcının açık oturumları kapanır.</p>
+            </details>
+        </li>
+    }
+</ul>
+<section class="card">
+    <h2>Kullanıcı ekle</h2>
+    <form method="post" asp-page-handler="Create">
+        <label for="username">Kullanıcı adı</label>
+        <input id="username" name="username" value="@Model.Username" maxlength="@Names.MaxUsernameLength" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="username-hint" required>
+        <p id="username-hint" class="hint">Küçük harf, rakam ve tire. Sonradan değiştirilemez, repo adreslerinde görünür.</p>
+        <label for="password">İlk şifre</label>
+        <input id="password" name="password" type="password" minlength="@AccountService.MinPasswordLength" autocomplete="new-password" aria-describedby="password-hint" required>
+        <p id="password-hint" class="hint">En az @AccountService.MinPasswordLength karakter. Kullanıcı bunu Hesabım sayfasından değiştirebilir.</p>
+        <label class="check"><input type="checkbox" name="isAdmin" value="true"> Yönetici: tüm repoları ve kullanıcıları yönetir</label>
+        <button type="submit">Kullanıcı ekle</button>
+    </form>
+</section>

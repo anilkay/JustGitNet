@@ -66,6 +66,7 @@ services.AddAntiforgery(antiforgery => antiforgery.Cookie.Name = "justgitnet-for
 services.AddRazorPages(pages =>
 {
     pages.Conventions.AuthorizeFolder("/");
+    pages.Conventions.AuthorizeFolder("/Admin", Session.AdminPolicy);
     pages.Conventions.AllowAnonymousToPage("/Login");
     pages.Conventions.AllowAnonymousToPage("/Error");
 });

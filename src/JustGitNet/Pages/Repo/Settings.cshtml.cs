@@ -1,0 +1,139 @@
+using JustGitNet.Access;
+using JustGitNet.Accounts;
+using JustGitNet.Data;
+using JustGitNet.Git;
+using JustGitNet.Repos;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace JustGitNet.Pages.Repo;
+
+public sealed class SettingsModel(
+    AccessService access,
+    RepoService repos,
+    GitReader reader,
+    IOptions<AppOptions> options,
+    PermissionService permissions,
+    AppDbContext db)
+    : RepoPageModel(access, repos, reader, options)
+{
+    private readonly RepoService _repos = repos;
+
+    public IReadOnlyList<RepositoryAccess> Grants { get; private set; } = [];
+
+    public IReadOnlyList<BranchRule> Rules { get; private set; } = [];
+
+    /// <summary>Force permission is shown to everyone here, but only an admin gets the buttons.</summary>
+    public bool IsAdmin => HttpContext.CurrentUser().IsAdmin;
+
+    public string? Error { get; private set; }
+
+    /// <summary>What was typed into the form that failed, so that it need not be typed again.</summary>
+    public string? Username { get; private set; }
+
+    public string? Pattern { get; private set; }
+
+    public IEnumerable<User> UsersWithWriteAccess =>
+        Grants.Where(grant => grant.Level == AccessLevel.Write).Select(grant => grant.User);
+
+    /// <summary>Usually a rule made in advance, but it also reveals a typo.</summary>
+    public bool IsForMissingBranch(BranchRule rule) =>
+        !rule.Pattern.EndsWith('*') && !Branches.Any(b => b.Name.Equals(rule.Pattern, StringComparison.OrdinalIgnoreCase));
+
+    public async Task<IActionResult> OnGetAsync(string owner, string repo, CancellationToken ct) =>
+        await RefuseAsync(owner, repo, ct) ?? await ShowAsync(ct);
+
+    public Task<IActionResult> OnPostSetAccessAsync(string owner, string repo, string? username, AccessLevel? level, CancellationToken ct)
+    {
+        Username = username;
+        return ChangeAsync(owner, repo, ct, "access", level is null
+            ? null
+            : (user, id) => permissions.SetAccessAsync(user, id, username?.Trim() ?? "", level));
+    }
+
+    public Task<IActionResult> OnPostRemoveAccessAsync(string owner, string repo, string? username, CancellationToken ct) =>
+        ChangeAsync(owner, repo, ct, "access", (user, id) => permissions.SetAccessAsync(user, id, username ?? "", level: null));
+
+    public Task<IActionResult> OnPostSetForceAsync(string owner, string repo, int userId, bool? value, CancellationToken ct) =>
+        ChangeAsync(owner, repo, ct, "access", value is not { } force
+            ? null
+            : (user, id) => permissions.SetForceAsync(user, id, userId, force));
+
+    public Task<IActionResult> OnPostAddRuleAsync(string owner, string repo, string? pattern, CancellationToken ct)
+    {
+        Pattern = pattern;
+        return ChangeAsync(owner, repo, ct, "rules", (user, id) => permissions.AddRuleAsync(user, id, pattern?.Trim() ?? ""));
+    }
+
+    public Task<IActionResult> OnPostRemoveRuleAsync(string owner, string repo, int ruleId, CancellationToken ct) =>
+        ChangeAsync(owner, repo, ct, "rules", (user, id) => permissions.RemoveRuleAsync(user, id, ruleId));
+
+    public Task<IActionResult> OnPostSetRuleUserAsync(
+        string owner, string repo, int ruleId, int userId, bool? listed, CancellationToken ct) =>
+        ChangeAsync(owner, repo, ct, "rules", listed is not { } value
+            ? null
+            : (user, id) => permissions.SetRuleUserAsync(user, id, ruleId, userId, value));
+
+    public Task<IActionResult> OnPostSetRuleForceAsync(
+        string owner, string repo, int ruleId, int userId, bool? value, CancellationToken ct) =>
+        ChangeAsync(owner, repo, ct, "rules", value is not { } force
+            ? null
+            : (user, id) => permissions.SetRuleForceAsync(user, id, ruleId, userId, force));
+
+    public async Task<IActionResult> OnPostDeleteAsync(string owner, string repo, string? confirmation, CancellationToken ct) =>
+        await RefuseAsync(owner, repo, ct)
+        ?? await AnswerAsync(await _repos.DeleteAsync(HttpContext.CurrentUser(), Access.Repo.Id, confirmation?.Trim() ?? ""), "/", ct);
+
+    /// <summary>Applies a change. It is null when the form was incomplete, which no button of the page can cause.</summary>
+    private async Task<IActionResult> ChangeAsync(
+        string owner, string repo, CancellationToken ct, string section, Func<User, int, Task<OpResult>>? change)
+    {
+        if (await RefuseAsync(owner, repo, ct) is { } refusal)
+        {
+            return refusal;
+        }
+
+        return change is null
+            ? BadRequest()
+            : await AnswerAsync(await change(HttpContext.CurrentUser(), Access.Repo.Id), $"{Path}/settings#{section}", ct);
+    }
+
+    private async Task<IActionResult> AnswerAsync(OpResult result, string next, CancellationToken ct)
+    {
+        switch (result.Status)
+        {
+            case OpStatus.Ok:
+                return Redirect(next);
+            case OpStatus.Invalid:
+                Error = result.Message;
+                return await ShowAsync(ct);
+            case OpStatus.Forbidden:
+                return StatusCode(StatusCodes.Status403Forbidden);
+            default:
+                return NotFound();
+        }
+    }
+
+    private async Task<IActionResult?> RefuseAsync(string owner, string repo, CancellationToken ct) =>
+        !await LoadAsync(owner, repo, ct) ? NotFound()
+        : Access.Level != RepoLevel.Full ? StatusCode(StatusCodes.Status403Forbidden)
+        : null;
+
+    private async Task<IActionResult> ShowAsync(CancellationToken ct)
+    {
+        var id = Access.Repo.Id;
+        Grants = await db.RepositoryAccess.AsNoTracking()
+            .Include(grant => grant.User)
+            .Where(grant => grant.RepositoryId == id)
+            .OrderBy(grant => grant.User.Username)
+            .ToListAsync(ct);
+        Rules = await db.BranchRules.AsNoTracking()
+            .Include(rule => rule.Users.OrderBy(entry => entry.User.Username))
+            .ThenInclude(entry => entry.User)
+            .Where(rule => rule.RepositoryId == id)
+            .OrderBy(rule => rule.Pattern)
+            .ToListAsync(ct);
+        return Page();
+    }
+}
