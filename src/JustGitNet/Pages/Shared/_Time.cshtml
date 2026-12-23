@@ -1,0 +1,3 @@
+@model DateTimeOffset
+@inject TimeProvider Time
+<time datetime="@Model.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)" title="@Model.UtcDateTime.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture) UTC">@RelativeTime.Format(Model, Time.GetUtcNow())</time>

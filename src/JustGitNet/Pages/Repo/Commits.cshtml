@@ -1,0 +1,65 @@
+@page "/{owner}/{repo}"
+@model CommitsModel
+@{
+    ViewData["Title"] = Model.FullName;
+    ViewData["Tab"] = "commits";
+}
+<partial name="_RepoHeader" model="Model" />
+@if (Model.Branch is not { } branch)
+{
+    <div class="card">
+        <h2>Bu repo henüz boş</h2>
+        <p class="muted">Var olan bir projeyi göndermek için:</p>
+        <pre><code>git remote add origin @Model.CloneUrl
+git push -u origin main</code></pre>
+        <p class="muted">Ya da boş repoyu clone'layıp ilk commit'i orada yapın:</p>
+        <pre><code>git clone @Model.CloneUrl</code></pre>
+        <p class="hint">Git, kullanıcı adınızı ve bu sitedeki şifrenizi sorar.</p>
+    </div>
+}
+else
+{
+    <form class="branch-picker" method="get" action="@Model.Path">
+        <label for="branch">Branch</label>
+        <select id="branch" name="branch" data-submit>
+            @foreach (var item in Model.Branches)
+            {
+                <option value="@item.Name" selected="@(item == branch)">@item.Name</option>
+            }
+        </select>
+        <button type="submit" class="secondary no-js-only">Git</button>
+    </form>
+    if (Model.Commits.Items.Count == 0)
+    {
+        <div class="card empty">
+            <h2>Bu sayfada commit yok</h2>
+            <p><a href="@Model.LinkTo(1)">İlk sayfaya dön</a></p>
+        </div>
+    }
+    else
+    {
+        <ol class="card rows commits">
+            @foreach (var commit in Model.Commits.Items)
+            {
+                <li>
+                    <span class="subject">@(commit.Subject.Length > 0 ? commit.Subject : "(mesaj yok)")</span>
+                    <span class="meta muted">
+                        <button type="button" class="hash" data-copy="@commit.Id" title="@commit.Id" aria-label="@commit.Id[..7], tam kimliği kopyala">@commit.Id[..7]</button>
+                        <span class="author">@commit.Author</span>
+                        <partial name="_Time" model="commit.CommittedAt" />
+                    </span>
+                </li>
+            }
+        </ol>
+        <nav class="pager" aria-label="Sayfalar">
+            @if (Model.PageNumber > 1)
+            {
+                <a class="button secondary" href="@Model.LinkTo(Model.PageNumber - 1)" rel="prev">← Daha yeni</a>
+            }
+            @if (Model.Commits.HasNext)
+            {
+                <a class="button secondary next" href="@Model.LinkTo(Model.PageNumber + 1)" rel="next">Daha eski →</a>
+            }
+        </nav>
+    }
+}

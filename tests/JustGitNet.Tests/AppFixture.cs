@@ -111,6 +111,7 @@ public class AppFixture : IAsyncLifetime
         {
             builder.UseSetting("JustGitNet:DataPath", dataPath);
             builder.UseSetting("Logging:LogLevel:Default", "None");
+            builder.UseSetting("Logging:LogLevel:Microsoft", "None");
             foreach (var (key, value) in settings)
             {
                 builder.UseSetting(key, value);

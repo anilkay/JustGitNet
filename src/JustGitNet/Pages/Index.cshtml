@@ -23,7 +23,7 @@ else
                 <span class="row-end muted">
                     @if (item.Repo.LastPushAt is { } pushed)
                     {
-                        <text>Son push: </text><time datetime="@pushed.ToString("O", CultureInfo.InvariantCulture)">@pushed.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)</time>
+                        <text>Son push: </text><partial name="_Time" model="pushed" />
                     }
                     else
                     {

@@ -1,9 +1,60 @@
+using System.Globalization;
+
 namespace JustGitNet.Git;
+
+public sealed record BranchInfo(string Name, string Tip, string Subject, DateTimeOffset CommittedAt, bool IsDefault);
+
+public sealed record CommitInfo(string Id, string Author, DateTimeOffset CommittedAt, string Subject);
+
+public sealed record CommitPage(IReadOnlyList<CommitInfo> Items, bool HasNext);
 
 /// <summary>Reads what the pages show from a repository.</summary>
 public sealed class GitReader(GitRunner git)
 {
     private const string BranchPrefix = "refs/heads/";
+
+    // Commits carry whatever time their author's clock or tools claim.
+    private const long MaxUnixSeconds = 253402300799;
+
+    /// <summary>The default branch first, then the most recently changed ones.</summary>
+    public async Task<IReadOnlyList<BranchInfo>> ListBranchesAsync(string repoPath, CancellationToken ct = default)
+    {
+        var head = (await RunAsync(repoPath, ct, "symbolic-ref", "HEAD")).Trim();
+        var lines = await RunAsync(
+            repoPath, ct, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(committerdate:unix)%00%(subject)", BranchPrefix);
+        return lines.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split('\0'))
+            .Select(f => new BranchInfo(f[0][BranchPrefix.Length..], f[1], f[3], ParseTime(f[2]), IsDefault: f[0] == head))
+            .OrderByDescending(branch => branch.IsDefault)
+            .ThenByDescending(branch => branch.CommittedAt)
+            .ThenBy(branch => branch.Name, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>
+    /// One page, counted from 1, of the history that ends at a commit. The tip must be an id taken from
+    /// ListBranchesAsync, never text from a user: git would read "--all" as an option.
+    /// </summary>
+    public async Task<CommitPage> ListCommitsAsync(
+        string repoPath, string tip, int page, int pageSize = 50, CancellationToken ct = default)
+    {
+        var skip = (page - 1L) * pageSize;
+        if (skip > int.MaxValue)
+        {
+            return new CommitPage([], HasNext: false);
+        }
+
+        // One more than needed tells whether another page follows.
+        const int fields = 4;
+        var output = await RunAsync(
+            repoPath, ct, "log", "-z", "--format=%H%x00%an%x00%ct%x00%s", Invariant($"--skip={skip}"), Invariant($"-n{pageSize + 1}"), tip, "--");
+        var commits = output.Split('\0')
+            .Chunk(fields)
+            .Where(f => f.Length == fields)
+            .Select(f => new CommitInfo(f[0], f[1], ParseTime(f[2]), f[3]))
+            .ToList();
+        return new CommitPage(commits.Take(pageSize).ToList(), HasNext: commits.Count > pageSize);
+    }
 
     /// <summary>
     /// Points HEAD at an existing branch if its own does not exist. Without this, a repository whose
@@ -23,6 +74,13 @@ public sealed class GitReader(GitRunner git)
         var target = preferred.FirstOrDefault(branches.Contains) ?? branches.Order(StringComparer.Ordinal).First();
         await RunAsync(repoPath, ct, "symbolic-ref", "HEAD", target);
     }
+
+    private static string Invariant(FormattableString text) => FormattableString.Invariant(text);
+
+    private static DateTimeOffset ParseTime(string unixSeconds) =>
+        long.TryParse(unixSeconds, CultureInfo.InvariantCulture, out var seconds) && seconds is >= 0 and <= MaxUnixSeconds
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+            : DateTimeOffset.UnixEpoch;
 
     private async Task<string> RunAsync(string repoPath, CancellationToken ct, params string[] args)
     {

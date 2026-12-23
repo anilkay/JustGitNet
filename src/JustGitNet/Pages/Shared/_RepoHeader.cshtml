@@ -1,0 +1,13 @@
+@model JustGitNet.Pages.Repo.RepoPageModel
+@{ var active = (string?)ViewData["Tab"]; }
+<div class="repo-head">
+    <h1><span class="muted">@Model.Access.Repo.Owner.Username /</span> <a href="@Model.Path">@Model.Access.Repo.Name</a></h1>
+    <div class="clone">
+        <code>@Model.CloneUrl</code>
+        <button type="button" class="secondary small js-only" data-copy="@Model.CloneUrl" aria-label="Clone adresini kopyala">Kopyala</button>
+    </div>
+    <nav class="tabs" aria-label="Repo">
+        <a href="@Model.Path" aria-current="@(active == "commits" ? "page" : null)">Commitler</a>
+        <a href="@Model.Path/branches" aria-current="@(active == "branches" ? "page" : null)">Branch'ler (@Model.Branches.Count)</a>
+    </nav>
+</div>

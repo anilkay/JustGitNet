@@ -1,0 +1,35 @@
+@page "/{owner}/{repo}/branches"
+@model BranchesModel
+@{
+    ViewData["Title"] = $"Branch'ler · {Model.FullName}";
+    ViewData["Tab"] = "branches";
+}
+<partial name="_RepoHeader" model="Model" />
+@if (Model.Branches.Count == 0)
+{
+    <div class="card empty">
+        <h2>Henüz branch yok</h2>
+        <p class="muted">İlk push'tan sonra burada listelenir.</p>
+    </div>
+}
+else
+{
+    <ul class="card rows">
+        @foreach (var branch in Model.Branches)
+        {
+            <li>
+                <a class="row-title" href="@Model.Path?branch=@Uri.EscapeDataString(branch.Name)">@branch.Name</a>
+                @if (branch.IsDefault)
+                {
+                    <span class="tag">varsayılan</span>
+                }
+                @if (Model.HasRule(branch.Name))
+                {
+                    <span class="tag accent" title="Bu branch'e yalnızca kuralda seçilen kullanıcılar, repo sahibi ve yöneticiler push yapabilir.">kurallı</span>
+                }
+                <span class="row-end muted"><partial name="_Time" model="branch.CommittedAt" /></span>
+                <span class="row-detail muted">@(branch.Subject.Length > 0 ? branch.Subject : "(mesaj yok)")</span>
+            </li>
+        }
+    </ul>
+}
