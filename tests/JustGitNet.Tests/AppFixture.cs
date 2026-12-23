@@ -1,5 +1,6 @@
 using JustGitNet.Accounts;
 using JustGitNet.Data;
+using JustGitNet.Repos;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -61,6 +62,35 @@ public class AppFixture : IAsyncLifetime
 
     public Task<User> ReloadAsync(User user) =>
         WithServiceAsync<AppDbContext, User>(db => db.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id));
+
+    public async Task<Repository> AddRepoAsync(User owner, string name)
+    {
+        var (result, repo) = await WithServiceAsync((RepoService repos) => repos.CreateAsync(owner, name));
+        Assert.Equal(OpResult.Ok, result);
+        repo!.Owner = owner;
+        return repo;
+    }
+
+    /// <summary>Sets access directly, including states that only an admin could reach.</summary>
+    public Task GrantAsync(Repository repo, User user, AccessLevel level, bool force = false) =>
+        WithServiceAsync(async (AppDbContext db) =>
+        {
+            await db.RepositoryAccess.Where(a => a.RepositoryId == repo.Id && a.UserId == user.Id).ExecuteDeleteAsync();
+            db.RepositoryAccess.Add(new RepositoryAccess { RepositoryId = repo.Id, UserId = user.Id, Level = level, CanForce = force });
+            return await db.SaveChangesAsync();
+        });
+
+    public Task AddRuleAsync(Repository repo, string pattern, params (User User, bool Force)[] users) =>
+        WithServiceAsync((AppDbContext db) =>
+        {
+            db.BranchRules.Add(new BranchRule
+            {
+                RepositoryId = repo.Id,
+                Pattern = pattern,
+                Users = users.Select(u => new BranchRuleUser { UserId = u.User.Id, CanForce = u.Force }).ToList(),
+            });
+            return db.SaveChangesAsync();
+        });
 
     private sealed class Factory(string dataPath, Dictionary<string, string> settings) : WebApplicationFactory<Program>
     {

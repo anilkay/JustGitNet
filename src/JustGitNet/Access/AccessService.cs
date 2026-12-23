@@ -1,0 +1,84 @@
+using JustGitNet.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace JustGitNet.Access;
+
+public enum RepoLevel
+{
+    Read,
+    Write,
+
+    /// <summary>The owner or an admin.</summary>
+    Full,
+}
+
+public sealed record RepoAccess(Repository Repo, RepoLevel Level, bool CanForce);
+
+public readonly record struct BranchRights(bool CanPush, bool CanForce);
+
+/// <summary>Answers what a user may do. The web pages and git both ask here, and nowhere else.</summary>
+public sealed class AccessService(AppDbContext db)
+{
+    /// <summary>Null both for a missing repository and for one the user may not see.</summary>
+    public async Task<RepoAccess?> FindAsync(User user, string owner, string repo, CancellationToken ct = default) =>
+        (await QueryAsync(user, db.Repositories.Where(r => r.Owner.Username == owner && r.Name == repo), ct)).SingleOrDefault();
+
+    public async Task<RepoAccess?> FindAsync(User user, int repoId, CancellationToken ct = default) =>
+        (await QueryAsync(user, db.Repositories.Where(r => r.Id == repoId), ct)).SingleOrDefault();
+
+    public async Task<IReadOnlyList<RepoAccess>> ListAsync(User user, CancellationToken ct = default) =>
+        await QueryAsync(user, db.Repositories, ct);
+
+    /// <summary>Reads the rules once and returns the answer for any branch, existing or not.</summary>
+    public async Task<Func<string, BranchRights>> BranchRightsAsync(User user, RepoAccess access, CancellationToken ct = default)
+    {
+        if (access.Level == RepoLevel.Read)
+        {
+            return _ => default;
+        }
+
+        if (access.Level == RepoLevel.Full)
+        {
+            return _ => new BranchRights(CanPush: true, CanForce: true);
+        }
+
+        var rules = await db.BranchRules.AsNoTracking()
+            .Include(r => r.Users.Where(u => u.UserId == user.Id))
+            .Where(r => r.RepositoryId == access.Repo.Id)
+            .ToListAsync(ct);
+        return branch => BranchPattern.FindBest(rules, branch) switch
+        {
+            null => new BranchRights(CanPush: true, access.CanForce),
+            { Users: [var entry] } => new BranchRights(CanPush: true, entry.CanForce),
+            _ => default,
+        };
+    }
+
+    private async Task<List<RepoAccess>> QueryAsync(User user, IQueryable<Repository> repos, CancellationToken ct)
+    {
+        var rows = await repos.AsNoTracking()
+            .Select(repo => new
+            {
+                Repo = repo,
+                repo.Owner,
+                Grant = db.RepositoryAccess.SingleOrDefault(a => a.RepositoryId == repo.Id && a.UserId == user.Id),
+            })
+            .Where(row => user.IsAdmin || row.Repo.OwnerId == user.Id || row.Grant != null)
+            .OrderBy(row => row.Owner.Username)
+            .ThenBy(row => row.Repo.Name)
+            .ToListAsync(ct);
+
+        return rows.ConvertAll(row =>
+        {
+            row.Repo.Owner = row.Owner;
+            if (user.IsAdmin || row.Repo.OwnerId == user.Id)
+            {
+                return new RepoAccess(row.Repo, RepoLevel.Full, CanForce: true);
+            }
+
+            return row.Grant!.Level == AccessLevel.Write
+                ? new RepoAccess(row.Repo, RepoLevel.Write, row.Grant.CanForce)
+                : new RepoAccess(row.Repo, RepoLevel.Read, CanForce: false);
+        });
+    }
+}

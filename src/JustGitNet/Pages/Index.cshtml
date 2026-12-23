@@ -1,2 +1,36 @@
 @page "/"
-<h1>Repolar</h1>
+@model IndexModel
+@{ ViewData["Title"] = "Repolar"; }
+<div class="page-head">
+    <h1>Repolar</h1>
+    <a class="button" href="/repos/new">Yeni repo</a>
+</div>
+@if (Model.Repos.Count == 0)
+{
+    <div class="card empty">
+        <h2>Henüz repo yok</h2>
+        <p class="muted">Bir repo oluşturun ya da bir repo sahibinden izin isteyin.</p>
+    </div>
+}
+else
+{
+    <ul class="card rows">
+        @foreach (var item in Model.Repos)
+        {
+            <li>
+                <a class="row-title" href="/@item.Repo.Owner.Username/@item.Repo.Name"><span class="muted">@item.Repo.Owner.Username/</span>@item.Repo.Name</a>
+                <span class="tag">@IndexModel.LevelName(item.Level)</span>
+                <span class="row-end muted">
+                    @if (item.Repo.LastPushAt is { } pushed)
+                    {
+                        <text>Son push: </text><time datetime="@pushed.ToString("O", CultureInfo.InvariantCulture)">@pushed.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)</time>
+                    }
+                    else
+                    {
+                        <text>Henüz push yok</text>
+                    }
+                </span>
+            </li>
+        }
+    </ul>
+}

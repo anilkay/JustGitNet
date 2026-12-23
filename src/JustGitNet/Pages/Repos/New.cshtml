@@ -1,0 +1,16 @@
+@page "/repos/new"
+@model JustGitNet.Pages.Repos.NewModel
+@{
+    ViewData["Title"] = "Yeni repo";
+    ViewData["MainClass"] = "narrow";
+}
+<h1>Yeni repo</h1>
+<div class="card">
+    <partial name="_Message" model="Model.Error" />
+    <form method="post">
+        <label for="name">Repo adı</label>
+        <input id="name" name="Name" value="@Model.Name" maxlength="@Names.MaxRepoNameLength" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="name-hint" required autofocus>
+        <p id="name-hint" class="hint">Harf, rakam, nokta, tire ve alt çizgi. Repoyu yalnızca siz ve izin verdikleriniz görür; yöneticiler tüm repoları görür.</p>
+        <button type="submit">Oluştur</button>
+    </form>
+</div>

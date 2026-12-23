@@ -90,3 +90,14 @@ main > .message { margin-bottom: 0; }
 
 .empty { text-align: center; display: grid; gap: .75rem; justify-items: center; padding: 2rem 1rem; }
 .error-code { font: 600 3rem/1 var(--mono); color: var(--muted); }
+
+/* Lists */
+.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; }
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; padding: .875rem 1.25rem; }
+.rows > li + li { border-top: 1px solid var(--border); }
+.row-title { font-weight: 600; text-decoration: none; overflow-wrap: anywhere; min-width: 0; }
+.row-title:hover { text-decoration: underline; }
+.row-title .muted { font-weight: 400; }
+.row-end { margin-left: auto; font-size: .875rem; }
+.tag { padding: .1rem .5rem; font-size: .8125rem; color: var(--muted); background: var(--surface-2); border-radius: 999px; white-space: nowrap; }
