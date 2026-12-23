@@ -14,7 +14,7 @@
 
 - Target `net11.0`. The primary deployment is a single Linux container; running without a container on Windows Server and Linux is supported too.
 - The application listens for plain HTTP only (8080). TLS belongs to the proxy in front; the application has no certificates, HTTPS redirect or HTTPS requirement.
-- The repository will be public: no secrets, real server names, personal email addresses or references to private projects. Examples use `example.com`.
+- The repository is public from the first task on, and every push is visible at once: no secrets, real server names, personal email addresses or references to private projects. Examples use `example.com`.
 - Podman Quadlet, tunnel and server configuration files do not enter this repository; they are kept elsewhere and are in `.gitignore`.
 - README, spec, plan, code comments and commit messages are in English. The interface and all messages shown to users are in Turkish.
 - No other service or internet access is needed at run time. All persistent data is in one folder (`/data`).
@@ -463,10 +463,10 @@ public static class RelativeTime { public static string Format(DateTimeOffset va
   - Pins: `docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f`, `docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9`, `docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051`, `docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8`, `actions/checkout@v4`, `actions/setup-dotnet@v4`.
 - [ ] **Step 4:** Commit: `feat: add container image and ci`
 
-### Task 10: README, final verification and public release
+### Task 10: README, final verification and release
 
 **Files:**
-- Create: `README.md`, `LICENSE` (MIT, 2026, `anilkay`), `SECURITY.md`
+- Modify: `README.md` (a short version exists since Task 1; `LICENSE` and `SECURITY.md` are done)
 - Modify: `src/JustGitNet/appsettings.json` (a `JustGitNet` section with the defaults from Task 1)
 
 - [ ] **Step 1:** Write the README in English, in this order: what it is and what it deliberately does not do, a note that the interface is in Turkish, trying it with a single `podman run` or `docker run`, `admin create`, the image's interface (the table in spec 8.1), a settings table, a warning that TLS needs a reverse proxy and that 8080 must not be exposed to the internet directly, branch rule examples and the mixed force-push limitation, backup (stop first), running from source and testing, known limits (Cloudflare's 100 MB, one sentence). Quadlet is not covered. `SECURITY.md` asks for vulnerabilities to be reported on GitHub with "Report a vulnerability".
@@ -474,6 +474,6 @@ public static class RelativeTime { public static string Format(DateTimeOffset va
 - [ ] **Step 3:** Review the pages in a browser at desktop width and at 375 px, in light and dark themes.
 - [ ] **Step 4:** Map each of the first 17 criteria in spec section 10 to a passing test; add a test for any without one. All of `dotnet test` must pass.
 - [ ] **Step 5:** Commit: `docs: add readme, license and security policy`
-- [ ] **Step 6:** Scan before going public (criterion 20). `git ls-files` contains no `.container`, `.network`, `.volume` or `.env` file, no `deploy/` and no `progress.md`. `git log --all --format='%ae %ce'` prints only `noreply` addresses. `git log --all -p` contains no personal email address, user folder path, private project name, token or private key. The private names searched for are not written into the repository. Anything found is removed from the history before publishing.
-- [ ] **Step 7:** Internal trial first. The user builds the image from the `Containerfile` on their own server, runs `smoke.sh` there and tries the application on the internal network. Nothing goes public until they say the trial is over.
-- [ ] **Step 8:** Get the user's explicit approval, then create the public GitHub repository and push. All three Actions jobs must be green (criteria 18 and 19). Enable private vulnerability reporting. Check that the image can be pulled without logging in; if not, ask the user to make the package public.
+- [ ] **Step 6:** Scan the full history once more (criterion 20; it was also scanned before the repository was made public). `git ls-files` contains no `.container`, `.network`, `.volume` or `.env` file, no `deploy/` and no `progress.md`. `git log --all --format='%ae %ce'` prints only `noreply` addresses. `git log --all -p` contains no personal email address, user folder path, private project name, token or private key. The private names searched for are not written into the repository. Anything found is removed from the history before publishing.
+- [ ] **Step 7:** Internal trial first. The user builds the image from the `Containerfile` on their own server, runs `smoke.sh` there and tries the application on the internal network. The application is not exposed to the internet until they say the trial is over.
+- [ ] **Step 8:** All three Actions jobs must be green (criteria 18 and 19). Check that the image can be pulled without logging in; if not, ask the user to make the package public.
