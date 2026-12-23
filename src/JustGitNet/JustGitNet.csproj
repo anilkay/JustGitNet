@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>JustGitNet</RootNamespace>
+    <!-- Local data created by running from source must never be published or watched. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);justgitnet-data/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

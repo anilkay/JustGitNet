@@ -1,0 +1,26 @@
+namespace JustGitNet;
+
+/// <summary>Settings from the "JustGitNet" configuration section. Every one of them has a working default.</summary>
+public sealed class AppOptions
+{
+    public const string Section = "JustGitNet";
+
+    /// <summary>Holds all persistent data. A relative path is resolved against the content root.</summary>
+    public string DataPath { get; set; } = "justgitnet-data";
+
+    public string GitPath { get; set; } = "git";
+
+    public long MaxPushBytes { get; set; } = 2147483648;
+
+    /// <summary>Base of the clone addresses shown to users. When empty, it is taken from the request.</summary>
+    public string? PublicUrl { get; set; }
+
+    /// <summary>Networks whose forwarded headers are believed. Empty means loopback and private networks.</summary>
+    public string[] TrustedProxyNetworks { get; set; } = [];
+
+    public string DatabasePath => Path.Combine(DataPath, "app.db");
+
+    public string ReposPath => Path.Combine(DataPath, "repos");
+
+    public string KeysPath => Path.Combine(DataPath, "keys");
+}

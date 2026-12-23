@@ -446,7 +446,7 @@ public static class RelativeTime { public static string Format(DateTimeOffset va
 - Consumes: `AdminCommands` (reading the password from redirected input), `/health`.
 - Produces: `ghcr.io/anilkay/justgitnet:latest`. Port 8080, volume `/data`, the `JustGitNet` command on `PATH`.
 
-**Environment:** `smoke.sh` needs Docker or Podman. If neither is available locally, it runs in GitHub Actions (Task 10, Step 7); until then this task is reported as "container not tested".
+**Environment:** `smoke.sh` needs Docker or Podman. If neither is available locally, it runs in GitHub Actions or on the user's server during the internal trial (Task 10, Steps 7 and 8); until then this task is reported as "container not tested".
 
 - [ ] **Step 1:** Write `smoke.sh` (`ENGINE=${ENGINE:-podman}`, an `IMAGE` parameter, stops at the first error, cleans up containers and volumes at the end):
   1. Starts with `--network none`; within 30 seconds `wget -q -O /dev/null http://127.0.0.1:8080/health` must succeed from inside the container.
@@ -475,4 +475,5 @@ public static class RelativeTime { public static string Format(DateTimeOffset va
 - [ ] **Step 4:** Map each of the first 17 criteria in spec section 10 to a passing test; add a test for any without one. All of `dotnet test` must pass.
 - [ ] **Step 5:** Commit: `docs: add readme, license and security policy`
 - [ ] **Step 6:** Scan before going public (criterion 20). `git ls-files` contains no `.container`, `.network`, `.volume` or `.env` file, no `deploy/` and no `progress.md`. `git log --all --format='%ae %ce'` prints only `noreply` addresses. `git log --all -p` contains no personal email address, user folder path, private project name, token or private key. The private names searched for are not written into the repository. Anything found is removed from the history before publishing.
-- [ ] **Step 7:** Get the user's explicit approval, then create the public GitHub repository and push. All three Actions jobs must be green (criteria 18 and 19). Enable private vulnerability reporting. Check that the image can be pulled without logging in; if not, ask the user to make the package public.
+- [ ] **Step 7:** Internal trial first. The user builds the image from the `Containerfile` on their own server, runs `smoke.sh` there and tries the application on the internal network. Nothing goes public until they say the trial is over.
+- [ ] **Step 8:** Get the user's explicit approval, then create the public GitHub repository and push. All three Actions jobs must be green (criteria 18 and 19). Enable private vulnerability reporting. Check that the image can be pulled without logging in; if not, ask the user to make the package public.

@@ -1,0 +1,62 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+
+namespace JustGitNet.Data;
+
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+{
+    private const string IgnoreCase = "NOCASE";
+
+    public DbSet<User> Users => Set<User>();
+    public DbSet<Repository> Repositories => Set<Repository>();
+    public DbSet<RepositoryAccess> RepositoryAccess => Set<RepositoryAccess>();
+    public DbSet<BranchRule> BranchRules => Set<BranchRule>();
+    public DbSet<BranchRuleUser> BranchRuleUsers => Set<BranchRuleUser>();
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder builder)
+    {
+        // SQLite cannot sort DateTimeOffset values, so they are stored as UTC ticks.
+        builder.Properties<DateTimeOffset>().HaveConversion<UtcTicksConverter>();
+    }
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.Entity<User>(user =>
+        {
+            user.Property(u => u.Username).UseCollation(IgnoreCase);
+            user.HasIndex(u => u.Username).IsUnique();
+        });
+
+        model.Entity<Repository>(repo =>
+        {
+            repo.Property(r => r.Name).UseCollation(IgnoreCase);
+            repo.HasIndex(r => new { r.OwnerId, r.Name }).IsUnique();
+            repo.HasOne(r => r.Owner).WithMany().HasForeignKey(r => r.OwnerId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        model.Entity<RepositoryAccess>(access =>
+        {
+            access.HasKey(a => new { a.RepositoryId, a.UserId });
+            access.HasOne<Repository>().WithMany().HasForeignKey(a => a.RepositoryId).OnDelete(DeleteBehavior.Cascade);
+            access.HasOne(a => a.User).WithMany().HasForeignKey(a => a.UserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        model.Entity<BranchRule>(rule =>
+        {
+            rule.Property(r => r.Pattern).UseCollation(IgnoreCase);
+            rule.HasIndex(r => new { r.RepositoryId, r.Pattern }).IsUnique();
+            rule.HasOne<Repository>().WithMany().HasForeignKey(r => r.RepositoryId).OnDelete(DeleteBehavior.Cascade);
+            rule.HasMany(r => r.Users).WithOne().HasForeignKey(u => u.BranchRuleId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<BranchRuleUser>(entry =>
+        {
+            entry.HasKey(u => new { u.BranchRuleId, u.UserId });
+            entry.HasOne(u => u.User).WithMany().HasForeignKey(u => u.UserId).OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private sealed class UtcTicksConverter() : ValueConverter<DateTimeOffset, long>(
+        value => value.UtcTicks,
+        ticks => new DateTimeOffset(ticks, TimeSpan.Zero));
+}
