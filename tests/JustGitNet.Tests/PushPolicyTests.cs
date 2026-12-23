@@ -1,0 +1,67 @@
+using JustGitNet.Access;
+using JustGitNet.Git;
+
+namespace JustGitNet.Tests;
+
+public class PushPolicyTests
+{
+    private static readonly string A = new('a', 40);
+    private static readonly string B = new('b', 40);
+    private static readonly string Zero = new('0', 40);
+
+    private static readonly BranchRights None = default;
+    private static readonly BranchRights Push = new(CanPush: true, CanForce: false);
+    private static readonly BranchRights Force = new(CanPush: true, CanForce: true);
+
+    private static RefCommand Update(string name) => new(A, B, name);
+
+    private static RefCommand Create(string name) => new(Zero, B, name);
+
+    private static RefCommand Delete(string name) => new(A, Zero, name);
+
+    private static PushDecision Decide(RefCommand command, BranchRights rights) => PushPolicy.Decide([command], _ => rights);
+
+    private static void AssertDenied(PushDecision decision, string refName, string message) =>
+        Assert.Equal(new DeniedRef(refName, message), Assert.Single(decision.Denied));
+
+    [Fact]
+    public void Pushing_needs_the_right_to_push()
+    {
+        AssertDenied(Decide(Update("refs/heads/main"), None), "refs/heads/main", "main branch'ine push yetkiniz yok.");
+        AssertDenied(Decide(Create("refs/heads/yeni"), None), "refs/heads/yeni", "yeni branch'ine push yetkiniz yok.");
+        Assert.Empty(Decide(Update("refs/heads/main"), Push).Denied);
+        Assert.Empty(Decide(Create("refs/heads/yeni"), Push).Denied);
+    }
+
+    [Fact]
+    public void Deleting_needs_force()
+    {
+        AssertDenied(Decide(Delete("refs/heads/dev"), None), "refs/heads/dev", "dev branch'ini silme yetkiniz yok.");
+        AssertDenied(Decide(Delete("refs/heads/dev"), Push), "refs/heads/dev", "dev branch'ini silme yetkiniz yok.");
+        Assert.Empty(Decide(Delete("refs/heads/dev"), Force).Denied);
+    }
+
+    [Fact]
+    public void Rewriting_is_allowed_only_if_every_pushed_branch_allows_it()
+    {
+        Assert.True(Decide(Update("refs/heads/dev"), Push).DenyNonFastForwards);
+        Assert.False(Decide(Update("refs/heads/dev"), Force).DenyNonFastForwards);
+        Assert.True(PushPolicy.Decide([Update("refs/heads/a"), Update("refs/heads/b")], name => name == "a" ? Force : Push).DenyNonFastForwards);
+
+        // A refused branch does not take force away from the others.
+        Assert.False(PushPolicy.Decide([Update("refs/heads/a"), Update("refs/heads/b")], name => name == "a" ? Force : None).DenyNonFastForwards);
+    }
+
+    [Fact]
+    public void Tags_follow_write_access_alone()
+    {
+        Assert.Empty(Decide(Update("refs/tags/v1"), None).Denied);
+        Assert.Empty(Decide(Delete("refs/tags/v1"), None).Denied);
+    }
+
+    [Theory]
+    [InlineData("refs/Heads/dev")]
+    [InlineData("REFS/heads/dev")]
+    public void Misspelled_branch_folder_is_refused(string name) =>
+        AssertDenied(Decide(Update(name), Force), name, "geçersiz branch adı.");
+}

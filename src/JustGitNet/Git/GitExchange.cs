@@ -20,6 +20,9 @@ public sealed class GitExchange(Process process, HttpContext context)
     /// <summary>Sent before git's own output, once there is any.</summary>
     public ReadOnlyMemory<byte> Prefix { get; init; }
 
+    /// <summary>Part of the request that was already read. git gets it before the rest.</summary>
+    public ReadOnlyMemory<byte> Head { get; init; }
+
     /// <summary>Returns git's exit code. When it throws, the process has ended.</summary>
     public async Task<int> RunAsync(Stream input)
     {
@@ -62,18 +65,21 @@ public sealed class GitExchange(Process process, HttpContext context)
     private async Task SendAsync(Stream input, CancellationToken ct)
     {
         var buffer = new byte[BufferSize];
-        int read;
-        while ((read = await input.ReadAsync(buffer, ct)) > 0)
+        var next = Head;
+        do
         {
             try
             {
-                await process.StandardInput.BaseStream.WriteAsync(buffer.AsMemory(0, read), CancellationToken.None);
+                await process.StandardInput.BaseStream.WriteAsync(next, CancellationToken.None);
             }
             catch (IOException)
             {
                 return; // git has stopped reading; its output says why.
             }
+
+            next = buffer.AsMemory(0, await input.ReadAsync(buffer, ct));
         }
+        while (next.Length > 0);
 
         CloseInput();
     }

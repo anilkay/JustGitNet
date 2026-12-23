@@ -45,8 +45,9 @@ public sealed partial class GitHttpHandler(
     // A clone or fetch request only lists commit ids.
     private const long MaxUploadPackRequest = 64 * 1024 * 1024;
 
-    // Sent by git before a large push, to find out whether the server lets it in.
-    private const int ProbeLength = 4;
+    // Every refused branch becomes an argument of the git command, whose length is limited.
+    private const int MaxDenied = 100;
+    private const int MaxDeniedNameLength = 16 * 1024;
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
@@ -64,11 +65,11 @@ public sealed partial class GitHttpHandler(
         }
 
         context.Response.ContentType = $"application/x-{service}-advertisement";
-        await ExchangeAsync(
+        await GuardAsync(context, () => ExchangeAsync(
             context,
             [service["git-".Length..], "--stateless-rpc", "--http-backend-info-refs", repos.PathOf(found.Repo.Id)],
             Stream.Null,
-            prefix: Encoding.ASCII.GetBytes($"{service.Length + 15:x4}# service={service}\n0000"));
+            prefix: Packet($"# service={service}\n") + "0000"));
     }
 
     public async Task UploadPackAsync(HttpContext context, string owner, string repo)
@@ -79,30 +80,54 @@ public sealed partial class GitHttpHandler(
         }
 
         context.Response.ContentType = $"application/x-{UploadPack}-result";
-        await ExchangeAsync(
-            context, ["upload-pack", "--stateless-rpc", repos.PathOf(found.Repo.Id)], OpenBody(context, MaxUploadPackRequest));
+        await GuardAsync(context, () => ExchangeAsync(
+            context, ["upload-pack", "--stateless-rpc", repos.PathOf(found.Repo.Id)], OpenBody(context, MaxUploadPackRequest)));
     }
 
     public async Task ReceivePackAsync(HttpContext context, string owner, string repo)
     {
-        if (await AuthorizeAsync(context, owner, repo, ReceivePack) is not var (user, found))
+        if (await AuthorizeAsync(context, owner, repo, ReceivePack) is var (user, found))
         {
+            await GuardAsync(context, () => ReceivePackAsync(context, user, found));
+        }
+    }
+
+    private async Task ReceivePackAsync(HttpContext context, User user, RepoAccess found)
+    {
+        var path = repos.PathOf(found.Repo.Id);
+        var body = OpenBody(context, options.Value.MaxPushBytes);
+        var push = await PushCommands.ReadAsync(body, context.RequestAborted);
+        var decision = PushPolicy.Decide(push.Commands, await access.BranchRightsAsync(user, found, context.RequestAborted));
+        if (decision.Denied.Count > MaxDenied || decision.Denied.Sum(d => d.RefName.Length) > MaxDeniedNameLength)
+        {
+            await RefuseAsync(context, StatusCodes.Status403Forbidden, "Bu push'taki branch'lerin çoğuna yetkiniz yok.");
             return;
         }
 
-        var path = repos.PathOf(found.Repo.Id);
-        var body = OpenBody(context, options.Value.MaxPushBytes);
-        context.Response.ContentType = $"application/x-{ReceivePack}-result";
-
         // Maintenance stays in the foreground: detached, it would outlive this request and hold the
         // repository's files open.
-        var exitCode = await ExchangeAsync(
-            context,
-            ["-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false", "receive-pack", "--stateless-rpc", path],
-            body,
-            isPush: true);
+        List<string> args = ["-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"];
+        foreach (var denied in decision.Denied)
+        {
+            args.AddRange(["-c", $"receive.hideRefs={denied.RefName}"]);
+        }
 
-        if (exitCode == 0 && body.BytesRead > ProbeLength)
+        if (decision.DenyNonFastForwards)
+        {
+            args.AddRange(["-c", "receive.denyNonFastForwards=true"]);
+        }
+
+        // Channel 2 of the side band is what git prints as "remote: ...".
+        var messages = push.SideBand
+            ? string.Concat(decision.Denied.Select(d => Packet($"\u0002JustGitNet: {d.Message}\n")))
+            : "";
+
+        context.Response.ContentType = $"application/x-{ReceivePack}-result";
+        var exitCode = await ExchangeAsync(
+            context, [.. args, "receive-pack", "--stateless-rpc", path], body, isPush: true, head: push.Raw, prefix: messages);
+
+        // Before a large push, git sends an empty one to find out whether the server lets it in.
+        if (exitCode == 0 && push.Commands.Count > decision.Denied.Count)
         {
             // The push has landed, so this is not given up when the client disconnects.
             await reader.FixHeadAsync(path, CancellationToken.None);
@@ -112,6 +137,8 @@ public sealed partial class GitHttpHandler(
             logger.LogInformation("{User} pushed to {Owner}/{Repo}", user.Username, found.Repo.Owner.Username, found.Repo.Name);
         }
     }
+
+    private static string Packet(string text) => $"{Encoding.UTF8.GetByteCount(text) + 4:x4}{text}";
 
     /// <summary>Checks the credentials and the access. When it returns null, the response is complete.</summary>
     private async Task<(User User, RepoAccess Access)?> AuthorizeAsync(HttpContext context, string owner, string repo, string service)
@@ -190,21 +217,27 @@ public sealed partial class GitHttpHandler(
             maxBytes);
     }
 
-    /// <summary>Runs git for this request. Returns its exit code, or null when the exchange failed.</summary>
-    private async Task<int?> ExchangeAsync(
-        HttpContext context, IReadOnlyList<string> args, Stream input, bool isPush = false, ReadOnlyMemory<byte> prefix = default)
+    private async Task<int> ExchangeAsync(
+        HttpContext context, IReadOnlyList<string> args, Stream input, bool isPush = false, byte[]? head = null, string prefix = "")
     {
         var protocol = context.Request.Headers["Git-Protocol"].ToString();
         using var process = git.Start(args, ProtocolPattern().IsMatch(protocol) ? protocol : null);
+        var exchange = new GitExchange(process, context) { IsPush = isPush, Head = head, Prefix = Encoding.UTF8.GetBytes(prefix) };
+        var exitCode = await exchange.RunAsync(input);
+        if (exitCode != 0 && !context.Response.HasStarted)
+        {
+            await RefuseAsync(context, StatusCodes.Status500InternalServerError, "Sunucuda git çalıştırılamadı.");
+        }
+
+        return exitCode;
+    }
+
+    /// <summary>Turns what a client can do wrong into an answer.</summary>
+    private async Task GuardAsync(HttpContext context, Func<Task> serve)
+    {
         try
         {
-            var exitCode = await new GitExchange(process, context) { IsPush = isPush, Prefix = prefix }.RunAsync(input);
-            if (exitCode != 0 && !context.Response.HasStarted)
-            {
-                await RefuseAsync(context, StatusCodes.Status500InternalServerError, "Sunucuda git çalıştırılamadı.");
-            }
-
-            return exitCode;
+            await serve();
         }
         catch (PayloadTooLargeException)
         {
@@ -218,8 +251,6 @@ public sealed partial class GitHttpHandler(
         {
             logger.LogInformation("The client disconnected during {Path}", context.Request.Path);
         }
-
-        return null;
     }
 
     private static Task EndAsync(HttpContext context, int status, string message)

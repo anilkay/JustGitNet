@@ -1,0 +1,223 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using JustGitNet.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace JustGitNet.Tests;
+
+public class BranchRuleGitTests(AppFixture app) : IClassFixture<AppFixture>, IDisposable
+{
+    private readonly List<GitClient> _clients = [];
+
+    public void Dispose() => _clients.ForEach(client => client.Dispose());
+
+    private sealed record Member(User User, GitClient Git, string Work);
+
+    private async Task<Member> CloneAsync(User user, Repository repo)
+    {
+        var git = new GitClient(app.BaseAddress, user.Username);
+        _clients.Add(git);
+        return new Member(user, git, await git.CloneAsync(repo.Owner.Username, repo.Name));
+    }
+
+    /// <summary>A repository with one commit on main and dev, and "ali" who has write access.</summary>
+    private async Task<(Repository Repo, Member Owner, Member Ali)> NewWorldAsync()
+    {
+        var id = Guid.NewGuid().ToString("N")[..8];
+        var owner = await app.AddUserAsync("s" + id);
+        var ali = await app.AddUserAsync("a" + id);
+        var repo = await app.AddRepoAsync(owner, "proje");
+        await app.GrantAsync(repo, ali, AccessLevel.Write);
+        var ownerClone = await CloneAsync(owner, repo);
+        await ownerClone.Git.CommitAsync(ownerClone.Work, "a.txt", "1", "ilk");
+        await ownerClone.Git.DoAsync(ownerClone.Work, "push", "--quiet", "origin", "main", "main:dev");
+        return (repo, ownerClone, await CloneAsync(ali, repo));
+    }
+
+    private static async Task<bool> PushAsync(Member member, params string[] args) =>
+        (await member.Git.RunAsync(member.Work, ["push", "origin", .. args])).ExitCode == 0;
+
+    /// <summary>What the server has: branch name to commit id.</summary>
+    private static async Task<Dictionary<string, string>> BranchesAsync(Member member) =>
+        (await member.Git.DoAsync(member.Work, "ls-remote", "--heads", "origin"))
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .Select(line => line.Split('\t'))
+        .ToDictionary(parts => parts[1]["refs/heads/".Length..], parts => parts[0]);
+
+    private Task ClearRulesAsync(Repository repo) =>
+        app.WithServiceAsync((AppDbContext db) => db.BranchRules.Where(r => r.RepositoryId == repo.Id).ExecuteDeleteAsync());
+
+    [Fact]
+    public async Task Rewriting_and_deleting_need_force()
+    {
+        var (repo, _, ali) = await NewWorldAsync();
+        await ali.Git.CommitAsync(ali.Work, "a.txt", "2", "ikinci");
+        Assert.True(await PushAsync(ali, "main:dev"));
+        await ali.Git.DoAsync(ali.Work, "commit", "--amend", "--quiet", "-m", "değişti");
+
+        Assert.False(await PushAsync(ali, "--force", "main:dev"));
+        Assert.False(await PushAsync(ali, ":dev"));
+
+        await app.GrantAsync(repo, ali.User, AccessLevel.Write, force: true);
+        Assert.True(await PushAsync(ali, "--force", "main:dev"));
+        Assert.True(await PushAsync(ali, ":dev"));
+        Assert.DoesNotContain("dev", (await BranchesAsync(ali)).Keys);
+
+        await app.GrantAsync(repo, ali.User, AccessLevel.Write, force: false);
+        Assert.True(await PushAsync(ali, "main:dev"));
+        Assert.False(await PushAsync(ali, ":dev"));
+    }
+
+    [Fact]
+    public async Task Refused_branch_does_not_stop_the_others()
+    {
+        var (repo, owner, ali) = await NewWorldAsync();
+        await app.AddRuleAsync(repo, "main", (owner.User, false));
+        var before = await BranchesAsync(ali);
+        await ali.Git.CommitAsync(ali.Work, "a.txt", "2", "ikinci");
+        var commit = await ali.Git.DoAsync(ali.Work, "rev-parse", "HEAD");
+
+        var push = await ali.Git.RunAsync(ali.Work, "push", "origin", "main", "main:dev");
+
+        Assert.NotEqual(0, push.ExitCode);
+        Assert.Contains("JustGitNet: main branch'ine push yetkiniz yok.", push.Error);
+        var after = await BranchesAsync(ali);
+        Assert.Equal(before["main"], after["main"]);
+        Assert.Equal(commit, after["dev"]);
+
+        await ClearRulesAsync(repo);
+        await app.AddRuleAsync(repo, "main", (ali.User, false));
+        Assert.True(await PushAsync(ali, "main"));
+    }
+
+    [Fact]
+    public async Task Empty_catch_all_rule_leaves_only_the_exception()
+    {
+        var (repo, _, ali) = await NewWorldAsync();
+        await app.AddRuleAsync(repo, "*");
+        await app.AddRuleAsync(repo, "dev", (ali.User, false));
+        await ali.Git.CommitAsync(ali.Work, "a.txt", "2", "ikinci");
+
+        Assert.True(await PushAsync(ali, "main:dev"));
+        Assert.False(await PushAsync(ali, "main:yeni"));
+        Assert.DoesNotContain("yeni", (await BranchesAsync(ali)).Keys);
+    }
+
+    [Fact]
+    public async Task Rule_works_before_and_after_its_branch_exists()
+    {
+        var (repo, _, ali) = await NewWorldAsync();
+        var veli = await app.AddUserAsync("v" + repo.Owner.Username);
+        await app.GrantAsync(repo, veli, AccessLevel.Write);
+        var listed = await CloneAsync(veli, repo);
+        await app.AddRuleAsync(repo, "release/1.0", (veli, true));
+
+        Assert.False(await PushAsync(ali, "main:refs/heads/release/1.0"));
+        Assert.True(await PushAsync(listed, "main:refs/heads/release/1.0"));
+        Assert.True(await PushAsync(listed, ":release/1.0"));
+        Assert.False(await PushAsync(ali, "main:refs/heads/release/1.0"));
+    }
+
+    [Fact]
+    public async Task Default_branch_cannot_be_deleted()
+    {
+        var (_, owner, _) = await NewWorldAsync();
+        Assert.False(await PushAsync(owner, ":main"));
+        Assert.Contains("main", (await BranchesAsync(owner)).Keys);
+    }
+
+    [Fact]
+    public async Task Owner_and_admin_need_no_place_in_a_rule()
+    {
+        var (repo, owner, _) = await NewWorldAsync();
+        var admin = await CloneAsync(await app.AddUserAsync("y" + repo.Owner.Username, admin: true), repo);
+        await app.AddRuleAsync(repo, "*");
+
+        await owner.Git.CommitAsync(owner.Work, "a.txt", "2", "ikinci");
+        Assert.True(await PushAsync(owner, "main"));
+        await admin.Git.CommitAsync(admin.Work, "a.txt", "3", "yönetici");
+        Assert.True(await PushAsync(admin, "--force", "main"));
+    }
+
+    [Fact]
+    public async Task Turkish_branch_names_are_matched_and_shown_intact()
+    {
+        var (repo, _, ali) = await NewWorldAsync();
+        await app.AddRuleAsync(repo, "özellik/*");
+
+        var push = await ali.Git.RunAsync(ali.Work, "push", "origin", "main:refs/heads/özellik/şifre");
+
+        Assert.NotEqual(0, push.ExitCode);
+        Assert.Contains("JustGitNet: özellik/şifre branch'ine push yetkiniz yok.", push.Error);
+    }
+
+    [Fact]
+    public async Task Spelling_tricks_do_not_get_past_a_rule()
+    {
+        var (repo, owner, ali) = await NewWorldAsync();
+        await app.AddRuleAsync(repo, "main");
+        await ali.Git.CommitAsync(ali.Work, "a.txt", "2", "ikinci");
+        Assert.True(await PushAsync(ali, "main:dev"));
+        var before = await BranchesAsync(ali);
+
+        foreach (var name in new[] { "refs/heads/main", "refs/heads/MAIN", "refs/Heads/main", "REFS/HEADS/main" })
+        {
+            var answer = await PostPushAsync(ali.User, repo, before["main"], before["dev"], name);
+            Assert.Contains("ng " + name, answer);
+            Assert.Equal(before, await BranchesAsync(ali));
+        }
+
+        // The same request from someone who may push shows that it was well formed.
+        Assert.Contains("ok refs/heads/main", await PostPushAsync(owner.User, repo, before["main"], before["dev"], "refs/heads/main"));
+        Assert.Equal(before["dev"], (await BranchesAsync(ali))["main"]);
+    }
+
+    [Fact]
+    public async Task Malformed_and_oversized_lists_are_refused()
+    {
+        var (repo, _, ali) = await NewWorldAsync();
+        await app.AddRuleAsync(repo, "*");
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(ali.User, repo, "0003"u8.ToArray())).StatusCode);
+
+        var many = string.Concat(Enumerable.Range(0, 101).Select(i => Packet($"{new string('0', 40)} {new string('a', 40)} refs/heads/b{i}\0report-status")));
+        Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(ali.User, repo, Encoding.ASCII.GetBytes(many + "0000"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_push_that_was_refused_entirely_is_not_the_last_push()
+    {
+        var (repo, _, ali) = await NewWorldAsync();
+        Task<DateTimeOffset?> LastPush() => app.WithServiceAsync((AppDbContext db) =>
+            db.Repositories.Where(r => r.Id == repo.Id).Select(r => r.LastPushAt).SingleAsync());
+        var before = await LastPush();
+        await app.AddRuleAsync(repo, "*");
+        await ali.Git.CommitAsync(ali.Work, "a.txt", "2", "ikinci");
+
+        Assert.False(await PushAsync(ali, "main"));
+
+        Assert.Equal(before, await LastPush());
+    }
+
+    private static string Packet(string line) => $"{Encoding.UTF8.GetByteCount(line) + 4:x4}{line}";
+
+    /// <summary>Sends an update without the git client, which would refuse to spell a branch this way.</summary>
+    private async Task<string> PostPushAsync(User user, Repository repo, string oldId, string newId, string refName)
+    {
+        byte[] emptyPack = [.. "PACK"u8, 0, 0, 0, 2, 0, 0, 0, 0];
+        byte[] body = [.. Encoding.UTF8.GetBytes(Packet($"{oldId} {newId} {refName}\0report-status") + "0000"), .. emptyPack, .. SHA1.HashData(emptyPack)];
+        var response = await PostAsync(user, repo, body);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadAsStringAsync();
+    }
+
+    private async Task<HttpResponseMessage> PostAsync(User user, Repository repo, byte[] body)
+    {
+        using var http = new HttpClient { BaseAddress = app.BaseAddress };
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(user.Username + ":parola-12345")));
+        return await http.PostAsync($"/{repo.Owner.Username}/{repo.Name}.git/git-receive-pack", new ByteArrayContent(body));
+    }
+}
