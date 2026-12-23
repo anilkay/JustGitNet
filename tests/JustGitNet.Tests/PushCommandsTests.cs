@@ -38,6 +38,12 @@ public class PushCommandsTests
         Assert.False((await Read(Packet($"{A} {B} refs/heads/main\0{capabilities}") + "0000")).SideBand);
     }
 
+    [Theory]
+    [InlineData("report-status atomic agent=git/2", true)]
+    [InlineData("report-status agent=atomic", false)]
+    public async Task Notices_an_atomic_push(string capabilities, bool expected) =>
+        Assert.Equal(expected, (await Read(Packet($"{A} {B} refs/heads/main\0{capabilities}") + "0000")).Atomic);
+
     [Fact]
     public async Task Probe_has_no_commands()
     {

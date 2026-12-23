@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text;
 using JustGitNet.Accounts;
 
 namespace JustGitNet.Tests;
@@ -53,6 +55,30 @@ public class AdminCommandsTests(AppFixture app) : IClassFixture<AppFixture>
     public async Task Reset_password_reports_an_unknown_user()
     {
         Assert.Equal(1, await Run(["admin", "reset-password", "hic-yok"], "parola-12345", "parola-12345"));
+    }
+
+    [Fact]
+    public async Task Piped_password_keeps_its_turkish_letters()
+    {
+        const string password = "şifreğüİı123";
+        var start = new ProcessStartInfo("dotnet", [typeof(AdminCommands).Assembly.Location, "admin", "create", "borulu"])
+        {
+            WorkingDirectory = AppContext.BaseDirectory,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        start.Environment["JustGitNet__DataPath"] = app.DataPath;
+        using var process = Process.Start(start)!;
+        await process.StandardInput.WriteAsync($"{password}\n{password}\n");
+        process.StandardInput.Close();
+        await process.StandardOutput.ReadToEndAsync();
+        await process.WaitForExitAsync();
+
+        Assert.Equal(0, process.ExitCode);
+        Assert.Equal(LoginStatus.Success, await Login("borulu", password));
     }
 
     [Theory]

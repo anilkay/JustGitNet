@@ -95,12 +95,21 @@ public sealed partial class GitHttpHandler(
     private async Task ReceivePackAsync(HttpContext context, User user, RepoAccess found)
     {
         var path = repos.PathOf(found.Repo.Id);
-        var body = OpenBody(context, options.Value.MaxPushBytes);
+        var body = OpenBody(context, options.Value.MaxPushBytes, mayPause: true);
         var push = await PushCommands.ReadAsync(body, context.RequestAborted);
-        var decision = PushPolicy.Decide(push.Commands, await access.BranchRightsAsync(user, found, context.RequestAborted));
+
+        // The client decides how long the list takes to arrive, so the answer from before it may be outdated.
+        if (await RefreshAsync(user, found, context.RequestAborted) is not var (currentUser, current) || current.Level < RepoLevel.Write)
+        {
+            await RefuseAsync(context, StatusCodes.Status403Forbidden, "Bu repoya push yetkiniz yok.");
+            return;
+        }
+
+        var rights = await access.BranchRightsAsync(currentUser, current, context.RequestAborted);
+        var decision = PushPolicy.Decide(push.Commands, rights, push.Atomic);
         if (decision.Denied.Count > MaxDenied || decision.Denied.Sum(d => d.RefName.Length) > MaxDeniedNameLength)
         {
-            await RefuseAsync(context, StatusCodes.Status403Forbidden, "Bu push'taki branch'lerin çoğuna yetkiniz yok.");
+            await RefuseAsync(context, StatusCodes.Status403Forbidden, "Bu push'ta yetkiniz olmayan branch'ler var.");
             return;
         }
 
@@ -137,6 +146,12 @@ public sealed partial class GitHttpHandler(
             logger.LogInformation("{User} pushed to {Owner}/{Repo}", user.Username, found.Repo.Owner.Username, found.Repo.Name);
         }
     }
+
+    private async Task<(User User, RepoAccess Access)?> RefreshAsync(User user, RepoAccess found, CancellationToken ct) =>
+        await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == user.Id && u.IsActive, ct) is { } current
+        && await access.FindAsync(current, found.Repo.Id, ct) is { } level
+            ? (current, level)
+            : null;
 
     private static string Packet(string text) => $"{Encoding.UTF8.GetByteCount(text) + 4:x4}{text}";
 
@@ -196,15 +211,15 @@ public sealed partial class GitHttpHandler(
     }
 
     /// <summary>The request body as git wrote it, limited after decompression so that a small body cannot grow without end.</summary>
-    private static LimitedStream OpenBody(HttpContext context, long maxBytes)
+    private LimitedStream OpenBody(HttpContext context, long maxBytes, bool mayPause = false)
     {
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
         {
             size.MaxRequestBodySize = null;
         }
 
-        // git can pause for a long time while it prepares the rest of a large push.
-        if (context.Features.Get<IHttpMinRequestBodyDataRateFeature>() is { } rate)
+        // git can pause for minutes while it prepares the rest of a large push. IdleTimeout still applies.
+        if (mayPause && context.Features.Get<IHttpMinRequestBodyDataRateFeature>() is { } rate)
         {
             rate.MinDataRate = null;
         }
@@ -214,7 +229,8 @@ public sealed partial class GitHttpHandler(
             "gzip".Equals(context.Request.Headers.ContentEncoding, StringComparison.OrdinalIgnoreCase)
                 ? new GZipStream(body, CompressionMode.Decompress)
                 : body,
-            maxBytes);
+            maxBytes,
+            options.Value.IdleTimeout);
     }
 
     private async Task<int> ExchangeAsync(
@@ -242,6 +258,10 @@ public sealed partial class GitHttpHandler(
         catch (PayloadTooLargeException)
         {
             await EndAsync(context, StatusCodes.Status413PayloadTooLarge, "Gönderilen veri izin verilen boyuttan büyük.");
+        }
+        catch (ClientSilentException)
+        {
+            await EndAsync(context, StatusCodes.Status408RequestTimeout, "Bağlantı uzun süre sessiz kaldı.");
         }
         catch (InvalidDataException)
         {

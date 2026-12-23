@@ -80,6 +80,12 @@ await Startup.InitializeAsync(app.Services);
 if (isAdminCommand)
 {
     Console.OutputEncoding = Encoding.UTF8;
+    if (Console.IsInputRedirected)
+    {
+        // Windows would read a piped password in its old code page and quietly store a different one.
+        Console.SetIn(new StreamReader(Console.OpenStandardInput(), Encoding.UTF8));
+    }
+
     return await AdminCommands.RunAsync(args, app.Services, AdminCommands.ReadPassword, Console.Out);
 }
 

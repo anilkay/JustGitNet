@@ -13,7 +13,7 @@ public sealed record RefCommand(string OldId, string NewId, string RefName)
 /// The list at the start of a push request. It decides who may push what, so anything git might read
 /// differently from this class is refused instead of guessed at.
 /// </summary>
-public sealed record PushCommands(IReadOnlyList<RefCommand> Commands, bool SideBand, byte[] Raw)
+public sealed record PushCommands(IReadOnlyList<RefCommand> Commands, bool SideBand, bool Atomic, byte[] Raw)
 {
     private const int MaxListBytes = 8 * 1024 * 1024;
     private const int MaxRefNameLength = 1024;
@@ -31,6 +31,7 @@ public sealed record PushCommands(IReadOnlyList<RefCommand> Commands, bool SideB
         var raw = new MemoryStream();
         var commands = new List<RefCommand>();
         var sideBand = false;
+        var atomic = false;
         try
         {
             while (await ReadPacketAsync(body, raw, ct) is { } line)
@@ -42,7 +43,12 @@ public sealed record PushCommands(IReadOnlyList<RefCommand> Commands, bool SideB
 
                 var end = line.IndexOf('\0');
                 commands.Add(ParseCommand(end < 0 ? line : line[..end]));
-                sideBand |= end >= 0 && line[(end + 1)..].Split(' ', '\n').Contains("side-band-64k");
+                if (end >= 0)
+                {
+                    var capabilities = line[(end + 1)..].Split(' ', '\n');
+                    sideBand |= capabilities.Contains("side-band-64k");
+                    atomic |= capabilities.Contains("atomic");
+                }
             }
         }
         catch (Exception error) when (error is EndOfStreamException or DecoderFallbackException)
@@ -50,7 +56,7 @@ public sealed record PushCommands(IReadOnlyList<RefCommand> Commands, bool SideB
             throw new InvalidDataException("The command list is damaged.", error);
         }
 
-        return new PushCommands(commands, sideBand, raw.ToArray());
+        return new PushCommands(commands, sideBand, atomic, raw.ToArray());
     }
 
     /// <summary>Returns the packet's text, or null for a flush packet.</summary>

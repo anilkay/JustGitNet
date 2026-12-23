@@ -16,6 +16,12 @@ public sealed class GitReader(GitRunner git)
     // Commits carry whatever time their author's clock or tools claim.
     private const long MaxUnixSeconds = 253402300799;
 
+    // The first line of a message, or a name, can be as long as its author likes.
+    private const int MaxTextLength = 200;
+
+    // As long as the longest ref name a push may contain.
+    private const int MaxFieldLength = 1024;
+
     /// <summary>The default branch first, then the most recently changed ones.</summary>
     public async Task<IReadOnlyList<BranchInfo>> ListBranchesAsync(string repoPath, CancellationToken ct = default)
     {
@@ -24,7 +30,7 @@ public sealed class GitReader(GitRunner git)
             repoPath, ct, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(committerdate:unix)%00%(subject)", BranchPrefix);
         return lines.Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(line => line.Split('\0'))
-            .Select(f => new BranchInfo(f[0][BranchPrefix.Length..], f[1], f[3], ParseTime(f[2]), IsDefault: f[0] == head))
+            .Select(f => new BranchInfo(f[0][BranchPrefix.Length..], f[1], Shorten(f[3]), ParseTime(f[2]), IsDefault: f[0] == head))
             .OrderByDescending(branch => branch.IsDefault)
             .ThenByDescending(branch => branch.CommittedAt)
             .ThenBy(branch => branch.Name, StringComparer.Ordinal)
@@ -51,7 +57,7 @@ public sealed class GitReader(GitRunner git)
         var commits = output.Split('\0')
             .Chunk(fields)
             .Where(f => f.Length == fields)
-            .Select(f => new CommitInfo(f[0], f[1], ParseTime(f[2]), f[3]))
+            .Select(f => new CommitInfo(f[0], Shorten(f[1]), ParseTime(f[2]), Shorten(f[3])))
             .ToList();
         return new CommitPage(commits.Take(pageSize).ToList(), HasNext: commits.Count > pageSize);
     }
@@ -75,6 +81,18 @@ public sealed class GitReader(GitRunner git)
         await RunAsync(repoPath, ct, "symbolic-ref", "HEAD", target);
     }
 
+    private static string Shorten(string text)
+    {
+        if (text.Length <= MaxTextLength)
+        {
+            return text;
+        }
+
+        // Not in the middle of a character that takes two places.
+        var end = char.IsHighSurrogate(text[MaxTextLength - 1]) ? MaxTextLength - 1 : MaxTextLength;
+        return text[..end] + "…";
+    }
+
     private static string Invariant(FormattableString text) => FormattableString.Invariant(text);
 
     private static DateTimeOffset ParseTime(string unixSeconds) =>
@@ -84,7 +102,7 @@ public sealed class GitReader(GitRunner git)
 
     private async Task<string> RunAsync(string repoPath, CancellationToken ct, params string[] args)
     {
-        var result = await git.RunAsync(["--git-dir", repoPath, .. args], ct);
+        var result = await git.RunAsync(["--git-dir", repoPath, .. args], ct, MaxFieldLength);
         return result.ExitCode == 0
             ? result.Output
             : throw new InvalidOperationException($"git {args[0]} failed: {result.Error.Trim()}");

@@ -12,6 +12,9 @@ public sealed class AppOptions
 
     public long MaxPushBytes { get; set; } = 2147483648;
 
+    /// <summary>How long a client may stay silent in the middle of a request before git is stopped.</summary>
+    public TimeSpan IdleTimeout { get; set; } = TimeSpan.FromMinutes(10);
+
     /// <summary>Base of the clone addresses shown to users. When empty, it is taken from the request.</summary>
     public string? PublicUrl { get; set; }
 

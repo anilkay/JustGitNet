@@ -19,7 +19,7 @@ public class PushPolicyTests
 
     private static RefCommand Delete(string name) => new(A, Zero, name);
 
-    private static PushDecision Decide(RefCommand command, BranchRights rights) => PushPolicy.Decide([command], _ => rights);
+    private static PushDecision Decide(RefCommand command, BranchRights rights) => PushPolicy.Decide([command], _ => rights, atomic: false);
 
     private static void AssertDenied(PushDecision decision, string refName, string message) =>
         Assert.Equal(new DeniedRef(refName, message), Assert.Single(decision.Denied));
@@ -46,10 +46,10 @@ public class PushPolicyTests
     {
         Assert.True(Decide(Update("refs/heads/dev"), Push).DenyNonFastForwards);
         Assert.False(Decide(Update("refs/heads/dev"), Force).DenyNonFastForwards);
-        Assert.True(PushPolicy.Decide([Update("refs/heads/a"), Update("refs/heads/b")], name => name == "a" ? Force : Push).DenyNonFastForwards);
+        Assert.True(PushPolicy.Decide([Update("refs/heads/a"), Update("refs/heads/b")], name => name == "a" ? Force : Push, atomic: false).DenyNonFastForwards);
 
         // A refused branch does not take force away from the others.
-        Assert.False(PushPolicy.Decide([Update("refs/heads/a"), Update("refs/heads/b")], name => name == "a" ? Force : None).DenyNonFastForwards);
+        Assert.False(PushPolicy.Decide([Update("refs/heads/a"), Update("refs/heads/b")], name => name == "a" ? Force : None, atomic: false).DenyNonFastForwards);
     }
 
     [Fact]
@@ -57,6 +57,18 @@ public class PushPolicyTests
     {
         Assert.Empty(Decide(Update("refs/tags/v1"), None).Denied);
         Assert.Empty(Decide(Delete("refs/tags/v1"), None).Denied);
+    }
+
+    [Fact]
+    public void Atomic_push_is_refused_as_a_whole()
+    {
+        RefCommand[] commands = [Update("refs/heads/a"), Update("refs/heads/b"), Create("refs/tags/v1")];
+
+        var decision = PushPolicy.Decide(commands, name => name == "a" ? None : Push, atomic: true);
+        Assert.Equal(["refs/heads/a", "refs/heads/b", "refs/tags/v1"], decision.Denied.Select(d => d.RefName).Order());
+
+        Assert.Empty(PushPolicy.Decide(commands, _ => Push, atomic: true).Denied);
+        Assert.Single(PushPolicy.Decide(commands, name => name == "a" ? None : Push, atomic: false).Denied);
     }
 
     [Theory]

@@ -175,6 +175,85 @@ public class BranchRuleGitTests(AppFixture app) : IClassFixture<AppFixture>, IDi
     }
 
     [Fact]
+    public async Task Replace_refs_do_not_get_past_the_force_check()
+    {
+        var (_, _, ali) = await NewWorldAsync();
+        var original = (await BranchesAsync(ali))["main"];
+        await ali.Git.DoAsync(ali.Work, "switch", "--quiet", "--orphan", "baska");
+        await ali.Git.CommitAsync(ali.Work, "b.txt", "b", "geçmiş silindi");
+        Assert.False(await PushAsync(ali, "--force", "baska:main"));
+
+        // Tells git to pretend that the unrelated commit descends from the current one.
+        await ali.Git.DoAsync(ali.Work, "replace", "--graft", "baska", original);
+        await PushAsync(ali, "refs/replace/*:refs/replace/*");
+
+        Assert.False(await PushAsync(ali, "--force", "baska:main"));
+        Assert.Equal(original, (await BranchesAsync(ali))["main"]);
+    }
+
+    [Fact]
+    public async Task Atomic_push_is_all_or_nothing()
+    {
+        var (repo, _, ali) = await NewWorldAsync();
+        await app.AddRuleAsync(repo, "main");
+        var before = await BranchesAsync(ali);
+        await ali.Git.CommitAsync(ali.Work, "a.txt", "2", "ikinci");
+        await ali.Git.DoAsync(ali.Work, "tag", "v1");
+
+        var push = await ali.Git.RunAsync(ali.Work, "push", "--atomic", "origin", "main", "main:dev", "v1");
+
+        Assert.NotEqual(0, push.ExitCode);
+        Assert.Contains("JustGitNet: main branch'ine push yetkiniz yok.", push.Error);
+        Assert.Equal(before, await BranchesAsync(ali));
+        Assert.Empty(await ali.Git.DoAsync(ali.Work, "ls-remote", "--tags", "origin"));
+        Assert.True(await PushAsync(ali, "--atomic", "main:dev", "v1"));
+    }
+
+    [Fact]
+    public async Task Access_taken_away_during_a_push_counts()
+    {
+        var (repo, _, ali) = await NewWorldAsync();
+        var tip = (await BranchesAsync(ali))["main"];
+        byte[] emptyPack = [.. "PACK"u8, 0, 0, 0, 2, 0, 0, 0, 0];
+        byte[] body = [.. Encoding.UTF8.GetBytes(Packet($"{new string('0', 40)} {tip} refs/heads/gec\0report-status") + "0000"), .. emptyPack, .. SHA1.HashData(emptyPack)];
+        var content = new PausedContent(body);
+
+        var push = PostAsync(ali.User, repo, content);
+        await content.Paused;
+        await Task.Delay(TimeSpan.FromSeconds(1)); // the server has let the request in and waits for the rest
+        await app.WithServiceAsync((AppDbContext db) => db.RepositoryAccess.Where(a => a.UserId == ali.User.Id).ExecuteDeleteAsync());
+        content.Continue();
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await push).StatusCode);
+    }
+
+    /// <summary>Sends ten bytes, then waits.</summary>
+    private sealed class PausedContent(byte[] body) : HttpContent
+    {
+        private readonly TaskCompletionSource _paused = new();
+        private readonly TaskCompletionSource _continue = new();
+
+        public Task Paused => _paused.Task;
+
+        public void Continue() => _continue.SetResult();
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            await stream.WriteAsync(body.AsMemory(0, 10));
+            await stream.FlushAsync();
+            _paused.SetResult();
+            await _continue.Task;
+            await stream.WriteAsync(body.AsMemory(10));
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = body.Length;
+            return true;
+        }
+    }
+
+    [Fact]
     public async Task Malformed_and_oversized_lists_are_refused()
     {
         var (repo, _, ali) = await NewWorldAsync();
@@ -213,11 +292,14 @@ public class BranchRuleGitTests(AppFixture app) : IClassFixture<AppFixture>, IDi
         return await response.Content.ReadAsStringAsync();
     }
 
-    private async Task<HttpResponseMessage> PostAsync(User user, Repository repo, byte[] body)
+    private Task<HttpResponseMessage> PostAsync(User user, Repository repo, byte[] body) =>
+        PostAsync(user, repo, new ByteArrayContent(body));
+
+    private async Task<HttpResponseMessage> PostAsync(User user, Repository repo, HttpContent content)
     {
         using var http = new HttpClient { BaseAddress = app.BaseAddress };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(user.Username + ":parola-12345")));
-        return await http.PostAsync($"/{repo.Owner.Username}/{repo.Name}.git/git-receive-pack", new ByteArrayContent(body));
+        return await http.PostAsync($"/{repo.Owner.Username}/{repo.Name}.git/git-receive-pack", content);
     }
 }

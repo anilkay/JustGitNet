@@ -170,6 +170,29 @@ public class GitHttpTests(AppFixture app) : IClassFixture<AppFixture>, IDisposab
     }
 
     [Fact]
+    public async Task Visitors_on_a_private_network_cannot_rename_themselves()
+    {
+        var (owner, repo) = await NewRepoAsync();
+        async Task<HttpStatusCode> Try(int attempt)
+        {
+            using var http = new HttpClient { BaseAddress = app.BaseAddress };
+            var request = new HttpRequestMessage(HttpMethod.Get, Refs(repo));
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(owner.Username + ":yanlis-parola")));
+            request.Headers.Add("X-Forwarded-For", "192.168.1.77"); // from the proxy
+            request.Headers.Add("CF-Connecting-IP", $"203.0.113.{attempt}"); // from the visitor
+            return (await http.SendAsync(request)).StatusCode;
+        }
+
+        for (var i = 1; i <= 5; i++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, await Try(i));
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Try(6));
+    }
+
+    [Fact]
     public async Task Taking_access_away_works_at_once()
     {
         var (owner, repo) = await NewRepoAsync();

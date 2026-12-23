@@ -12,7 +12,12 @@ public static class PushPolicy
 {
     private const string BranchPrefix = "refs/heads/";
 
-    public static PushDecision Decide(IReadOnlyList<RefCommand> commands, Func<string, BranchRights> rights)
+    /// <param name="commands">What the push asks for.</param>
+    /// <param name="rights">The user's rights on a branch.</param>
+    /// <param name="atomic">
+    /// The user asked for all or nothing. Git leaves hidden refs out of that promise, so it is kept here.
+    /// </param>
+    public static PushDecision Decide(IReadOnlyList<RefCommand> commands, Func<string, BranchRights> rights, bool atomic)
     {
         var denied = new List<DeniedRef>();
         var denyNonFastForwards = false;
@@ -44,6 +49,13 @@ public static class PushPolicy
             {
                 denyNonFastForwards |= !canForce;
             }
+        }
+
+        if (atomic && denied.Count > 0)
+        {
+            var names = denied.Select(d => d.RefName).ToHashSet(StringComparer.Ordinal);
+            denied.AddRange(commands.Where(command => !names.Contains(command.RefName))
+                .Select(command => new DeniedRef(command.RefName, $"{command.RefName} gönderilmedi (--atomic).")));
         }
 
         return new PushDecision(denied, denyNonFastForwards);

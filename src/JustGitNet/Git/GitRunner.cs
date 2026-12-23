@@ -13,6 +13,10 @@ public sealed record GitResult(int ExitCode, string Output, string Error);
 public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> logger)
 {
     private static readonly Encoding Utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+    // Far more than any command here should print. What is printed can come from anyone who may push.
+    private const int MaxOutput = 16 * 1024 * 1024;
+
     private static readonly string NullDevice = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
 
     /// <summary>
@@ -35,15 +39,21 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
         return process;
     }
 
-    /// <summary>Runs git to completion and collects its output. Only for commands with small output.</summary>
-    public async Task<GitResult> RunAsync(IReadOnlyList<string> args, CancellationToken ct = default)
+    /// <summary>
+    /// Runs git to completion and collects its output. Only for commands with small output: too much of it
+    /// is an error. A field, which ends at a NUL or a line break, keeps its first maxField characters.
+    /// </summary>
+    public async Task<GitResult> RunAsync(IReadOnlyList<string> args, CancellationToken ct = default, int maxField = int.MaxValue)
     {
         using var process = Launch(args, gitProtocol: null);
         try
         {
             process.StandardInput.Close();
-            var output = process.StandardOutput.ReadToEndAsync(ct);
-            var error = process.StandardError.ReadToEndAsync(ct);
+            var output = CollectAsync(process.StandardOutput, maxField, ct);
+            var error = CollectAsync(process.StandardError, int.MaxValue, ct);
+
+            // When one of them gives up, git waits for ever to write the rest, so the other would never end.
+            await await Task.WhenAny(output, error);
             await Task.WhenAll(output, error);
             await process.WaitForExitAsync(ct);
             return new GitResult(process.ExitCode, await output, await error);
@@ -65,6 +75,37 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
         {
             // It has already exited, which is all we wanted.
         }
+    }
+
+    private static async Task<string> CollectAsync(StreamReader reader, int maxField, CancellationToken ct)
+    {
+        var text = new StringBuilder();
+        var buffer = new char[8 * 1024];
+        var fieldLength = 0;
+        int read;
+        while ((read = await reader.ReadAsync(buffer, ct)) > 0)
+        {
+            foreach (var character in buffer.AsSpan(0, read))
+            {
+                if (character is '\0' or '\n')
+                {
+                    fieldLength = 0;
+                    text.Append(character);
+                }
+                else if (fieldLength < maxField)
+                {
+                    fieldLength++;
+                    text.Append(character);
+                }
+            }
+
+            if (text.Length > MaxOutput)
+            {
+                throw new InvalidOperationException("git printed more than expected.");
+            }
+        }
+
+        return text.ToString();
     }
 
     private Process Launch(IReadOnlyList<string> args, string? gitProtocol)
@@ -97,6 +138,10 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
         start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
         start.Environment["GIT_CONFIG_GLOBAL"] = NullDevice;
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
+
+        // Replace refs let anyone who may push pretend that a commit has other parents, which would get
+        // past the force check and show a history on the pages that nobody can clone.
+        start.Environment["GIT_NO_REPLACE_OBJECTS"] = "1";
         if (gitProtocol is not null)
         {
             start.Environment["GIT_PROTOCOL"] = gitProtocol;

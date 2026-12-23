@@ -22,9 +22,13 @@ public static class ClientIp
 {
     private const string CloudflareHeader = "CF-Connecting-IP";
 
+    // UseForwardedHeaders leaves the replaced address here.
+    private const string OriginalForHeader = "X-Original-For";
+
     /// <summary>
     /// The visitor's address as the login limit should see it. UseForwardedHeaders has already applied
-    /// X-Forwarded-For; if the address still belongs to a proxy, Cloudflare's own header is used.
+    /// X-Forwarded-For. Cloudflare's own header counts only without it: after it the address is the visitor's,
+    /// and a visitor on a private network must not be able to pick another one.
     /// An IPv6 visitor usually controls a whole /64, so those addresses count as one.
     /// </summary>
     public static IPAddress? Of(HttpContext context)
@@ -35,7 +39,8 @@ public static class ClientIp
         }
 
         var address = Unmap(connection);
-        if (context.RequestServices.GetRequiredService<TrustedNetworks>().Contains(address)
+        if (!context.Request.Headers.ContainsKey(OriginalForHeader)
+            && context.RequestServices.GetRequiredService<TrustedNetworks>().Contains(address)
             && IPAddress.TryParse(context.Request.Headers[CloudflareHeader].ToString(), out var visitor))
         {
             address = Unmap(visitor);

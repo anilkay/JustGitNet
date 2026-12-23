@@ -64,6 +64,7 @@ can also go into the `JustGitNet` section of `appsettings.json`.
 | `DataPath` | `justgitnet-data`, in the image `/data` | Database, repositories and session keys |
 | `GitPath` | `git` | The git executable |
 | `MaxPushBytes` | `2147483648` (2 GB) | Largest push, measured after decompression |
+| `IdleTimeout` | `00:10:00` | How long a client may stay silent in the middle of a request |
 | `PublicUrl` | taken from the request | Start of the clone addresses, e.g. `https://git.example.com` |
 | `TrustedProxyNetworks` | loopback and private networks | Networks whose forwarded headers are believed, e.g. `JustGitNet__TrustedProxyNetworks__0=10.89.0.0/24` |
 
@@ -89,7 +90,8 @@ A rule is a full branch name, or a beginning followed by `*`. The full name wins
 over a shorter one. An empty `*` rule closes every branch that has no rule of its own. Upper and lower case are treated
 as the same. Tags have no rules.
 
-If one push contains several branches, those you may not push to are refused and the others go through. Force is the
+If one push contains several branches, those you may not push to are refused and the others go through; with `--atomic`
+nothing goes through. Force is the
 exception: when it is missing for any branch in the push, no branch in that push is rewritten. Push the permitted branch
 on its own.
 
@@ -117,7 +119,7 @@ The tests use a real git client against the running application and push a 100 M
 `ENGINE=podman tests/container/smoke.sh IMAGE` checks a container image.
 
 To install it without a container, run `dotnet publish src/JustGitNet -c Release -o <folder>` and start `JustGitNet` in
-that folder as a service. It then listens on port 5000 of the local machine; `ASPNETCORE_HTTP_PORTS=8080` opens another
+that folder, for example from a systemd unit; as a Windows service it needs a wrapper. It then listens on port 5000 of the local machine; `ASPNETCORE_HTTP_PORTS=8080` opens another
 port on all network interfaces.
 
 The [design](docs/superpowers/specs/2026-12-23-git-hosting-design.md) explains the decisions behind all this.

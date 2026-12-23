@@ -114,6 +114,7 @@ A rule is a branch name or pattern plus the list of users who may push to the ma
 - **[Decision]** A rule's pattern cannot be edited; the rule is deleted and created again. Otherwise an owner could extend force permission granted by an admin to other branches.
 - **[Decision]** Matching ignores case. On Windows, a push to `MAIN` can overwrite the `main` branch.
 - **[Decision]** Read access stays at repository level: anyone who can read the repository sees all branches. Rules do not cover tags.
+- A push with `--atomic` that contains a branch the user may not push to is refused as a whole.
 
 ## 5. Repositories
 
@@ -268,6 +269,10 @@ The project's source code lives in a public GitHub repository. (Repositories hos
 
 - The application speaks HTTP. Passwords are sent with every git request, so it is exposed to the internet only through a proxy that terminates TLS. Port 8080 is not opened to the outside directly.
 - `X-Forwarded-For`, `X-Forwarded-Proto` and `CF-Connecting-IP` are trusted only on connections from private networks. The attempt limit uses the real client address; IPv6 addresses are grouped by /64.
+- `CF-Connecting-IP` counts only when no `X-Forwarded-For` was applied. Otherwise a visitor on the local network could send it through a proxy and escape the attempt limit.
+- Git's replace refs (`refs/replace/*`) are stored but ignored by the server. They would let anyone who may push get past the force check.
+- A client that stays silent in the middle of a request for 10 minutes (`IdleTimeout`) gets `408`, and its git process is stopped.
+- Access is checked again after the list of branches in a push has arrived, so permissions removed in the meantime count.
 - If the visitor came over HTTPS, the session cookie is `Secure`.
 - Forms are protected against CSRF.
 - Commit messages, author names and branch names are untrusted data and are HTML-escaped everywhere.

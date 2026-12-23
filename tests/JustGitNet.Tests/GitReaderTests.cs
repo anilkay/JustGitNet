@@ -99,6 +99,35 @@ public class GitReaderTests(AppFixture app) : IClassFixture<AppFixture>, IDispos
     }
 
     [Fact]
+    public async Task Replaced_commits_are_shown_as_they_are()
+    {
+        var work = await NewRepoAsync();
+        await ImportAsync(work, Commit("main", 1_700_000_001, "gerçek") + Commit("sahte", 1_700_000_002, "sahte"));
+        await _git.DoAsync(work, "replace", "main", "sahte");
+        var path = Path.Combine(work, ".git");
+
+        var main = (await Reader.ListBranchesAsync(path)).Single(b => b.Name == "main");
+        Assert.Equal("gerçek", main.Subject);
+        Assert.Equal("gerçek", Assert.Single((await Reader.ListCommitsAsync(path, main.Tip, 1)).Items).Subject);
+    }
+
+    [Fact]
+    public async Task Huge_messages_are_cut_before_they_reach_the_server()
+    {
+        var work = await NewRepoAsync();
+        await ImportAsync(work, Commit("main", 1_700_000_001, new string('x', 20 * 1024 * 1024)));
+        var path = Path.Combine(work, ".git");
+
+        var branch = Assert.Single(await Reader.ListBranchesAsync(path));
+        Assert.InRange(branch.Subject.Length, 100, 300);
+        Assert.InRange(Assert.Single((await Reader.ListCommitsAsync(path, branch.Tip, 1)).Items).Subject.Length, 100, 300);
+
+        // Whatever a command prints, only so much of it is ever kept.
+        var runner = app.Services.GetRequiredService<GitRunner>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => runner.RunAsync(["--git-dir", path, "log", "--format=%s"]));
+    }
+
+    [Fact]
     public async Task Empty_repository_has_no_branches() =>
         Assert.Empty(await Reader.ListBranchesAsync(Path.Combine(await NewRepoAsync(), ".git")));
 }

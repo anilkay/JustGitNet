@@ -31,6 +31,22 @@ public class StartupTests(AppFixture app) : IClassFixture<AppFixture>
     }
 
     [Fact]
+    public async Task Leftover_migration_lock_does_not_block_startup()
+    {
+        // Stays behind when the process is killed at the wrong moment.
+        await app.WithServiceAsync((AppDbContext db) => db.Database.ExecuteSqlRawAsync(
+            "INSERT INTO \"__EFMigrationsLock\" (\"Id\", \"Timestamp\") VALUES (1, '2026-01-01 00:00:00+00:00')"));
+        try
+        {
+            await Startup.InitializeAsync(app.Services).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            await app.WithServiceAsync((AppDbContext db) => db.Database.ExecuteSqlRawAsync("DELETE FROM \"__EFMigrationsLock\""));
+        }
+    }
+
+    [Fact]
     public async Task Repo_name_is_unique_ignoring_case()
     {
         var owner = await app.AddUserAsync("ali");

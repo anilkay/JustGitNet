@@ -125,6 +125,38 @@ public class LargeGitTests(LargeCommit app) : IClassFixture<LargeCommit>
     }
 }
 
+public sealed class ImpatientApp : AppFixture
+{
+    public ImpatientApp() => With("JustGitNet:IdleTimeout", "00:00:02");
+}
+
+public class GitHttpIdleTests(ImpatientApp app) : IClassFixture<ImpatientApp>
+{
+    /// <summary>A laptop that goes to sleep closes nothing; the server just stops hearing from it.</summary>
+    [Theory]
+    [InlineData("git-receive-pack", "0073{0} {1} refs/heads/main\0report-status0000PACK")]
+    [InlineData("git-receive-pack", "00")]
+    [InlineData("git-upload-pack", "0032want ")]
+    public async Task Silent_connection_is_ended(string service, string start)
+    {
+        var name = "u" + Guid.NewGuid().ToString("N")[..8];
+        var repo = await app.AddRepoAsync(await app.AddUserAsync(name), "proje");
+        var body = string.Format(System.Globalization.CultureInfo.InvariantCulture, start, new string('0', 40), new string('a', 40));
+        var credentials = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(name + ":parola-12345"));
+        using var client = new System.Net.Sockets.TcpClient();
+        await client.ConnectAsync("127.0.0.1", app.BaseAddress.Port);
+        var stream = client.GetStream();
+        await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
+            $"POST /{name}/proje.git/{service} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Basic {credentials}\r\nContent-Length: 100000\r\n\r\n{body}"));
+
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var answer = await new StreamReader(stream).ReadLineAsync(limit.Token);
+
+        Assert.Contains("408", answer);
+        await app.AssertIntactAsync(repo);
+    }
+}
+
 public sealed class SmallLimitApp : AppFixture
 {
     public SmallLimitApp() => With("JustGitNet:MaxPushBytes", "1048576");

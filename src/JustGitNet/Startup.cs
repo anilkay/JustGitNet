@@ -18,7 +18,13 @@ public static class Startup
         await RequireGitAsync(services.GetRequiredService<GitRunner>(), options.GitPath);
 
         await using var scope = services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+        var database = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database;
+
+        // Migrating takes a lock that stays behind if the process is killed, so not without a reason.
+        if ((await database.GetPendingMigrationsAsync()).Any())
+        {
+            await database.MigrateAsync();
+        }
     }
 
     private static async Task RequireGitAsync(GitRunner git, string path)
