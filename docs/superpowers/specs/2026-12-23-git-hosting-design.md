@@ -1,0 +1,304 @@
+# JustGitNet: Design
+
+Date: 2026-12-23
+Status: Core design approved. Later additions await review: branch rules (4.1), container (8.1) and public repository (8.2).
+
+Items marked **[Decision]** were not discussed; they were chosen while writing and are open to objection.
+
+## 1. Purpose
+
+A git-only hosting application that lets a small team keep its code on its own server. The assumed motivation is to work without the extras of tools such as GitHub or GitLab.
+
+### In scope
+
+- Login and user accounts
+- Authorization per repository and per branch
+- `clone`, `fetch` and `push` over HTTP(S)
+- A small web interface showing commit history and branches
+- Running as a single container with no external dependencies
+
+### Out of scope
+
+- Issues, pull requests, wiki, CI, webhooks, notifications, stars, forks
+- File browser, diffs, commit detail page, search
+- SSH, access tokens, Git LFS, two-factor authentication, external login (OAuth/LDAP)
+- Open registration, sending email, publicly readable hosted repositories
+- Renaming a repository or transferring its ownership
+- A general-purpose REST API
+
+Tags can be pushed and are stored, but the interface does not show them.
+
+## 2. Approaches
+
+| Approach | Pros | Cons |
+|---|---|---|
+| **A. ASP.NET Core + the `git` executable** (chosen) | Git itself runs the protocol, full client compatibility, little code | Git must be installed on the server |
+| B. ASP.NET Core + LibGit2Sharp | No separate process for reading repositories | Does not provide the server side of the git protocol; we would have to write it |
+| C. An existing product (Gitea/Forgejo) with extras disabled | No code to write | Brings the upkeep and interface of a large product; never quite as simple as wanted |
+
+## 3. Users and login
+
+- User fields: username, password hash, is admin, is active, creation date.
+- Only an admin creates accounts and sets the first password. Users can change their own password.
+- Username: lowercase letters, digits and hyphens; 1-39 characters; cannot start or end with a hyphen. It never changes. `login`, `logout`, `account`, `admin`, `repos`, `new`, `error`, `health` and the names of static file folders are reserved.
+- **[Decision]** Passwords are at least 10 characters, with no other rules. They are stored with the ASP.NET Core Identity password hasher.
+- **[Decision]** Users are deactivated, never deleted, so their repositories are not orphaned. The last active admin cannot be deactivated or lose the admin role.
+- The **first admin** is created with a command on the server. The password is prompted for, not passed on the command line:
+
+  ```
+  JustGitNet admin create ali
+  JustGitNet admin reset-password ali
+  ```
+
+  While there are no users, the login page shows this command. There is no web setup screen, because whoever reached it first would become admin.
+
+### Sessions
+
+- Web: a cookie that is `HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS; 14 days, extended with use.
+- Git: HTTP Basic with the same username and password as the web.
+- When a password changes or an account is deactivated, web sessions become invalid on their next request and git access on the next git request.
+- **[Decision]** After 5 failed attempts within 15 minutes for the same username and IP pair, `429` is returned for 15 minutes. Web and git share the counter. It lives in memory and resets on restart.
+- The error message does not reveal whether the username or the password was wrong, or that the account is deactivated.
+
+## 4. Authorization
+
+Every hosted repository is private and has one owner. The owner grants other users read or write access. A user with write access can additionally be given **force permission** for that repository; only an admin can do this.
+
+| Action | Read | Write | Write + force | Owner | Admin |
+|---|:-:|:-:|:-:|:-:|:-:|
+| See the repository, commits and branches | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `clone` / `fetch` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Normal `push`, creating branches, tag operations | | ✓ | ✓ | ✓ | ✓ |
+| Force push and branch deletion | | | ✓ | ✓ | ✓ |
+| Manage read/write access and branch rules | | | | ✓ | ✓ |
+| Grant and revoke force permission | | | | | ✓ |
+| Delete the repository | | | | ✓ | ✓ |
+| Manage users | | | | | ✓ |
+
+The write and force columns apply to branches without a rule; section 4.1 governs branches that have one.
+
+- Force permission is off by default. The repository owner can see who has it but cannot change it.
+- **[Decision]** Deleting a branch also requires force permission. Otherwise the restriction could be bypassed by deleting a branch and pushing it again.
+- **[Decision]** Owners have force permission in their own repositories, since they can already delete the whole repository.
+- **[Decision]** Deleting and moving tags does not require force permission. Git's built-in restrictions cover branches only.
+- If write access is reduced to read or removed, the user's force permission and entries in branch rules are deleted too. They do not come back on their own when access is granted again.
+- **[Decision]** Admins have full access to all repositories. This is the only way to manage the repositories of a deactivated user.
+- **[Decision]** Every active user can create repositories under their own name.
+- Authorization is decided in one place; the web pages and the git endpoints use the same code.
+
+Responses:
+
+| Situation | Web | Git |
+|---|---|---|
+| Not logged in | Redirect to the login page | `401` + `WWW-Authenticate: Basic` (whether or not the repository exists) |
+| No such repository, or no read access | `404` | `404` |
+| Can read, but not allowed to do this | `403` | `403` |
+| Can write, but may not push to or force that branch | (no web equivalent) | Only that branch is refused with `remote rejected`; the HTTP response is `200` |
+
+### 4.1 Branch rules
+
+A rule is a branch name or pattern plus the list of users who may push to the matching branches. Example:
+
+| Rule | Who can push | Force |
+|---|---|---|
+| `main` | Ayşe | Nobody |
+| `release/*` | Ayşe, Mehmet | Mehmet |
+| (branches without a rule) | Everyone with write access | Those with repository-level force permission |
+
+- Only listed users can create and update a branch that matches a rule. A listed user must also have write access to the repository.
+- A rule can be added for a branch that does not exist yet. It takes effect at once: only listed users can create that branch. Deleting a branch does not delete its rule.
+- **[Decision]** On the settings page, an exact-name rule without a matching branch is labelled "branch henüz yok", which also makes typos easy to spot.
+- Repository-level force permission does not apply to a branch that matches a rule; the rule's own force flag does. Only an admin sets this flag too. As at repository level, force permission includes deleting the branch.
+- The repository owner and admins are not affected by rules.
+- **[Decision]** A pattern is either an exact name or has a single `*` at the end (`release/*`, `*`). When several rules match, the exact name wins, then the longest pattern. For example, if the `*` rule is empty and the `dev` rule lists Ali, Ali can push only to `dev`.
+- **[Decision]** A rule's pattern cannot be edited; the rule is deleted and created again. Otherwise an owner could extend force permission granted by an admin to other branches.
+- **[Decision]** Matching ignores case. On Windows, a push to `MAIN` can overwrite the `main` branch.
+- **[Decision]** Read access stays at repository level: anyone who can read the repository sees all branches. Rules do not cover tags.
+
+## 5. Repositories
+
+- Address: `/{owner}/{repo}`; git address: `https://{host}/{owner}/{repo}.git`.
+- Repository name: ASCII letters, digits, `-`, `_`, `.`; 1-100 characters; starts with a letter or digit and cannot end with `.git`. It is shown as typed, ignores case in addresses, and is unique per owner on that basis (`JustGitNet` and `justgitnet` are the same repository).
+- Stored on disk as `repos/{id}.git`. A name supplied by a user never becomes part of a file path.
+- **Creation:** `git init --bare --template= -b main`. If any step fails, neither a database record nor a folder is left behind.
+- **Deletion:** Permanent. The user types `owner/repo` to confirm. The record is deleted first, then the folder. If the folder cannot be deleted, the error is logged and the repository is inaccessible anyway. Git objects are read-only on Windows, so that attribute is cleared before deletion.
+- **Default branch:** Initially `main`. If `HEAD` points to a branch that does not exist after a push, the first of `main`, `master` or the alphabetically first branch is chosen. Otherwise a repository whose first push was `master` would clone empty.
+- The default branch cannot be deleted by a push, even with force permission (git's own behavior).
+
+## 6. Git access
+
+Git's "smart HTTP" protocol:
+
+| Request | Command run | Required access |
+|---|---|---|
+| `GET /{owner}/{repo}.git/info/refs?service=git-upload-pack` | `git upload-pack --stateless-rpc --http-backend-info-refs` | Read |
+| `GET /{owner}/{repo}.git/info/refs?service=git-receive-pack` | `git receive-pack --stateless-rpc --http-backend-info-refs` | Write |
+| `POST /{owner}/{repo}.git/git-upload-pack` | `git upload-pack --stateless-rpc` | Read |
+| `POST /{owner}/{repo}.git/git-receive-pack` | `git receive-pack --stateless-rpc` | Write |
+
+- The command list at the start of a push request (old id, new id, ref) is read and permission is checked for each branch. Git is made to refuse unauthorized pushes and deletions by passing `-c receive.hideRefs=<ref>` to `receive-pack`. Authorized branches in the same push go through.
+- For each refused branch the user sees a message such as `JustGitNet: main branch'ine push yetkiniz yok.`
+- If force permission is missing for any branch in the push, `-c receive.denyNonFastForwards=true` is added. Git does not apply this setting per branch: if branches with and without force permission are force-pushed together, the permitted one is refused too, and succeeds when pushed on its own.
+- Permissions are read again on every push and are never written to the repository's config file.
+- Other `service` values and old "dumb HTTP" requests are refused.
+- The `info/refs` response starts with the `# service=...` pkt-line and a flush. Responses carry the correct `application/x-git-*` type and `Cache-Control: no-cache`.
+- The `Git-Protocol` header is passed to the `GIT_PROTOCOL` environment variable only if it has the expected form (protocol v2).
+- Clients may gzip large request bodies; the server decompresses them.
+- Bodies and responses are streamed, never collected in memory.
+- ASP.NET Core's default 30 MB limit is raised for `git-receive-pack`. **[Decision]** The limit is configurable and defaults to 2 GB. It also applies to the size after decompression.
+- `git` is started without a shell, with an argument list. If the client disconnects, the process is terminated.
+- No hooks run in hosted repositories.
+
+## 7. Interface
+
+Plain, server-rendered pages. The interface language is Turkish. JavaScript is used only for the copy button and branch selection. **[Decision]** The light/dark theme follows the browser, and pages are readable on a phone.
+
+| Page | Content |
+|---|---|
+| `/login` | Username, password |
+| `/` | Accessible repositories: name, access, time of last push; "Yeni repo" button |
+| `/repos/new` | Repository name |
+| `/{owner}/{repo}` | Commit history |
+| `/{owner}/{repo}/branches` | Branch list |
+| `/{owner}/{repo}/settings` | Access, branch rules, force permissions (only an admin can change them) and deleting the repository |
+| `/account` | Change password |
+| `/admin/users` | Add users, reset passwords, admin role, deactivation |
+
+**Commit history**
+
+```
+ali/proje                        [branch: main ▾]
+https://git.example.com/ali/proje.git     [kopyala]
+
+Commitler | Branch'ler (3)
+a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
+9f8e7d6  İlk sürüm                  Ayşe  dün
+                                   [daha eski →]
+```
+
+- Commits of the selected branch, newest first, 50 per page.
+- Each row shows the short hash (the full hash can be copied), the first line of the message, the author name and the commit time.
+- The author name is shown as written in the commit. Git does not verify it, so it is not matched to accounts.
+- The branch comes from `?branch=` in the address. Only a branch that really exists in the repository is accepted; otherwise `404`.
+
+**Branches:** Name, and the message and time of the last commit. Branches with a rule carry a "kurallı" label. The default branch is marked and listed first; the rest are sorted by last commit time. Clicking a name opens that branch's history.
+
+**Empty repository:** Clone and first-push commands are shown instead of the commit list.
+
+## 8. Technical structure
+
+- A single ASP.NET Core application (.NET 11, Razor Pages), with SQLite through EF Core.
+- The primary form of deployment is a container (section 8.1). It also runs without one on Windows Server and Linux, in which case git must be installed. Git is checked at startup; if it is missing, the application stops with a clear error.
+
+| Part | Responsibility |
+|---|---|
+| Accounts | Users, password verification, attempt limit |
+| Access | The single answer to "may this user do this in this repository and on this branch?" |
+| Repository management | Creation, deletion, access |
+| Git runner | Starting `git` safely, streaming, cancellation |
+| Git HTTP endpoints | Section 6 |
+| Git reader | Producing commit and branch lists from `git log` / `git for-each-ref` output |
+| Pages | Section 7 |
+
+### Data
+
+The default folder is `justgitnet-data`; in the container it is `/data`:
+
+```
+justgitnet-data/
+  app.db          users, repositories, permissions
+  repos/{id}.git  bare repositories
+  keys/           session cookie keys
+```
+
+- `User`: Id, Username (unique), PasswordHash, SecurityStamp, IsAdmin, IsActive, CreatedAt
+- `Repository`: Id, OwnerId, Name, CreatedAt, LastPushAt; (OwnerId, Name) unique
+- `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
+- `BranchRule`: Id, RepositoryId, Pattern; (RepositoryId, Pattern) unique
+- `BranchRuleUser`: BranchRuleId, UserId, CanForce; (BranchRuleId, UserId) unique
+
+**Backup:** Stop the application and copy the data folder (the `/data` volume in the container). A copy taken while it is running may be inconsistent.
+
+**Settings:** Data folder, git path, maximum push size, public address, trusted proxy networks.
+
+### 8.1 Container
+
+The application is a single container that runs without any other service. Git is inside the image and the database is embedded SQLite. It listens for plain HTTP on port 8080; there are no certificate or HTTPS settings.
+
+To try it on its own:
+
+```
+podman run -d --name justgitnet -p 127.0.0.1:8085:8080 -v justgitnet-data:/data ghcr.io/anilkay/justgitnet
+podman exec -it justgitnet JustGitNet admin create ali
+```
+
+This repository contains only the application and its image. Podman Quadlet, tunnel and server configuration are kept elsewhere and do not belong here. What the image offers to that side:
+
+| What | Value |
+|---|---|
+| Image | `ghcr.io/anilkay/justgitnet:latest` |
+| Port | 8080, plain HTTP |
+| Volume | `/data` (all persistent data) |
+| Settings | `JustGitNet__...` environment variables, all optional |
+| Health check | `wget -q -O /dev/null http://127.0.0.1:8080/health` |
+
+- TLS is terminated by a proxy in front, such as Cloudflare. The application also works without one.
+- GitHub Actions builds the image on a push to `main`. It is not published until the tests and the container check pass.
+- Everything in `/data` survives replacing the container. Only one container at a time may use a volume.
+- **[Decision]** The base image is `aspnet:11.0-alpine`, with only `git` and `tzdata` added. The process runs as the non-root `app` user (UID 1654).
+- `GET /health` needs no login and returns `200` if the database is reachable.
+
+**Known limit:** On its Free and Pro plans, Cloudflare refuses requests over 100 MB, and therefore large pushes, with `413`. This version does not address it; it is deferred.
+
+### 8.2 Public repository
+
+The project's source code lives in a public GitHub repository. (Repositories hosted in the application stay private, see section 4.)
+
+- The repository contains no secrets, real server names, personal email addresses or references to private projects. Examples use `example.com`.
+- Podman Quadlet files, the `deploy/` folder, `.env` files and the local progress notes in `progress.md` are in `.gitignore`. They stay out of the repository even if they sit in this folder.
+- There is no default password or ready-made account. Test passwords exist only in test code.
+- The README, spec and plan are in English. Setup instructions are not tied to a particular server.
+- **[Decision]** The license is MIT.
+- **[Decision]** `SECURITY.md` asks for vulnerabilities to be reported through GitHub's private reporting rather than public issues.
+- **[Decision]** Commits use a GitHub `noreply` address, so no personal email enters the history.
+- Pull requests from outside run only the tests and the container check; they publish no image and have no access to secrets.
+- The image is public too and can be pulled without logging in.
+
+## 9. Security
+
+- The application speaks HTTP. Passwords are sent with every git request, so it is exposed to the internet only through a proxy that terminates TLS. Port 8080 is not opened to the outside directly.
+- `X-Forwarded-For`, `X-Forwarded-Proto` and `CF-Connecting-IP` are trusted only on connections from private networks. The attempt limit uses the real client address; IPv6 addresses are grouped by /64.
+- If the visitor came over HTTPS, the session cookie is `Secure`.
+- Forms are protected against CSRF.
+- Commit messages, author names and branch names are untrusted data and are HTML-escaped everywhere.
+- Passwords and the `Authorization` header are not logged.
+- Logged: successful and failed logins, pushes, repository creation and deletion, permission and user changes.
+
+## 10. Acceptance criteria
+
+Tests connect a real `git` client to the running application.
+
+1. An admin is created with the command, logs in and adds a second user.
+2. A new repository is created; clone, commit, push and a second clone give the same content.
+3. A user without access gets `404` on the web and in git. A user with read access can clone and gets `403` on push. A user with write access can push.
+4. After access is removed or an account is deactivated, the next request is refused.
+5. Cloning a repository whose first push was `master` yields its files.
+6. A 100 MB push succeeds, and the application's memory does not grow in proportion to the push size.
+7. The commit list and its order match `git log`, and the branch list matches `git branch`; paging works beyond 50 commits.
+8. A commit whose message contains `<script>` is shown as plain text.
+9. After five failed attempts, the sixth gets `429` even with the correct password.
+10. Deleting a repository removes its folder from disk, on Windows too.
+11. The last active admin cannot be deactivated.
+12. A user with write access has force pushes and branch deletions refused, while normal pushes go through. Both succeed once an admin grants force permission and are refused again once it is revoked.
+13. A repository owner cannot give anyone else force permission; even a hand-crafted request gets `403`.
+14. When a user with write access who is not in the `main` rule pushes `main` and `dev` together, `dev` goes through and `main` is refused with an explanatory message. Once the user is added to the rule, `main` goes through too.
+15. With an empty `*` rule and a `dev` rule listing Ali, Ali can push only to `dev` and cannot create new branches.
+16. A rule can be added for a branch that does not exist. A user with write access who is not listed cannot create that branch; a listed user can.
+17. The `main` rule cannot be bypassed with the name `MAIN`.
+18. The image starts as a single container with networking off (`--network none`) and becomes healthy.
+19. An admin is created in the container, and clone and push work. After the container is removed and started again with the same volume, users, repositories and the web session are preserved.
+20. Before the repository is made public, its history is scanned and found free of secrets, personal email addresses and private project names.
+
+## 11. Left to the developer
+
+Visual details, class and project layout, log format, test framework, and the service form of an installation without a container (Windows service or systemd).

@@ -1,0 +1,27 @@
+# Build output and IDE files
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+
+# Local runtime data (database, repositories, session keys)
+justgitnet-data/
+
+# Secrets
+*.env
+
+# Podman Quadlet and server setup are kept outside this repository
+/deploy/
+quadlet/
+*.container
+*.network
+*.volume
+*.pod
+*.kube
+
+# Local progress notes
+/progress.md
+
+# Agent scratch space
+/.superpowers/
