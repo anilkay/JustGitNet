@@ -6,6 +6,9 @@ public sealed record BranchInfo(string Name, string Tip, string Subject, DateTim
 
 public sealed record CommitInfo(string Id, string Author, DateTimeOffset CommittedAt, string Subject);
 
+/// <summary>One commit with the rest of its message and the commits it was made from.</summary>
+public sealed record CommitDetail(CommitInfo Info, IReadOnlyList<string> Parents, string Body);
+
 /// <summary>Graph has a row for each item, or none when the page is too far down to draw it.</summary>
 public sealed record CommitPage(IReadOnlyList<CommitInfo> Items, bool HasNext, IReadOnlyList<GraphRow> Graph);
 
@@ -22,6 +25,10 @@ public sealed class GitReader(GitRunner git)
 
     /// <summary>Drawing a page needs everything above it, so it stops at some depth.</summary>
     public const int MaxGraphDepth = 10_000;
+
+    // Both can be as long as whoever pushed them likes.
+    private const int MaxMessageLength = 64 * 1024;
+    private const int MaxDiffLength = 4 * 1024 * 1024;
 
     // As long as the longest ref name a push may contain.
     private const int MaxFieldLength = 1024;
@@ -87,6 +94,56 @@ public sealed class GitReader(GitRunner git)
     // Of a merge with very many parents the last id may be cut.
     private static CommitLink ParseLink(string id, string parents) =>
         new(id, parents.Split(' ').Where(parent => parent.Length == id.Length).ToList());
+
+    /// <summary>
+    /// The commit with this full id, or null. Commits that no branch or tag leads to are not found either:
+    /// they were taken back, and cannot be cloned.
+    /// </summary>
+    public async Task<CommitDetail?> FindCommitAsync(string repoPath, string id, CancellationToken ct = default)
+    {
+        // The text comes from the address. Nothing but an id may reach git.
+        if (id.Length is not (40 or 64) || !id.All(char.IsAsciiHexDigitLower))
+        {
+            return null;
+        }
+
+        // Fails if there is no such object or if it is not a commit.
+        var refs = await git.RunAsync(
+            ["--git-dir", repoPath, "for-each-ref", "--count=1", $"--contains={id}", "--format=%(refname)", BranchPrefix, "refs/tags/"], ct);
+        if (refs.ExitCode != 0 || refs.Output.Length == 0)
+        {
+            return null;
+        }
+
+        const int fields = 6;
+        var result = await git.RunAsync(
+            ["--git-dir", repoPath, "log", "-1", "--format=%H%x00%P%x00%an%x00%ct%x00%s%x00%b", id, "--"], ct, MaxFieldLength, MaxMessageLength);
+        var f = result.Output.Split('\0', fields);
+        if (f.Length < fields || f[0] != id)
+        {
+            return null;
+        }
+
+        var body = f[5].Trim('\n', '\r');
+        return new CommitDetail(
+            new CommitInfo(id, Shorten(f[2]), ParseTime(f[3]), Shorten(f[4])), ParseLink(id, f[1]).Parents, result.IsCut ? body + "…" : body);
+    }
+
+    /// <summary>What a commit changed. For a merge, what it brought to the branch it was made on.</summary>
+    public async Task<CommitDiff> ReadDiffAsync(string repoPath, CommitDetail commit, CancellationToken ct = default)
+    {
+        // Comparing very large files takes long, so git is told to treat them as binary.
+        string[] range = commit.Parents.Count == 0 ? ["--root", commit.Info.Id] : [commit.Parents[0], commit.Info.Id];
+        var result = await git.RunAsync(
+            [
+                "-c", "core.bigFileThreshold=1m", "-c", "core.quotePath=false", "--git-dir", repoPath,
+                "diff-tree", "--no-commit-id", "--numstat", "-p", "-M", "--no-color", "--no-ext-diff", "--no-textconv", .. range, "--",
+            ],
+            ct, MaxFieldLength, MaxDiffLength);
+        return result.IsCut || result.ExitCode == 0
+            ? CommitDiff.Parse(result.Output, result.IsCut)
+            : throw new InvalidOperationException($"git diff-tree failed: {result.Error.Trim()}");
+    }
 
     /// <summary>
     /// Points HEAD at an existing branch if its own does not exist. Without this, a repository whose

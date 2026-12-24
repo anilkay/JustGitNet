@@ -12,6 +12,8 @@ public sealed class HistoryApp : AppFixture
 
     public string Tip { get; private set; } = null!;
 
+    public string MarkupCommit { get; private set; } = null!;
+
     public override async Task InitializeAsync()
     {
         await base.InitializeAsync();
@@ -28,7 +30,8 @@ public sealed class HistoryApp : AppFixture
         await git.DoAsync(work, "branch", "özellik/şifre");
         await git.DoAsync(work, "switch", "--quiet", "-c", "dev");
         await git.DoAsync(work, "config", "user.name", "A&B \"x\" C");
-        await git.CommitAsync(work, "a.txt", "2", "<script>alert(1)</script>");
+        await git.CommitAsync(work, "a.txt", "<b>kalın</b>", "<script>alert(1)</script>");
+        MarkupCommit = await git.DoAsync(work, "rev-parse", "HEAD");
         await git.DoAsync(work, "switch", "--quiet", "main");
         var commits = string.Concat(Enumerable.Range(1, 60).Select(i =>
             $"commit refs/heads/uzun\ncommitter x <x@example.com> {1_700_000_000 + i} +0000\ndata {$"commit {i:00}".Length}\ncommit {i:00}\n\n"));
@@ -86,6 +89,8 @@ public class RepoPagesTests(HistoryApp app) : IClassFixture<HistoryApp>
     [InlineData("/ali/yok")]
     [InlineData("/yok/proje")]
     [InlineData("/ali/yok/branches")]
+    [InlineData("/ali/proje/commit/main")]
+    [InlineData("/ali/proje/commit/0000000000000000000000000000000000000000")]
     public async Task What_does_not_exist_is_not_found(string path) =>
         Assert.Equal(HttpStatusCode.NotFound, (await app.Browser.GetAsync(path)).StatusCode);
 
@@ -96,6 +101,7 @@ public class RepoPagesTests(HistoryApp app) : IClassFixture<HistoryApp>
         using var browser = await WebClient.LoggedInAsync(app, "yabanci");
         Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/ali/proje")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/ali/proje/branches")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/ali/proje/commit/" + app.Tip)).StatusCode);
 
         using var visitor = new WebClient(app.BaseAddress);
         Assert.StartsWith("/login", (await visitor.GetAsync("/ali/proje")).Headers.Location!.PathAndQuery);
@@ -128,6 +134,29 @@ public class RepoPagesTests(HistoryApp app) : IClassFixture<HistoryApp>
         var beyond = await app.Browser.GetTextAsync("/ali/proje?branch=uzun&page=999999999");
         Assert.Contains("Bu sayfada commit yok", beyond);
         Assert.Contains("href=\"/ali/proje?branch=uzun\"", beyond);
+    }
+
+    [Fact]
+    public async Task Commit_opens_from_the_history()
+    {
+        var address = "/ali/proje/commit/" + app.Tip;
+        Assert.Contains($"href=\"{address}\"", await app.Browser.GetTextAsync("/ali/proje"));
+
+        var html = await app.Browser.GetTextAsync(address);
+        Assert.Contains("Şifre değiştirme düzeltildi", html);
+        Assert.Contains("Ayşe Öğüt", html);
+        Assert.Contains("a.txt", html);
+        Assert.Contains("1 dosya değişti", html);
+        Assert.DoesNotContain("style=", html);
+    }
+
+    [Fact]
+    public async Task Changed_text_is_never_markup()
+    {
+        var html = await (await app.Browser.GetAsync("/ali/proje/commit/" + app.MarkupCommit)).Content.ReadAsStringAsync();
+        Assert.Contains("&lt;b&gt;kalın&lt;/b&gt;", html);
+        Assert.DoesNotContain("<b>kalın", html);
+        Assert.DoesNotContain("<script>alert", html);
     }
 
     [Fact]

@@ -4,7 +4,8 @@ using Microsoft.Extensions.Options;
 
 namespace JustGitNet.Git;
 
-public sealed record GitResult(int ExitCode, string Output, string Error);
+/// <summary>IsCut tells that git had more to print than was asked for; it was stopped, so ExitCode means nothing.</summary>
+public sealed record GitResult(int ExitCode, string Output, string Error, bool IsCut = false);
 
 /// <summary>
 /// Starts git without a shell and isolated from the machine's own git configuration, so that
@@ -41,22 +42,30 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
 
     /// <summary>
     /// Runs git to completion and collects its output. Only for commands with small output: too much of it
-    /// is an error. A field, which ends at a NUL or a line break, keeps its first maxField characters.
+    /// is an error, unless cutAt says how much of it is enough. A field, which ends at a NUL or a line break,
+    /// keeps its first maxField characters.
     /// </summary>
-    public async Task<GitResult> RunAsync(IReadOnlyList<string> args, CancellationToken ct = default, int maxField = int.MaxValue)
+    public async Task<GitResult> RunAsync(
+        IReadOnlyList<string> args, CancellationToken ct = default, int maxField = int.MaxValue, int? cutAt = null)
     {
         using var process = Launch(args, gitProtocol: null);
         try
         {
             process.StandardInput.Close();
-            var output = CollectAsync(process.StandardOutput, maxField, ct);
-            var error = CollectAsync(process.StandardError, int.MaxValue, ct);
+            var output = CollectAsync(process.StandardOutput, maxField, cutAt, ct);
+            var error = CollectAsync(process.StandardError, int.MaxValue, cutAt: null, ct);
 
             // When one of them gives up, git waits for ever to write the rest, so the other would never end.
             await await Task.WhenAny(output, error);
-            await Task.WhenAll(output, error);
+            var (text, isCut) = await output;
+            if (isCut)
+            {
+                Kill(process);
+            }
+
+            var (errorText, _) = await error;
             await process.WaitForExitAsync(ct);
-            return new GitResult(process.ExitCode, await output, await error);
+            return new GitResult(process.ExitCode, text, errorText, isCut);
         }
         catch
         {
@@ -77,7 +86,7 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
         }
     }
 
-    private static async Task<string> CollectAsync(StreamReader reader, int maxField, CancellationToken ct)
+    private static async Task<(string Text, bool IsCut)> CollectAsync(StreamReader reader, int maxField, int? cutAt, CancellationToken ct)
     {
         var text = new StringBuilder();
         var buffer = new char[8 * 1024];
@@ -99,13 +108,18 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
                 }
             }
 
+            if (text.Length > cutAt)
+            {
+                return (text.ToString(), IsCut: true);
+            }
+
             if (text.Length > MaxOutput)
             {
                 throw new InvalidOperationException("git printed more than expected.");
             }
         }
 
-        return text.ToString();
+        return (text.ToString(), IsCut: false);
     }
 
     private Process Launch(IReadOnlyList<string> args, string? gitProtocol)

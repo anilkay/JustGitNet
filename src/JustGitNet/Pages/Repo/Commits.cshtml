@@ -48,7 +48,7 @@ else
                         <partial name="_Graph" model="(Model.Commits.Graph[index], lanes)" />
                     }
                     <div class="commit">
-                        <span class="subject">@(commit.Subject.Length > 0 ? commit.Subject : "(mesaj yok)")</span>
+                        <a class="subject" href="@Model.Path/commit/@commit.Id">@(commit.Subject.Length > 0 ? commit.Subject : "(mesaj yok)")</a>
                         <span class="meta muted">
                             <button type="button" class="hash" data-copy="@commit.Id" title="@commit.Id" aria-label="@commit.Id[..7], tam kimliği kopyala">@commit.Id[..7]</button>
                             <span class="author">@commit.Author</span>
