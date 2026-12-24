@@ -191,8 +191,10 @@ public sealed partial class BackupService(IOptions<AppOptions> options, GitRunne
     {
         try
         {
-            await using var gzip = new GZipStream(input, CompressionMode.Decompress, leaveOpen: true);
-            await using var tar = new TarReader(gzip, leaveOpen: true);
+            await using var file = new WatchedStream(input);
+            await using var gzip = new GZipStream(file, CompressionMode.Decompress, leaveOpen: true);
+            await using var content = new WatchedStream(gzip);
+            await using var tar = new TarReader(content, leaveOpen: true);
             while (await tar.GetNextEntryAsync(cancellationToken: ct) is { } entry)
             {
                 // Only the names a backup has, each of them once, so that no file can end up anywhere else.
@@ -202,20 +204,25 @@ public sealed partial class BackupService(IOptions<AppOptions> options, GitRunne
                     throw Broken();
                 }
 
-                await using var file = new FileStream(path, FileMode.CreateNew);
+                await using var target = new FileStream(path, FileMode.CreateNew);
                 if (entry.DataStream is { } data)
                 {
-                    await data.CopyToAsync(file, ct);
+                    await data.CopyToAsync(target, ct);
                 }
 
-                if (file.Length != entry.Length)
+                if (target.Length != entry.Length)
                 {
                     throw Broken();
                 }
             }
 
-            // The checksum is at the very end.
-            await gzip.CopyToAsync(Stream.Null, ct);
+            // The checksum is at the very end, and after it the length. GZipStream does not mind if they are missing.
+            await content.CopyToAsync(Stream.Null, ct);
+            await file.CopyToAsync(Stream.Null, ct);
+            if (file.LastFour != (uint)content.Count)
+            {
+                throw Broken();
+            }
         }
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException or FormatException or ArgumentException)
         {

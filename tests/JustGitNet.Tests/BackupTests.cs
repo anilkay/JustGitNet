@@ -205,6 +205,22 @@ public sealed class BackupTests(AppFixture app) : IClassFixture<AppFixture>, IDi
     }
 
     [Fact]
+    public async Task A_backup_without_its_last_bytes_restores_nothing()
+    {
+        // All files are complete then, but the checksum that would tell so is not.
+        var (data, _) = await BackUpAsync();
+        for (var missing = 1; missing <= 12; missing++)
+        {
+            var target = NewFolder();
+            var error = await Record.ExceptionAsync(() => ServiceFor(target).RestoreAsync(new MemoryStream(data[..^missing])));
+            Assert.True(error is BackupException, $"{missing} missing: {error?.ToString() ?? "not noticed"}");
+            AssertNothingThere(target);
+        }
+
+        Assert.IsType<BackupException>(await Record.ExceptionAsync(() => ServiceFor(NewFolder()).RestoreAsync(new MemoryStream([.. data, 1]))));
+    }
+
+    [Fact]
     public async Task A_damaged_backup_restores_nothing()
     {
         await AddFullRepoAsync("hasar");
