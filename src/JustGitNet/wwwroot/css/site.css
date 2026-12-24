@@ -229,6 +229,9 @@ button.hash:hover { background: var(--border); }
 .hl-n { color: light-dark(#8a3b00, #ffbd85); }
 .hl-t { color: light-dark(#0b5a75, #86dcf2); }
 .hl-f { color: light-dark(#2a3fb0, #b5c1ff); }
+.diff .changed { border-radius: 2px; }
+.diff .added .changed { background: light-dark(#b4e6c4, #184d2e); }
+.diff .removed .changed { background: light-dark(#fbc6c1, #6e2a2f); }
 .diff .note td { padding-block: .25rem; color: var(--muted); background: var(--surface-2); user-select: none; }
 .pager { display: flex; justify-content: space-between; gap: 1rem; }
 .pager .next { margin-left: auto; }

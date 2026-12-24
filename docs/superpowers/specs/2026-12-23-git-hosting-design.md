@@ -251,6 +251,7 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 - Code is coloured in the language that the file's name tells, or else its first line; the language is named above the file. Code blocks in Markdown that name a language are coloured too. The track beside the code keeps the colours of the stations.
 - **[Decision]** The server colours the code itself, without a library or a script in the page. It recognises comments, texts, keywords, values, types and names, not what the code means. Unknown languages, and files with a line over 5,000 characters, stay plain. The time it takes grows with the length of the text and no faster, whatever the text is.
 - Changes are coloured too, on the pages of a commit, a merge preview and a cherry-pick preview. The text before and the text after are read separately. Only the shown part of a file is known there, so whether it begins inside a comment is concluded from its lines.
+- When a block of removed lines is followed by added ones, they are compared in pairs, first with first. If at least half of the longer line is the same, the part between the common beginning and end is marked, in whole words.
 - Every colour has a contrast of at least 4.5:1 on every background a line can have, in both themes.
 
 **A file's line:** Above a file, a line whose stations are the commits that changed it, oldest on the left. The train stands at the station whose file is shown. **[Decision]**
