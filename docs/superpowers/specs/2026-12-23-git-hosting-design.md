@@ -196,7 +196,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | Page | Content |
 |---|---|
 | `/login` | Username, password |
-| `/` | Accessible repositories: name, access, time of last push; "Yeni repo" button |
+| `/` | Accessible repositories: name, access, time of last push; "Yeni repo" button; the newest 8 pushes to them |
 | `/repos/new` | Repository name |
 | `/{owner}/{repo}` | Commit history |
 | `/{owner}/{repo}/commit/{id}` | One commit and what it changed |

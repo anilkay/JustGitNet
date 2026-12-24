@@ -39,6 +39,20 @@ else
         }
     </ul>
 }
+@if (Model.Pushes.Count > 0)
+{
+    <h2>Son push'lar</h2>
+    <ul class="card rows recent">
+        @foreach (var (push, repo) in Model.Pushes)
+        {
+            var (name, deed) = IndexModel.Describe(push);
+            <li>
+                <span class="recent-text"><strong>@push.Username</strong>, <a href="/@repo/pushes">@repo</a> reposunda <strong>@name</strong> @deed@(push.RefCount > 1 ? $" (ve {push.RefCount - 1} değişiklik daha)" : "")</span>
+                <span class="row-end muted"><partial name="_Time" model="push.PushedAt" /></span>
+            </li>
+        }
+    </ul>
+}
 @if (!HttpContext.CurrentUser().IsJourneyOff)
 {
     <a class="card journey" href="/journey">

@@ -54,6 +54,37 @@ public sealed class PushLogTests(AppFixture app) : IClassFixture<AppFixture>
     }
 
     [Fact]
+    public async Task Home_page_tells_the_latest_pushes_to_repositories_the_user_may_open()
+    {
+        using var s = await PrepareAsync("sonlar");
+        await s.Git.DoAsync(s.Work, "push", "-q", "origin", "main:refs/heads/yan", "main:refs/heads/öteki");
+        await s.Git.CommitAsync(s.Work, "a.txt", "4\n", "commit 4");
+        await s.Git.DoAsync(s.Work, "push", "-q", "origin", "main");
+        await ForceAsync(s);
+        await s.Git.DoAsync(s.Work, "push", "-q", "origin", ":yan");
+        using var other = await PrepareAsync("sonbaska");
+
+        async Task<string[]> Read(string user)
+        {
+            using var browser = await WebClient.LoggedInAsync(app, user);
+            return [.. Regex.Matches(await browser.GetTextAsync("/"), "class=\"recent-text\">(.*?)</span>").Select(m => WebUtility.HtmlDecode(Regex.Replace(m.Groups[1].Value, "<.*?>", "")))];
+        }
+
+        Assert.Equal(
+            ["sonlar, sonlar/proje reposunda yan branch'ini sildi",
+             "sonlar, sonlar/proje reposunda main branch'ine force push yaptı",
+             "sonlar, sonlar/proje reposunda main branch'ine 1 commit ekledi",
+             "sonlar, sonlar/proje reposunda yan branch'ini açtı (ve 1 değişiklik daha)",
+             "sonlar, sonlar/proje reposunda main branch'ini açtı"],
+            await Read("sonlar"));
+        Assert.Equal(["sonbaska, sonbaska/proje reposunda main branch'ini açtı"], await Read("sonbaska"));
+        await app.GrantAsync(other.Repo, s.Owner, AccessLevel.Read);
+        Assert.StartsWith("sonbaska, sonbaska/proje ", (await Read("sonlar"))[0]);
+        await app.AddUserAsync("sonyabanci");
+        Assert.Empty(await Read("sonyabanci"));
+    }
+
+    [Fact]
     public async Task Every_push_is_listed_with_what_it_changed()
     {
         using var s = await PrepareAsync("kayit");

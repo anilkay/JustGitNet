@@ -15,6 +15,8 @@ public sealed record LoggedRef(PushedRef Ref, bool CanUndo, bool CanRescue, bool
 
 public sealed record LoggedPush(Push Push, IReadOnlyList<LoggedRef> Refs);
 
+public sealed record RecentPush(int RepositoryId, string Username, DateTimeOffset PushedAt, bool IsUndo, PushedRef First, int RefCount);
+
 public sealed record PushPage(IReadOnlyList<LoggedPush> Items, bool HasNext);
 
 /// <summary>
@@ -260,6 +262,15 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
                 change, canUndo, !canUndo && isBranch && lost.Contains(change.OldId!) && rights(RescueNameOf(change)).CanPush, hasPage);
         }
     }
+
+    /// <summary>The newest pushes to any of these repositories, newest first. Of each only the first ref comes along, and the number of all.</summary>
+    public async Task<IReadOnlyList<RecentPush>> ListRecentAsync(IReadOnlyCollection<int> repoIds, int count, CancellationToken ct = default) =>
+        await db.Pushes.AsNoTracking()
+            .Where(p => repoIds.Contains(p.RepositoryId) && p.Refs.Count > 0)
+            .OrderByDescending(p => p.Id)
+            .Take(count)
+            .Select(p => new RecentPush(p.RepositoryId, p.User.Username, p.PushedAt, p.IsUndo, p.Refs.OrderBy(r => r.Id).First(), p.Refs.Count + p.MoreRefs))
+            .ToListAsync(ct);
 
     // ---- git ----
 
