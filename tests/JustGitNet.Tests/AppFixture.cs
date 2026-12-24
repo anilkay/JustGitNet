@@ -139,7 +139,7 @@ public static class TestFiles
     /// <summary>Tests that run at the same time make previews too, so their folders get a moment to disappear.</summary>
     public static async Task AssertNoPreviewFoldersAsync()
     {
-        static string[] Find() => Directory.GetDirectories(Path.GetTempPath(), JustGitNet.Git.GitReader.TemporaryPrefix + "*");
+        static string[] Find() => Directory.GetDirectories(Path.GetTempPath(), JustGitNet.Git.TemporaryObjects.Prefix + "*");
         var seen = Find();
         for (var i = 0; i < 100 && seen.Any(Directory.Exists); i++)
         {

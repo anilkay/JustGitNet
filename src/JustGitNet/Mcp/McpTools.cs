@@ -14,7 +14,7 @@ namespace JustGitNet.Mcp;
 /// What agents can ask. Every answer comes from the same places as the pages, and none of them changes anything. All of them
 /// are limited in length: an agent pays for each word, and can ask for the next part.
 /// </summary>
-public sealed class McpTools(AccessService access, RepoService repos, GitReader reader, FileReader files)
+public sealed class McpTools(AccessService access, RepoService repos, GitReader reader, FileReader files, CodeSearch search)
 {
     /// <summary>About what clients accept in one answer.</summary>
     public const int MaxLength = 60_000;
@@ -46,6 +46,11 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             (tools, call) => tools.ListFilesAsync(call), Repository, new("path", "The folder. The top folder if left out."), Ref),
         new("read_file", "Read a file", "Reads a text file with line numbers. Long files come in parts.",
             (tools, call) => tools.ReadFileAsync(call), Repository, FilePath, Ref, StartLine, LineCount),
+        new("search_code", "Search files", "Finds a text in the files of a repository and in their names. Upper and lower case are the same; it is no regular expression. "
+            + "Prints up to 10 lines a file, with line numbers.",
+            (tools, call) => tools.SearchCodeAsync(call), Repository,
+            new("query", "The text to find, within one line. 2 to 200 characters.", IsRequired: true),
+            new("branch", "A branch name, or * for all branches. The default branch if left out.")),
         new("list_commits", "List commits", "Lists commits, newest first: id, date, author and first line of the message. With a path, only those that changed that file or folder.",
             (tools, call) => tools.ListCommitsAsync(call), Repository, Ref,
             new("path", "Only commits that changed this file or folder. The newest 50 are listed."),
@@ -292,6 +297,53 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         return next <= content.Lines.Count
             ? answer.End($"continue with start_line {next}", isCut: true)
             : answer.End($"only the first {FileReader.MaxLines} lines or 1 MB of a file can be read here; clone the repository for the rest", content.IsCut);
+    }
+
+    private async Task<string> SearchCodeAsync(Call call)
+    {
+        var (path, _) = await OpenAsync(call);
+        var query = CodeSearch.Clean(call.Text("query"))
+            ?? throw new Refusal($"query must have {CodeSearch.MinQueryLength} to {CodeSearch.MaxQueryLength} characters.");
+        var branches = await reader.ListBranchesAsync(path, call.Ct);
+        var where = call.Text("branch") switch
+        {
+            null => branches.Take(1).ToList(),
+            "*" => branches,
+            var name => branches.Where(b => b.Name == name).ToList(),
+        };
+        if (where.Count == 0)
+        {
+            throw new Refusal(branches.Count == 0 ? "This repository is still empty." : "There is no such branch. list_branches prints them.");
+        }
+
+        var result = await search.FindAsync(path, query, where, call.Ct);
+        var answer = new Answer();
+        var on = where.Count == 1 ? $"on {where[0].Name}" : $"on {where.Count} branches";
+        if (result.Names.Count > 0)
+        {
+            answer.Add($"Names that match {on}:");
+            _ = result.Names.All(name => answer.Add(where.Count == 1 ? name.Path : $"{name.Path}  ({name.Branch})"));
+            answer.Add("");
+        }
+
+        answer.Add(result.Files.Count == 0 ? $"No file has this text {on}." : $"{result.Files.Count} files with this text {on}. Line number, tab, text:");
+        foreach (var file in result.Files)
+        {
+            var from = where.Count == 1 ? "" : file.Branches.Count == where.Count ? "  (all branches)"
+                : $"  ({string.Join(", ", file.Branches.Take(5))}{(file.Branches.Count > 5 ? $" and {file.Branches.Count - 5} more" : "")})";
+            if (!answer.Add("") || !answer.Add($"=== {file.Path}{from}")
+                || !file.Lines.All(line => answer.Add(string.Create(CultureInfo.InvariantCulture, $"{line.Number}\t{line.Text}"))))
+            {
+                break;
+            }
+
+            if (file.HasMore)
+            {
+                answer.Add("(more lines in this file match)");
+            }
+        }
+
+        return answer.End(result.IsLate ? "the search took too long and was stopped; search one branch or a rarer text" : "there are more results; search for a longer text", result.IsCut || result.IsLate);
     }
 
     private async Task<string> ListCommitsAsync(Call call)

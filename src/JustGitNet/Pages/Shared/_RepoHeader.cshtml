@@ -16,6 +16,7 @@
         <a href="@Model.Path/files@(query)" aria-current="@(active == "files" ? "page" : null)">Dosyalar</a>
         <a href="@Model.Path/branches" aria-current="@(active == "branches" ? "page" : null)">Branch'ler (@Model.Branches.Count)</a>
         <a href="@Model.Path/pushes" aria-current="@(active == "pushes" ? "page" : null)">Push'lar</a>
+        <a href="@Model.Path/search@(query)" aria-current="@(active == "search" ? "page" : null)">Ara</a>
         @if (Model.Access.Level == RepoLevel.Full)
         {
             <a href="@Model.Path/settings" aria-current="@(active == "settings" ? "page" : null)">Ayarlar</a>

@@ -30,13 +30,6 @@ public abstract class PathPageModel(
     /// <summary>Address of a file or folder at the same moment. The page is "files" or "raw".</summary>
     public string LinkTo(string path, string page = "files") => LinkTo(path, page, Branch, Commit?.Info.Id);
 
-    protected string LinkTo(string path, string page, BranchInfo? branch, string? commit)
-    {
-        var parts = path.Length == 0 ? "" : "/" + string.Join('/', path.Split('/').Select(Uri.EscapeDataString));
-        string?[] query = [branch is null ? null : $"branch={Uri.EscapeDataString(branch.Name)}", commit is null ? null : $"commit={commit}"];
-        return $"{Path}/{page}{parts}?{string.Join('&', query.OfType<string>())}";
-    }
-
     /// <summary>
     /// Finds what the address names; without a branch or commit, on the default branch. False if the repository, the branch
     /// or the commit is unknown; the page must then answer 404. The path may still lead to nothing.

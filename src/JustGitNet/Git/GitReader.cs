@@ -15,9 +15,6 @@ public sealed record CommitPage(IReadOnlyList<CommitInfo> Items, bool HasNext, I
 /// <summary>Reads what the pages show from a repository.</summary>
 public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
 {
-    /// <summary>Start of the names of the folders a preview uses; they are in the system's temporary folder.</summary>
-    public const string TemporaryPrefix = "justgitnet-merge-";
-
     private const string BranchPrefix = "refs/heads/";
 
     // Commits carry whatever time their author's clock or tools claim.
@@ -270,41 +267,30 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
         string repoPath, BranchInfo into, string theirs, string theirName, CommitDetail? commit, CancellationToken ct)
     {
         // Git has to write the merged files somewhere to compare them.
-        var objects = Directory.CreateTempSubdirectory(TemporaryPrefix).FullName;
-        try
+        await using var objects = await TemporaryObjects.CreateAsync(repoPath, logger, ct);
+        string[] start = commit switch
         {
-            Directory.CreateDirectory(Path.Combine(objects, "info"));
-            var original = Path.GetFullPath(Path.Combine(repoPath, "objects")).Replace('\\', '/');
-            await File.WriteAllTextAsync(Path.Combine(objects, "info", "alternates"), original + "\n", ct);
-
-            string[] start = commit switch
-            {
-                null => [],
-                { Parents: [var parent, ..] } => [$"--merge-base={parent}"],
-                _ => [$"--merge-base={await CreateEmptyCommitAsync(repoPath, objects, ct)}"],
-            };
-            var merge = await git.RunAsync(
-                ["--git-dir", repoPath, "merge-tree", "--write-tree", "-z", "--name-only", "--messages", .. start, into.Tip, theirs],
-                ct, MaxFieldLength, MaxDiffLength, objects);
-            if (!merge.IsCut && merge.ExitCode is not (0 or 1))
-            {
-                throw new InvalidOperationException($"git merge-tree failed: {merge.Error.Trim()}");
-            }
-
-            var (tree, conflicts) = MergePreview.ParseMergeTree(merge.Output);
-            var result = await CompareAsync(repoPath, [into.Tip, tree], objects, ct);
-
-            // Git was given ids, and marks the two sides of a conflict with them.
-            var output = conflicts.Count == 0
-                ? result.Output
-                : result.Output.Replace("\n+<<<<<<< " + into.Tip, "\n+<<<<<<< " + into.Name, StringComparison.Ordinal)
-                    .Replace("\n+>>>>>>> " + theirs, "\n+>>>>>>> " + theirName, StringComparison.Ordinal);
-            return (conflicts, CommitDiff.Parse(output, result.IsCut));
-        }
-        finally
+            null => [],
+            { Parents: [var parent, ..] } => [$"--merge-base={parent}"],
+            _ => [$"--merge-base={await CreateEmptyCommitAsync(repoPath, objects.Folder, ct)}"],
+        };
+        var merge = await git.RunAsync(
+            ["--git-dir", repoPath, "merge-tree", "--write-tree", "-z", "--name-only", "--messages", .. start, into.Tip, theirs],
+            ct, MaxFieldLength, MaxDiffLength, objects.Folder);
+        if (!merge.IsCut && merge.ExitCode is not (0 or 1))
         {
-            await GitFolder.DeleteAsync(objects, logger);
+            throw new InvalidOperationException($"git merge-tree failed: {merge.Error.Trim()}");
         }
+
+        var (tree, conflicts) = MergePreview.ParseMergeTree(merge.Output);
+        var result = await CompareAsync(repoPath, [into.Tip, tree], objects.Folder, ct);
+
+        // Git was given ids, and marks the two sides of a conflict with them.
+        var output = conflicts.Count == 0
+            ? result.Output
+            : result.Output.Replace("\n+<<<<<<< " + into.Tip, "\n+<<<<<<< " + into.Name, StringComparison.Ordinal)
+                .Replace("\n+>>>>>>> " + theirs, "\n+>>>>>>> " + theirName, StringComparison.Ordinal);
+        return (conflicts, CommitDiff.Parse(output, result.IsCut));
     }
 
     /// <summary>What came before a first commit. Git before 2.45 compares with commits only, not with an empty tree.</summary>

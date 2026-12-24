@@ -25,6 +25,14 @@ public abstract class RepoPageModel(AccessService access, RepoService repos, Git
 
     protected string DiskPath => repos.PathOf(Access.Repo.Id);
 
+    /// <summary>Address of a file or folder. The page is "files" or "raw".</summary>
+    protected string LinkTo(string path, string page, BranchInfo? branch, string? commit)
+    {
+        var parts = path.Length == 0 ? "" : "/" + string.Join('/', path.Split('/').Select(Uri.EscapeDataString));
+        string?[] query = [branch is null ? null : $"branch={Uri.EscapeDataString(branch.Name)}", commit is null ? null : $"commit={commit}"];
+        return $"{Path}/{page}{parts}?{string.Join('&', query.OfType<string>())}";
+    }
+
     /// <summary>False if there is nothing here for this user; the page must then answer 404.</summary>
     protected async Task<bool> LoadAsync(string owner, string repo, CancellationToken ct)
     {

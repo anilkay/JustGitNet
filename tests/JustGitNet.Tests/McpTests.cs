@@ -140,7 +140,7 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
 
         var list = (await JsonAsync(await SendAsync(token, Request("tools/list", modern: true), Headers("tools/list"))))["result"]!;
         Assert.Equal("public", (string?)list["cacheScope"]);
-        Assert.Equal(7, list["tools"]!.AsArray().Count);
+        Assert.Equal(8, list["tools"]!.AsArray().Count);
 
         var call = Request("tools/call", new JsonObject { ["name"] = "list_repositories" }, modern: true);
         foreach (var name in new[] { "list_repositories", "=?base64?bGlzdF9yZXBvc2l0b3JpZXM=?=" })
@@ -253,7 +253,7 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
     {
         await app.AddUserAsync("tanim");
         var tools = (await JsonAsync(await SendAsync(app.TokenOf("tanim"), Request("tools/list"))))["result"]!["tools"]!.AsArray();
-        Assert.Equal(["list_repositories", "list_branches", "list_files", "read_file", "list_commits", "show_commit", "find_line_origins"], tools.Select(t => (string?)t!["name"]));
+        Assert.Equal(["list_repositories", "list_branches", "list_files", "read_file", "search_code", "list_commits", "show_commit", "find_line_origins"], tools.Select(t => (string?)t!["name"]));
         foreach (var tool in tools)
         {
             Assert.True((bool)tool!["annotations"]!["readOnlyHint"]!);
@@ -284,6 +284,12 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
         Assert.EndsWith("\n3\t}", await AskAsync("gezgin", "read_file", new { repository, path = "src/a.cs", @ref = ids[0] }));
         var part = await AskAsync("gezgin", "read_file", new { repository, path = "src/a.cs", start_line = 2, line_count = 1.0 });
         Assert.EndsWith(":\n2\t{\n\n(truncated: continue with start_line 3)", part);
+
+        Assert.Equal("1 files with this text on main. Line number, tab, text:\n\n=== src/a.cs\n3\t    int x;", await AskAsync("gezgin", "search_code", new { repository, query = "INT X" }));
+        Assert.Equal("Names that match on 2 branches:\nsrc/a.cs  (main)\n\nNo file has this text on 2 branches.", await AskAsync("gezgin", "search_code", new { repository, query = "a.cs", branch = "*" }));
+        Assert.EndsWith("\n\n=== src/a.cs  (main)\n1\tclass A\n\n=== src/a.cs  (eski)\n1\tclass A", await AskAsync("gezgin", "search_code", new { repository, query = "class", branch = "*" }));
+        Assert.EndsWith("\n\n=== OKU.md  (all branches)\n1\t# Merhaba", await AskAsync("gezgin", "search_code", new { repository, query = "merhaba", branch = "*" }));
+        Assert.Equal("No file has this text on eski.", await AskAsync("gezgin", "search_code", new { repository, query = "int x", branch = "eski" }));
 
         var commits = (await AskAsync("gezgin", "list_commits", new { repository })).Split('\n');
         Assert.Equal(ids.Reverse(), commits.Select(c => c[..40]));
@@ -323,7 +329,7 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
         (string, object)[] calls =
         [
             ("list_branches", new { repository }), ("list_files", new { repository }), ("read_file", new { repository, path = "OKU.md" }), ("list_commits", new { repository }),
-            ("show_commit", new { repository, commit = ids[0] }), ("find_line_origins", new { repository, path = "OKU.md" }),
+            ("show_commit", new { repository, commit = ids[0] }), ("find_line_origins", new { repository, path = "OKU.md" }), ("search_code", new { repository, query = "class" }),
         ];
         var missing = await RefusedAsync("yabancimcp", "list_files", new { repository = "sahipmcp/yok" });
         foreach (var (tool, arguments) in calls)
@@ -365,6 +371,8 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
             Assert.Contains("whole number", await RefusedAsync("sacma", "read_file", new { repository, path = "src/a.cs", start_line = bad }));
         }
 
+        Assert.Contains("no such branch", await RefusedAsync("sacma", "search_code", new { repository, query = "class", branch = ids[0] }));
+        Assert.Contains("2 to 200", await RefusedAsync("sacma", "search_code", new { repository, query = "c" }));
         Assert.Contains("did not change", await RefusedAsync("sacma", "show_commit", new { repository, commit = "main", path = "OKU.md" }));
         Assert.Equal("No commits found on main.", await AskAsync("sacma", "list_commits", new { repository, page = int.MaxValue }));
         Assert.Contains("do not go together", await RefusedAsync("sacma", "list_commits", new { repository, path = "src", page = 2 }));

@@ -170,6 +170,9 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
         start.Environment["GIT_CONFIG_GLOBAL"] = NullDevice;
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
 
+        // So that a search which ignores case knows that "ü" and "Ü" are the same letter.
+        start.Environment["LC_ALL"] = "C.UTF-8";
+
         // Replace refs let anyone who may push pretend that a commit has other parents, which would get
         // past the force check and show a history on the pages that nobody can clone.
         start.Environment["GIT_NO_REPLACE_OBJECTS"] = "1";

@@ -105,6 +105,9 @@ browse "$URL/ali/proje/merge-preview?branch=dev" | grep -q "Conflict yok" || fai
 browse "$URL/ali/proje/cherry?branch=dev" | grep -q "1 commit eksik" || fail "the list of missing commits does not work"
 browse "$URL/ali/proje/cherry-pick/$(git -C "$WORK/first" rev-parse dev)" | grep -q "Conflict yok" || fail "the cherry-pick preview does not work"
 
+step "searches all branches"
+browse "$URL/ali/proje/search?branch=*&q=D%C3%9CNYA" | grep -q "<mark>dünya</mark>" || fail "the search does not find a word in other letters"
+
 step "keeps everything when the container is replaced"
 "$ENGINE" rm -f "$NAME" >/dev/null
 start

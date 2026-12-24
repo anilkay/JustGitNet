@@ -10,6 +10,7 @@ It is meant for a small team that wants its code on its own server:
 - every repository is private; its owner gives others read or write access
 - rules for who may push to which branch, including branches that do not exist yet
 - force pushes and branch deletion only for those an admin allows
+- a search in the code and file names of one branch or of all of them
 - a record of who pushed what and when, with a button that undoes a force push or a deletion for 90 days
 - read access for agents over MCP, limited to what their token opens
 - a teaching mode that explains each page, for those new to git
@@ -28,7 +29,7 @@ was that day:
 <img src="docs/screenshots/file-line.gif" alt="A train riding between the stations of a file, while the code below changes to what it was at each of them">
 
 More: [files and README](docs/screenshots/files.png), [a file's line](docs/screenshots/file-line.png),
-[colours in code](docs/screenshots/colours.png),
+[colours in code](docs/screenshots/colours.png), [search](docs/screenshots/search.png),
 [a commit](docs/screenshots/commit.png), [branches](docs/screenshots/branches.png),
 [a merge preview with a conflict](docs/screenshots/merge-preview.png),
 [commits another branch lacks](docs/screenshots/cherry.png), [a cherry-pick preview](docs/screenshots/cherry-pick.png),
@@ -190,7 +191,7 @@ Agents such as Claude Code can read the repositories over the [Model Context Pro
 claude mcp add --transport http justgitnet https://git.example.com/mcp --header "Authorization: Bearer jgn_..."
 ```
 
-They can list repositories, branches, folders and commits, read files, see what a commit changed, and find which commit a
+They can list repositories, branches, folders and commits, read and search files, see what a commit changed, and find which commit a
 line came from. Nothing can be changed there. But the token works in git as well, so an agent that can run git could push
 with it. If it must not, create the token as a user who has only read access.
 

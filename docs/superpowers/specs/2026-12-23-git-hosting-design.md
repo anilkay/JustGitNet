@@ -22,7 +22,7 @@ A git-only hosting application that lets a small team keep its code on its own s
 ### Out of scope
 
 - Issues, pull requests, wiki, CI, webhooks, notifications, stars, forks
-- Editing files or merging on the web, search
+- Editing files or merging on the web; searching several repositories at once, commit messages or the past
 - SSH, Git LFS, two-factor authentication, external login (OAuth/LDAP)
 - Open registration, sending email, publicly readable hosted repositories
 - Renaming a repository or transferring its ownership
@@ -181,7 +181,7 @@ Git's "smart HTTP" protocol:
 
 - Served are revision 2026-07-28, where every request says its version, and 2025-11-25 and 2025-06-18, which begin with `initialize`. For 2026-07-28 the headers must say the same as the body.
 - The client sends an access token as `Authorization: Bearer`. It opens the same repositories as in git; others look like missing ones. The web session is not accepted. A request with an `Origin` other than the server's own gets `403`.
-- **[Decision]** Reading only. The tools are `list_repositories`, `list_branches`, `list_files`, `read_file`, `list_commits`, `show_commit` and `find_line_origins`. Changes go through git, where the branch rules, the force check and the record of pushes are.
+- **[Decision]** Reading only. The tools are `list_repositories`, `list_branches`, `list_files`, `read_file`, `search_code`, `list_commits`, `show_commit` and `find_line_origins`. Changes go through git, where the branch rules, the force check and the record of pushes are.
 - A branch must be one from the list and a commit must be a full id that a branch or tag leads to, as on the pages. No text from an agent reaches git as an option, pattern or revision.
 - Answers are plain text of at most about 60,000 characters. A longer one ends with how to get the rest. A wrong argument gets an answer that says what to do instead.
 - A user gets at most 300 requests a minute and 4 at the same time over all tokens; beyond that the answer is `429`.
@@ -203,6 +203,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/raw/{path}` | Downloads a file |
 | `/{owner}/{repo}/branches` | Branch list |
 | `/{owner}/{repo}/pushes` | Who pushed what and when, with buttons to undo |
+| `/{owner}/{repo}/search` | Finds a text in the files and file names of one branch or all |
 | `/{owner}/{repo}/merge-preview` | What merging one branch into another would change |
 | `/{owner}/{repo}/cherry` | Commits of one branch that another lacks |
 | `/{owner}/{repo}/cherry-pick/{id}` | What taking one commit into a branch would change |
@@ -290,6 +291,14 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 - Nothing depends on it. If a station cannot be recorded, the push or page still succeeds.
 
 **Empty repository:** Clone and first-push commands are shown instead of the commit list, with a link to the page for access tokens.
+
+### 7.1 Search
+
+- The text is found as it was typed, within one line, in upper or lower case. It is not a pattern. It has 2 to 200 characters.
+- One branch is searched, the default one at first, or all of them. For all, each result names the branches that have this content at this path.
+- **[Decision]** There is no index: git searches when asked. The first branch is searched completely and of the others only the files that differ from it, each content once, so the time depends on how different the branches are and not on how many there are. An index would have to be built after every push and kept in step.
+- At most 100 files with 10 lines each, 20 names and 500 branches. A search ends after 10 seconds and shows what it has found by then. At most two run at the same time on the server. The page says when something is missing.
+- Files that are not text, links and submodules are not searched, but their names are.
 
 ## 8. Technical structure
 
@@ -438,6 +447,7 @@ Tests connect a real `git` client to the running application.
 31. A backup made during pushes restores to a server with the same refs, default branches, users, tokens, permissions and rules, and every repository passes `git fsck`. A damaged file restores nothing.
 32. After a force push that removed commits, a deleted branch or a moved tag, and after `git gc --prune=now`, one click brings the old commits back. Without the permission for such a push there is no button, and a hand-crafted request gets `403`.
 33. A client with an access token lists over MCP exactly the repositories the token opens in git, and reads files, commits, changes and line origins there. The official C# client connects in each served revision.
+34. A search in all branches finds a text that only another branch has, names each branch that has it, and finds texts with signs that are special in patterns or options.
 
 ## 11. Left to the developer
 

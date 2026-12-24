@@ -46,6 +46,7 @@ git show main:dosya.txt</code></pre>
 }
 else
 {
+    <div class="files-top">
     <form class="branch-picker" method="get" action="@Model.LinkTo(Model.FilePath).Split('?')[0]">
         <label for="branch">Branch</label>
         <select id="branch" name="branch" data-submit>
@@ -56,6 +57,12 @@ else
         </select>
         <button type="submit" class="secondary no-js-only">Git</button>
     </form>
+    <form class="search" method="get" action="@Model.Path/search" role="search">
+        <input type="search" name="q" aria-label="Bu branch'te ara" placeholder="Bu branch'te ara" required minlength="@CodeSearch.MinQueryLength" maxlength="@CodeSearch.MaxQueryLength">
+        <input type="hidden" name="branch" value="@Model.Branch!.Name">
+        <button type="submit" class="secondary">Ara</button>
+    </form>
+    </div>
 }
 @if (Model.FilePath.Length > 0)
 {

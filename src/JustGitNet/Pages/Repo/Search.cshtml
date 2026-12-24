@@ -1,0 +1,152 @@
+@page "/{owner}/{repo}/search"
+@using Microsoft.AspNetCore.Html
+@model SearchModel
+@{
+    ViewData["Title"] = Model.Query is null ? $"Ara · {Model.FullName}" : $"{Model.Query} · {Model.FullName}";
+    ViewData["Tab"] = "search";
+    ViewData["Branch"] = Model.Branch;
+    var isEverywhere = Model.Branch is null;
+}
+@functions {
+    private static IHtmlContent Marked(string text, string query)
+    {
+        var html = new HtmlContentBuilder();
+        var from = 0;
+        foreach (var match in CodeSearch.Find(text, query))
+        {
+            html.Append(text[from..match.Start]).AppendHtml("<mark>").Append(text[match]).AppendHtml("</mark>");
+            from = match.End.Value;
+        }
+
+        return html.Append(text[from..]);
+    }
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/files.css" asp-append-version="true">
+}
+<partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>Git'te arama</h2>
+    <p>Git, dosyaları diske açmadan her commit'in ve branch'in içinde arayabilir. Çoğu dosya bütün branch'lerde aynıdır; burada her içerik yalnızca bir kez aranır.</p>
+    <p>Bir satırın ne zaman eklendiğini ya da silindiğini arıyorsanız ikinci komut işe yarar.</p>
+    <pre><code>git grep -n "aranan" main
+git log -S "aranan"</code></pre>
+</aside>
+@if (Model.Branches.Count == 0)
+{
+    <div class="card empty">
+        <h2>Henüz aranacak bir şey yok</h2>
+        <p class="muted">İlk push'tan sonra dosyalarda arayabilirsiniz.</p>
+    </div>
+    return;
+}
+<form class="search" method="get" action="@Model.Path/search" role="search">
+    <input type="search" name="q" value="@Model.Typed" aria-label="Aranan" placeholder="Kodda ve dosya adlarında ara" required minlength="@CodeSearch.MinQueryLength" maxlength="@CodeSearch.MaxQueryLength" autofocus="@(Model.Result is null)">
+    <select name="branch" aria-label="Nerede">
+        @if (Model.Branches.Count > 1)
+        {
+            <option value="@SearchModel.Everywhere" selected="@isEverywhere">Bütün branch'ler</option>
+        }
+        @foreach (var item in Model.Branches)
+        {
+            <option value="@item.Name" selected="@(item == Model.Branch)">@item.Name</option>
+        }
+    </select>
+    <button type="submit">Ara</button>
+</form>
+@if (Model.Result is not { } result || Model.Query is not { } query)
+{
+    if (Model.Typed.Length > 0)
+    {
+        <div class="message error" role="alert"><p>Aranan metin @CodeSearch.MinQueryLength ile @CodeSearch.MaxQueryLength karakter arasında olmalı.</p></div>
+    }
+    else
+    {
+        <p class="hint">Büyük ve küçük harf fark etmez. Metin yazdığınız gibi aranır; <code>*</code> ve <code>.</code> gibi işaretlerin özel bir anlamı yoktur.</p>
+    }
+    return;
+}
+@if (result.IsLate)
+{
+    <div class="message"><p>Arama uzun sürdüğü için yarıda kesildi; sonuçlar eksik olabilir. Tek bir branch'te ya da daha uzun bir metinle arayın.</p></div>
+}
+@if (result.Names.Count == 0 && result.Files.Count == 0)
+{
+    if (!result.IsLate)
+    {
+        <div class="card empty">
+            <h2>Bulunamadı</h2>
+            <p class="muted">@(isEverywhere ? "Hiçbir branch'te" : $"{Model.Branch!.Name} branch'inde") “@query” yok.</p>
+            @if (!isEverywhere && Model.Branches.Count > 1)
+            {
+                <p><a href="@Model.LinkToEverywhere">Bütün branch'lerde ara</a></p>
+            }
+        </div>
+    }
+    return;
+}
+@if (result.Names.Count > 0)
+{
+    <section class="card">
+        <h2>Dosya adları</h2>
+        <ul class="rows entries">
+            @foreach (var name in result.Names)
+            {
+                <li><a href="@Model.LinkToFile(name.Path, name.Branch)">@Marked(name.Path, query)</a>@if (isEverywhere) {<span class="row-end"><span class="tag">@name.Branch</span></span>}</li>
+            }
+        </ul>
+    </section>
+}
+@if (result.Files.Count > 0)
+{
+    <h2>@(result.IsCut ? $"İlk {result.Files.Count}" : result.Files.Count) dosyanın içinde</h2>
+    @foreach (var file in result.Files)
+    {
+        var link = Model.LinkToFile(file.Path, file.Branches[0]);
+        <section class="card file found" aria-label="@file.Path">
+            <div class="file-head">
+                <a href="@link">@file.Path</a>
+                @if (isEverywhere)
+                {
+                    <span class="found-in">
+                        @if (file.Branches.Count == Model.Branches.Count)
+                        {
+                            <span class="muted">bütün branch'lerde</span>
+                        }
+                        else
+                        {
+                            @foreach (var name in file.Branches.Take(3))
+                            {
+                                <a class="tag" href="@Model.LinkToFile(file.Path, name)">@name</a>
+                            }
+                            @if (file.Branches.Count > 3)
+                            {
+                                <span class="muted" title="@string.Join(", ", file.Branches.Skip(3))">ve @(file.Branches.Count - 3) branch daha</span>
+                            }
+                        }
+                    </span>
+                }
+            </div>
+            <div class="diff-scroll" tabindex="0" role="region" aria-label="@file.Path içindeki satırlar">
+                <table class="diff code">
+                    @foreach (var line in SearchModel.Unindent(file.Lines))
+                    {
+                        <tr><td class="number"><a href="@link#L@(line.Number)">@line.Number</a></td><td>@Marked(line.Text, query)</td></tr>
+                    }
+                </table>
+            </div>
+            @if (file.HasMore)
+            {
+                <p class="file-note muted">Bu dosyada başka satırlar da var.</p>
+            }
+        </section>
+    }
+}
+@if (result.IsCut)
+{
+    <p class="hint">Sonuçların hepsi gösterilmiyor. Daha uzun bir metinle arayın.</p>
+}
+@if (!isEverywhere && Model.Branches.Count > 1)
+{
+    <p><a href="@Model.LinkToEverywhere">Bütün branch'lerde ara</a></p>
+}
