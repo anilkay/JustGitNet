@@ -28,9 +28,10 @@
 <aside class="lesson">
     <h2>Git'te arama</h2>
     <p>Git, dosyaları diske açmadan her commit'in ve branch'in içinde arayabilir. Çoğu dosya bütün branch'lerde aynıdır; burada her içerik yalnızca bir kez aranır.</p>
-    <p>Bir satırın ne zaman eklendiğini ya da silindiğini arıyorsanız ikinci komut işe yarar.</p>
+    <p>Bir satırın ne zaman eklendiğini ya da silindiğini arıyorsanız ikinci komut işe yarar. Üçüncüsü commit mesajlarında arar.</p>
     <pre><code>git grep -n "aranan" main
-git log -S "aranan"</code></pre>
+git log -S "aranan"
+git log --grep "aranan"</code></pre>
 </aside>
 @if (Model.Branches.Count == 0)
 {
@@ -41,7 +42,7 @@ git log -S "aranan"</code></pre>
     return;
 }
 <form class="search" method="get" action="@Model.Path/search" role="search">
-    <input type="search" name="q" value="@Model.Typed" aria-label="Aranan" placeholder="Kodda ve dosya adlarında ara" required minlength="@CodeSearch.MinQueryLength" maxlength="@CodeSearch.MaxQueryLength" autofocus="@(Model.Result is null)">
+    <input type="search" name="q" value="@Model.Typed" aria-label="Aranan" placeholder="Kodda, dosya adlarında ve commit'lerde ara" required minlength="@CodeSearch.MinQueryLength" maxlength="@CodeSearch.MaxQueryLength" autofocus="@(Model.Result is null)">
     <select name="branch" aria-label="Nerede">
         @if (Model.Branches.Count > 1)
         {
@@ -62,17 +63,18 @@ git log -S "aranan"</code></pre>
     }
     else
     {
-        <p class="hint">Büyük ve küçük harf fark etmez. Metin yazdığınız gibi aranır; <code>*</code> ve <code>.</code> gibi işaretlerin özel bir anlamı yoktur.</p>
+        <p class="hint">Büyük ve küçük harf fark etmez. Metin yazdığınız gibi aranır; <code>*</code> ve <code>.</code> gibi işaretlerin özel bir anlamı yoktur. Bir commit'i kimliğinin başıyla da bulabilirsiniz.</p>
     }
     return;
 }
-@if (result.IsLate)
+@{ var isLate = result.IsLate || Model.Commits.IsLate; }
+@if (isLate)
 {
     <div class="message"><p>Arama uzun sürdüğü için yarıda kesildi; sonuçlar eksik olabilir. Tek bir branch'te ya da daha uzun bir metinle arayın.</p></div>
 }
-@if (result.Names.Count == 0 && result.Files.Count == 0)
+@if (result.Names.Count == 0 && result.Files.Count == 0 && Model.Commits.Items.Count == 0)
 {
-    if (!result.IsLate)
+    if (!isLate)
     {
         <div class="card empty">
             <h2>Bulunamadı</h2>
@@ -93,6 +95,31 @@ git log -S "aranan"</code></pre>
             @foreach (var name in result.Names)
             {
                 <li><a href="@Model.LinkToFile(name.Path, name.Branch)">@Marked(name.Path, query)</a>@if (isEverywhere) {<span class="row-end"><span class="tag">@name.Branch</span></span>}</li>
+            }
+        </ul>
+    </section>
+}
+@if (Model.Commits.Items.Count > 0)
+{
+    <section class="card">
+        <h2>@(Model.Commits.IsCut ? $"Son {Model.Commits.Items.Count} commit" : "Commit'ler")</h2>
+        <ul class="rows inset">
+            @foreach (var (commit, line) in Model.Commits.Items)
+            {
+                <li>
+                    <div class="commit">
+                        <a class="subject" href="@Model.Path/commit/@commit.Id">@(commit.Subject.Length > 0 ? Marked(commit.Subject, query) : "(mesaj yok)")</a>
+                        <span class="meta muted">
+                            <code class="hash" title="@commit.Id">@commit.Id[..7]</code>
+                            <span class="author">@commit.Author</span>
+                            <partial name="_Time" model="commit.CommittedAt" />
+                        </span>
+                        @if (line is not null)
+                        {
+                            <p class="found-line muted">@Marked(line, query)</p>
+                        }
+                    </div>
+                </li>
             }
         </ul>
     </section>
@@ -142,7 +169,7 @@ git log -S "aranan"</code></pre>
         </section>
     }
 }
-@if (result.IsCut)
+@if (result.IsCut || Model.Commits.IsCut)
 {
     <p class="hint">Sonuçların hepsi gösterilmiyor. Daha uzun bir metinle arayın.</p>
 }

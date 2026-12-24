@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace JustGitNet.Git;
 
@@ -13,16 +14,23 @@ public sealed record FoundFile(string Path, IReadOnlyList<string> Branches, IRea
 
 public sealed record FoundName(string Path, string Branch);
 
+/// <summary>Line is the one that matches, if it is not the first of the message.</summary>
+public sealed record FoundCommit(CommitInfo Info, string? Line);
+
+/// <summary>IsCut and IsLate are as in SearchResult.</summary>
+public sealed record CommitResult(IReadOnlyList<FoundCommit> Items, bool IsCut, bool IsLate);
+
 /// <summary>IsCut tells that there are more results than these. IsLate tells that time ran out, so some were never looked for.</summary>
 public sealed record SearchResult(IReadOnlyList<FoundName> Names, IReadOnlyList<FoundFile> Files, bool IsCut, bool IsLate);
 
-/// <summary>Finds a text in the files of one branch or of many, and in their names.</summary>
-public sealed class CodeSearch(GitRunner git, ILogger<CodeSearch> logger) : IDisposable
+/// <summary>Finds a text in the files of one branch or of many, in their names, and in the messages of commits.</summary>
+public sealed partial class CodeSearch(GitRunner git, GitReader reader, ILogger<CodeSearch> logger) : IDisposable
 {
     public const int MinQueryLength = 2;
     public const int MaxQueryLength = 200;
     public const int MaxFiles = 100;
     public const int MaxNames = 20;
+    public const int MaxCommits = 20;
     public const int MaxLinesPerFile = 10;
     public const int MaxLineLength = 500;
 
@@ -41,6 +49,7 @@ public sealed class CodeSearch(GitRunner git, ILogger<CodeSearch> logger) : IDis
     private const string Missing = "0000000000000000000000000000000000000000";
 
     private static readonly TimeSpan MaxTime = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan MaxTimeForCommits = TimeSpan.FromSeconds(5);
 
     // Searching keeps a processor busy, and a push must not have to wait for one.
     private readonly SemaphoreSlim _turns = new(2);
@@ -125,6 +134,71 @@ public sealed class CodeSearch(GitRunner git, ILogger<CodeSearch> logger) : IDis
         return new SearchResult([.. ordered.Take(MaxNames)], [.. files.Take(MaxFiles)], isCut || files.Count > MaxFiles || names.Count > MaxNames, isLate);
     }
 
+    /// <summary>
+    /// The newest commits of these branches with the query in their message, after the one whose id begins with it. The query
+    /// comes from Clean, the branches from GitReader.
+    /// </summary>
+    public async Task<CommitResult> FindCommitsAsync(string repoPath, string query, IReadOnlyList<BranchInfo> branches, CancellationToken ct = default)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(MaxTimeForCommits);
+        var searched = branches.Take(MaxBranches).ToList();
+        var hasTurn = false;
+        try
+        {
+            await _turns.WaitAsync(limit.Token);
+            hasTurn = true;
+            var (option, pattern) = PatternOf(query);
+            var messages = await reader.FindMessagesAsync(repoPath, [.. searched.Select(b => b.Tip).Distinct()], option, pattern, MaxCommits + 1, limit.Token);
+            var found = messages.Take(MaxCommits).Select(m => new FoundCommit(m.Info, MatchingLine(m, query))).ToList();
+            if (IdPattern().IsMatch(query) && await FindIdAsync(repoPath, query, searched, limit.Token) is { } named)
+            {
+                found.RemoveAll(c => c.Info.Id == named.Id);
+                found.Insert(0, new FoundCommit(named, null));
+            }
+
+            return new CommitResult(found, messages.Count > MaxCommits || branches.Count > MaxBranches, IsLate: false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            logger.LogInformation("A search in the commits of {Path} took too long.", Path.GetFileName(repoPath));
+            return new CommitResult([], IsCut: false, IsLate: true);
+        }
+        finally
+        {
+            if (hasTurn)
+            {
+                _turns.Release();
+            }
+        }
+    }
+
+    private static string? MatchingLine(CommitMessage message, string query)
+    {
+        if (Matches(message.Info.Subject, query))
+        {
+            return null;
+        }
+
+        return message.Text.Split('\n').Skip(1).FirstOrDefault(line => Matches(line, query)) is { } line ? Shorten(line.Trim(), query) : null;
+    }
+
+    /// <summary>Only a commit that one of the branches has: git also knows some that were taken back.</summary>
+    private async Task<CommitInfo?> FindIdAsync(string repoPath, string start, IReadOnlyList<BranchInfo> branches, CancellationToken ct)
+    {
+        var id = await git.RunAsync(["--git-dir", repoPath, "rev-parse", "--verify", "--quiet", $"{start.ToLowerInvariant()}^{{commit}}"], ct);
+        if (id.ExitCode != 0)
+        {
+            return null; // None, or several.
+        }
+
+        var full = id.Output.Trim();
+        var holders = await git.RunAsync(["--git-dir", repoPath, "for-each-ref", $"--contains={full}", "--format=%(refname:lstrip=2)", "refs/heads/"], ct);
+        return holders.ExitCode == 0 && holders.Output.Split('\n').Intersect(branches.Select(b => b.Name)).Any()
+            ? (await reader.DescribeAsync(repoPath, [full], ct)).GetValueOrDefault(full)
+            : null;
+    }
+
     /// <summary>Where the query is in a line, to mark it. Empty if it was found by rules that only git has.</summary>
     public static IEnumerable<Range> Find(string line, string query)
     {
@@ -203,12 +277,11 @@ public sealed class CodeSearch(GitRunner git, ILogger<CodeSearch> logger) : IDis
     /// <summary>Searches everything in a commit or folder.</summary>
     private async Task<(IReadOnlyList<Hit> Hits, bool IsCut)> GrepAsync(string repoPath, string query, string where, string? objectFolder, CancellationToken ct)
     {
-        // Git quotes a fixed text with "\Q...\E" for its pattern library, so a "\E" in it would end that and begin a pattern.
-        var isSafe = !query.Contains("\\E", StringComparison.Ordinal);
+        var (option, pattern) = PatternOf(query);
         var result = await git.RunAsync(
             [
-                "--git-dir", repoPath, "grep", "-z", "-n", "-I", "-i", isSafe ? "--fixed-strings" : "--basic-regexp", "--no-color", "--threads=2",
-                string.Create(CultureInfo.InvariantCulture, $"--max-count={MaxLinesPerFile + 1}"), "-e", isSafe ? query : Escape(query), where, "--",
+                "--git-dir", repoPath, "grep", "-z", "-n", "-I", "-i", option, "--no-color", "--threads=2",
+                string.Create(CultureInfo.InvariantCulture, $"--max-count={MaxLinesPerFile + 1}"), "-e", pattern, where, "--",
             ],
             ct, maxField: MaxFieldLength, cutAt: MaxOutput, objectFolder);
         ThrowIfFailed(result, "grep", 1);
@@ -248,7 +321,16 @@ public sealed class CodeSearch(GitRunner git, ILogger<CodeSearch> logger) : IDis
         return ([.. hits.Values], result.IsCut);
     }
 
-    private static string Escape(string query) => string.Concat(query.Select(c => @"\.*[^$".Contains(c) ? $"\\{c}" : c.ToString()));
+    /// <summary>
+    /// How git is told to take the text as it is. It quotes a fixed text with "\Q...\E" for its pattern library, so a "\E" in it
+    /// would end that and begin a pattern.
+    /// </summary>
+    private static (string Option, string Pattern) PatternOf(string query) => query.Contains("\\E", StringComparison.Ordinal)
+        ? ("--basic-regexp", string.Concat(query.Select(c => @"\.*[^$".Contains(c) ? $"\\{c}" : c.ToString())))
+        : ("--fixed-strings", query);
+
+    [GeneratedRegex("^[0-9a-fA-F]{4,64}$")]
+    private static partial Regex IdPattern();
 
     /// <summary>The part of a long line that has the match.</summary>
     private static string Shorten(string line, string query)

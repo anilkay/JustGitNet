@@ -297,6 +297,11 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
         Assert.EndsWith("  gezgin: Alan ekle", commits[0]);
         Assert.Equal([ids[2], ids[0]], (await AskAsync("gezgin", "list_commits", new { repository, path = "src/a.cs" })).Split('\n').Select(c => c[..40]));
         Assert.Equal([ids[1], ids[0]], (await AskAsync("gezgin", "list_commits", new { repository, @ref = "eski" })).Split('\n').Select(c => c[..40]));
+        var message = (await AskAsync("gezgin", "list_commits", new { repository, query = "uzun açık", @ref = "*" })).Split('\n');
+        Assert.StartsWith(ids[0], message[0]);
+        Assert.Equal("    Uzun açıklama.", message[1]);
+        Assert.StartsWith(ids[2], await AskAsync("gezgin", "list_commits", new { repository, query = ids[2][..9] }));
+        Assert.Equal("No commit has this text in its message.", await AskAsync("gezgin", "list_commits", new { repository, query = "Alan ekle", @ref = "eski" }));
 
         var commit = await AskAsync("gezgin", "show_commit", new { repository, commit = "main" });
         Assert.Contains($"commit {ids[2]}\nparents {ids[1]}\n", commit);
@@ -379,6 +384,8 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
         Assert.Contains("2 to 200", await RefusedAsync("sacma", "search_code", new { repository, query = "c" }));
         Assert.Contains("did not change", await RefusedAsync("sacma", "show_commit", new { repository, commit = "main", path = "OKU.md" }));
         Assert.Equal("No commits found on main.", await AskAsync("sacma", "list_commits", new { repository, page = int.MaxValue }));
+        Assert.Contains("does not go together", await RefusedAsync("sacma", "list_commits", new { repository, query = "ab", page = 2 }));
+        Assert.Contains("no such branch", await RefusedAsync("sacma", "list_commits", new { repository, query = "ab", @ref = ids[0] }));
         Assert.Contains("do not go together", await RefusedAsync("sacma", "list_commits", new { repository, path = "src", page = 2 }));
         await app.AssertIntactAsync(repo);
     }

@@ -308,6 +308,7 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 - **[Decision]** There is no index: git searches when asked. The first branch is searched completely and of the others only the files that differ from it, each content once, so the time depends on how different the branches are and not on how many there are. An index would have to be built after every push and kept in step.
 - At most 100 files with 10 lines each, 20 names and 500 branches. A search ends after 10 seconds and shows what it has found by then. At most two run at the same time on the server. The page says when something is missing.
 - Files that are not text, links and submodules are not searched, but their names are.
+- The messages of commits are searched too, on the same branches. The newest 20 are shown, with the matching line if it is not the first. A text that is the beginning of a commit's id finds that commit, unless no branch searched leads to it. This part ends after 5 seconds.
 
 ## 8. Technical structure
 
@@ -456,7 +457,7 @@ Tests connect a real `git` client to the running application.
 31. A backup made during pushes restores to a server with the same refs, default branches, users, tokens, permissions and rules, and every repository passes `git fsck`. A damaged file restores nothing.
 32. After a force push that removed commits, a deleted branch or a moved tag, and after `git gc --prune=now`, one click brings the old commits back. Without the permission for such a push there is no button, and a hand-crafted request gets `403`.
 33. A client with an access token lists over MCP exactly the repositories the token opens in git, and reads files, commits, changes and line origins there. The official C# client connects in each served revision.
-34. A search in all branches finds a text that only another branch has, names each branch that has it, and finds texts with signs that are special in patterns or options.
+34. A search in all branches finds a text that only another branch has, names each branch that has it, and finds texts with signs that are special in patterns or options. Commits are found by their messages and ids, but not those that were taken back.
 35. Tags with and without a message, inside each other and on things other than commits are listed correctly, and the zip file of a tag has exactly the files of its commit.
 
 ## 11. Left to the developer

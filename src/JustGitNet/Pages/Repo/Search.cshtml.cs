@@ -23,6 +23,8 @@ public sealed class SearchModel(AccessService access, RepoService repos, GitRead
 
     public SearchResult? Result { get; private set; }
 
+    public CommitResult Commits { get; private set; } = new([], IsCut: false, IsLate: false);
+
     public async Task<IActionResult> OnGetAsync(string owner, string repo, string? q, string? branch, CancellationToken ct)
     {
         if (!await LoadAsync(owner, repo, ct))
@@ -40,7 +42,9 @@ public sealed class SearchModel(AccessService access, RepoService repos, GitRead
         Query = CodeSearch.Clean(q);
         if (Query is not null && Branches.Count > 0)
         {
-            Result = await search.FindAsync(DiskPath, Query, Branch is null ? Branches : [Branch], ct);
+            var where = Branch is null ? Branches : [Branch];
+            Commits = await search.FindCommitsAsync(DiskPath, Query, where, ct);
+            Result = await search.FindAsync(DiskPath, Query, where, ct);
         }
 
         return Page();

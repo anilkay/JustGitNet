@@ -53,10 +53,11 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             (tools, call) => tools.SearchCodeAsync(call), Repository,
             new("query", "The text to find, within one line. 2 to 200 characters.", IsRequired: true),
             new("branch", "A branch name, or * for all branches. The default branch if left out.")),
-        new("list_commits", "List commits", "Lists commits, newest first: id, date, author and first line of the message. With a path, only those that changed that file or folder.",
+        new("list_commits", "List commits", "Lists commits, newest first: id, date, author and first line of the message. With a path, only those that changed that file or folder. With a query, only those whose message has that text.",
             (tools, call) => tools.ListCommitsAsync(call), Repository, Ref,
             new("path", "Only commits that changed this file or folder. The newest 50 are listed."),
-            new("page", "Page of 50 commits, counted from 1. Not together with path.", IsNumber: true)),
+            new("page", "Page of 50 commits, counted from 1. Not together with path or query.", IsNumber: true),
+            new("query", "Only commits with this text in their message, or whose id begins with it. 2 to 200 characters. The newest 20 on a branch are listed; ref must then be a branch name or * for all branches.")),
         new("show_commit", "Show a commit", "Shows a commit's whole message and what it changed. A merge is compared with its first parent.",
             (tools, call) => tools.ShowCommitAsync(call), Repository,
             new("commit", "Full 40-character id, or a branch name for its last commit.", IsRequired: true),
@@ -320,20 +321,8 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
     private async Task<string> SearchCodeAsync(Call call)
     {
         var (path, _) = await OpenAsync(call);
-        var query = CodeSearch.Clean(call.Text("query"))
-            ?? throw new Refusal($"query must have {CodeSearch.MinQueryLength} to {CodeSearch.MaxQueryLength} characters.");
-        var branches = await reader.ListBranchesAsync(path, call.Ct);
-        var where = call.Text("branch") switch
-        {
-            null => branches.Take(1).ToList(),
-            "*" => branches,
-            var name => branches.Where(b => b.Name == name).ToList(),
-        };
-        if (where.Count == 0)
-        {
-            throw new Refusal(branches.Count == 0 ? "This repository is still empty." : "There is no such branch. list_branches prints them.");
-        }
-
+        var query = CleanQuery(call.Text("query"));
+        var where = await FindBranchesAsync(path, call.Text("branch"), call.Ct);
         var result = await search.FindAsync(path, query, where, call.Ct);
         var answer = new Answer();
         var on = where.Count == 1 ? $"on {where[0].Name}" : $"on {where.Count} branches";
@@ -367,6 +356,11 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
     private async Task<string> ListCommitsAsync(Call call)
     {
         var (path, _) = await OpenAsync(call);
+        if (call.Text("query") is { } text)
+        {
+            return await FindMessagesAsync(call, path, text);
+        }
+
         var (commit, name) = await FindCommitAsync(path, call.Text("ref"), call.Ct);
         IReadOnlyList<CommitInfo> commits;
         string? rest = null;
@@ -401,6 +395,56 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         }
 
         return answer.End(rest ?? "", rest is not null);
+    }
+
+    private async Task<string> FindMessagesAsync(Call call, string path, string text)
+    {
+        if (call.Text("path") is not null || call.Arguments.ContainsKey("page"))
+        {
+            throw new Refusal("query does not go together with path or page.");
+        }
+
+        var query = CleanQuery(text);
+        var where = await FindBranchesAsync(path, call.Text("ref"), call.Ct);
+        var result = await search.FindCommitsAsync(path, query, where, call.Ct);
+        if (result.IsLate)
+        {
+            throw new Refusal("The search took too long and was stopped. Search one branch.");
+        }
+
+        if (result.Items.Count == 0)
+        {
+            return "No commit has this text in its message.";
+        }
+
+        var answer = new Answer();
+        foreach (var (info, line) in result.Items)
+        {
+            answer.Add(Line(info));
+            if (line is not null)
+            {
+                answer.Add($"    {line}");
+            }
+        }
+
+        return answer.End("there are more; search for a longer text", result.IsCut);
+    }
+
+    private static string CleanQuery(string? text) => CodeSearch.Clean(text)
+        ?? throw new Refusal($"query must have {CodeSearch.MinQueryLength} to {CodeSearch.MaxQueryLength} characters.");
+
+    /// <summary>One branch, or all for "*". The default one if there is no name.</summary>
+    private async Task<IReadOnlyList<BranchInfo>> FindBranchesAsync(string path, string? wanted, CancellationToken ct)
+    {
+        var branches = await reader.ListBranchesAsync(path, ct);
+        IReadOnlyList<BranchInfo> where = wanted switch
+        {
+            null => [.. branches.Take(1)],
+            "*" => branches,
+            _ => [.. branches.Where(b => b.Name == wanted)],
+        };
+        return where.Count > 0 ? where
+            : throw new Refusal(branches.Count == 0 ? "This repository is still empty." : "There is no such branch. list_branches prints them.");
     }
 
     private async Task<string> ShowCommitAsync(Call call)

@@ -11,7 +11,7 @@ It is meant for a small team that wants its code on its own server:
 - rules for who may push to which branch, including branches that do not exist yet
 - force pushes and branch deletion only for those an admin allows
 - a list of tags with their messages, and a zip file of any branch, tag or commit
-- a search in the code and file names of one branch or of all of them
+- a search in the code, file names and commit messages of one branch or of all of them
 - a record of who pushed what and when, with a button that undoes a force push or a deletion for 90 days
 - read access for agents over MCP, limited to what their token opens
 - a teaching mode that explains each page, for those new to git
@@ -193,7 +193,7 @@ Agents such as Claude Code can read the repositories over the [Model Context Pro
 claude mcp add --transport http justgitnet https://git.example.com/mcp --header "Authorization: Bearer jgn_..."
 ```
 
-They can list repositories, branches, folders and commits, read and search files, see what a commit changed, and find which commit a
+They can list repositories, branches, folders and commits, read and search files, search commit messages, see what a commit changed, and find which commit a
 line came from. Nothing can be changed there. But the token works in git as well, so an agent that can run git could push
 with it. Give agents a read-only token.
 

@@ -103,6 +103,56 @@ public sealed class SearchTests(AppFixture app) : IClassFixture<AppFixture>
     }
 
     [Fact]
+    public async Task Finds_commits_by_their_message_or_id()
+    {
+        var (repo, git, work) = await PrepareAsync("mesajci");
+        using var _ = git;
+        await git.CommitAsync(work, "a.txt", "1\n", "İlk sürüm\n\nHata #42 [x].* \\E düzeldi: GÜVENLİ <b>\nson satır");
+        await git.CommitAsync(work, "a.txt", "2\n", "İkinci");
+        await git.DoAsync(work, "switch", "-q", "-c", "yan");
+        await git.CommitAsync(work, "a.txt", "3\n", "Yan işi #42");
+        await git.CommitAsync(work, "a.txt", "4\n", "Geri alınan #42");
+        var lost = (await git.DoAsync(work, "rev-parse", "HEAD")).Trim();
+        await git.DoAsync(work, "push", "-q", "origin", "main", "yan");
+        await git.DoAsync(work, "reset", "-q", "--hard", "HEAD~1");
+        await git.DoAsync(work, "push", "-q", "--force", "origin", "yan");
+        var side = (await git.DoAsync(work, "rev-parse", "HEAD")).Trim();
+        var first = (await git.DoAsync(work, "rev-parse", "main~1")).Trim();
+
+        async Task<string[]> Find(string query, params string[] branches)
+        {
+            var path = await app.WithServiceAsync((RepoService repos) => Task.FromResult(repos.PathOf(repo.Id)));
+            var all = await app.WithServiceAsync((GitReader reader) => reader.ListBranchesAsync(path));
+            var where = branches.Length == 0 ? all : [.. all.Where(b => branches.Contains(b.Name))];
+            var found = await app.WithServiceAsync((CodeSearch search) => search.FindCommitsAsync(path, CodeSearch.Clean(query)!, where));
+            Assert.False(found.IsCut || found.IsLate);
+            return [.. found.Items.Select(c => $"{c.Info.Subject}|{c.Line}")];
+        }
+
+        const string line = "İlk sürüm|Hata #42 [x].* \\E düzeldi: GÜVENLİ <b>";
+        Assert.Equal([line], await Find("#42", "main"));
+        Assert.Equal(["Yan işi #42|", line], await Find("#42"));
+        Assert.Equal([line], await Find("güvenlİ"));
+        Assert.Equal([line], await Find("[X].* \\E d"));
+        Assert.Equal(["İkinci|"], await Find("İKINCI"));
+        Assert.Empty(await Find("..*"));
+        Assert.Empty(await Find("--all"));
+
+        // By id, but not one that was taken back, and only where it was looked for.
+        Assert.Equal(["Yan işi #42|"], await Find(side[..8].ToUpperInvariant()));
+        Assert.Equal(["Yan işi #42|"], await Find(side));
+        Assert.Empty(await Find(side[..8], "main"));
+        Assert.Empty(await Find(lost));
+        Assert.Equal(["İlk sürüm|"], await Find(first[..7]));
+
+        using var browser = await WebClient.LoggedInAsync(app, "mesajci");
+        var html = await HtmlAsync(browser, "/mesajci/proje/search?q=%2342&branch=*");
+        Assert.Contains($"href=\"/mesajci/proje/commit/{side}\">Yan işi <mark>#42</mark></a>", html);
+        Assert.Contains("&lt;b&gt;", html);
+        Assert.DoesNotContain(lost, html);
+    }
+
+    [Fact]
     public async Task Much_is_cut_and_says_so()
     {
         var (repo, git, work) = await PrepareAsync("cokbulan");

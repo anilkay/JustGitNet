@@ -6,6 +6,9 @@ public sealed record BranchInfo(string Name, string Tip, string Subject, DateTim
 
 public sealed record CommitInfo(string Id, string Author, DateTimeOffset CommittedAt, string Subject);
 
+/// <summary>Text is the beginning of the whole message.</summary>
+public sealed record CommitMessage(CommitInfo Info, string Text);
+
 /// <summary>
 /// Commit is null if the tag marks something else. Message is what was written when it was made, and empty for a tag that
 /// is only a name. The time is the tag's own, or else its commit's.
@@ -192,6 +195,20 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
         return output.Split('\0').Chunk(fields).Where(f => f.Length == fields)
             .Select(f => new CommitInfo(f[0], Shorten(f[1]), ParseTime(f[2]), Shorten(f[3])))
             .ToList();
+    }
+
+    /// <summary>The newest commits behind these ids whose message matches, whatever the case. The option tells git how to read the pattern.</summary>
+    public async Task<IReadOnlyList<CommitMessage>> FindMessagesAsync(
+        string repoPath, IReadOnlyCollection<string> tips, string option, string pattern, int limit, CancellationToken ct = default)
+    {
+        const int fields = 5;
+        var result = await git.RunAsync(
+            ["--git-dir", repoPath, "log", "-z", "--format=%H%x00%an%x00%ct%x00%s%x00%B", "-i", option, $"--grep={pattern}", Invariant($"-n{limit}"), "--stdin"],
+            ct, MaxMessageLength, input: string.Concat(tips.Select(id => id + "\n")));
+        return result.ExitCode != 0
+            ? throw new InvalidOperationException($"git log failed: {result.Error.Trim()}")
+            : result.Output.Split('\0').Chunk(fields).Where(f => f.Length == fields)
+                .Select(f => new CommitMessage(new CommitInfo(f[0], Shorten(f[1]), ParseTime(f[2]), Shorten(f[3])), f[4])).ToList();
     }
 
     /// <summary>What there is to say about commits whose ids were taken from git.</summary>
