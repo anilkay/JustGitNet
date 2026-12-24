@@ -107,7 +107,10 @@ public class JourneyTests(AppFixture app) : IClassFixture<AppFixture>
         var (user, _, git, browser) = newcomer;
         Assert.DoesNotContain("Yeni durak", await browser.GetTextAsync("/"));
         await git.CloneAsync(user.Username, "proje");
-        Assert.Contains("Yeni durak", await browser.GetTextAsync("/"));
+        var html = await browser.GetTextAsync("/");
+        Assert.Contains("Yeni durak", html);
+        Assert.Contains("train at-2", html);
+        Assert.DoesNotContain("style=", html); // The page's own security policy would ignore it.
         Assert.DoesNotContain("Yeni durak", await browser.GetTextAsync("/"));
     }
 
@@ -117,8 +120,57 @@ public class JourneyTests(AppFixture app) : IClassFixture<AppFixture>
         using var newcomer = await NewcomerAsync();
         var (user, _, git, browser) = newcomer;
         await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
-            app.WithServiceAsync(async (Journey journey) => { await journey.ReachAsync(user.Id, Station.Push); return 0; })));
+            app.WithServiceAsync(async (Journey journey) => { await journey.ReachAsync(user, Station.Push); return 0; })));
         Assert.Equal([Station.Push], await ReachedAsync(user));
+    }
+
+    [Fact]
+    public async Task Last_station_is_celebrated()
+    {
+        using var newcomer = await NewcomerAsync();
+        foreach (var station in Enum.GetValues<Station>().SkipLast(1))
+        {
+            await app.WithServiceAsync(async (Journey journey) => { await journey.ReachAsync(newcomer.User, station); return 0; });
+        }
+
+        Assert.DoesNotContain("confetti", await newcomer.Browser.GetTextAsync("/"));
+        await app.WithServiceAsync(async (Journey journey) => { await journey.ReachAsync(newcomer.User, Station.Tag); return 0; });
+        Assert.Contains("confetti", await newcomer.Browser.GetTextAsync("/"));
+        Assert.DoesNotContain("confetti", await newcomer.Browser.GetTextAsync("/"));
+    }
+
+    [Fact]
+    public async Task Each_user_can_turn_it_off_and_on_again()
+    {
+        using var newcomer = await NewcomerAsync();
+        using var other = await NewcomerAsync();
+        var (user, _, git, browser) = newcomer;
+        var work = await git.CloneAsync(user.Username, "proje");
+
+        Assert.Equal(HttpStatusCode.Redirect, (await browser.PostAsync("/account", "SetJourney", ("on", "false"))).StatusCode);
+        var home = await browser.GetTextAsync("/");
+        Assert.DoesNotContain("/journey", home); // Not even the station from before.
+        Assert.DoesNotContain("Yeni durak", home);
+        Assert.Contains("kapalı", await browser.GetTextAsync("/journey"));
+        await git.CommitAsync(work, "a.txt", "1", "ilk");
+        await git.DoAsync(work, "push", "--quiet", "origin", "HEAD:main");
+        Assert.Equal([Station.Clone], await ReachedAsync(user));
+        Assert.Contains("href=\"/journey\"", await other.Browser.GetTextAsync("/"));
+
+        await browser.PostAsync("/account", "SetJourney", ("on", "true"));
+        Assert.Contains("1/8", await browser.GetTextAsync("/"));
+        await git.DoAsync(work, "push", "--quiet", "origin", "HEAD:dev");
+        Assert.Contains(Station.Push, await ReachedAsync(user));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("belki")]
+    public async Task Unreadable_choice_changes_nothing(string on)
+    {
+        using var newcomer = await NewcomerAsync();
+        await newcomer.Browser.PostAsync("/account", "SetJourney", ("on", on));
+        Assert.Contains("href=\"/journey\"", await newcomer.Browser.GetTextAsync("/"));
     }
 
     [Fact]

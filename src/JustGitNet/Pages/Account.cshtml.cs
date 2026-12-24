@@ -76,7 +76,7 @@ public sealed class AccountModel(
         NewToken = token;
         if (token is not null)
         {
-            await journey.ReachAsync(HttpContext.CurrentUser().Id, Station.Token);
+            await journey.ReachAsync(HttpContext.CurrentUser(), Station.Token);
         }
 
         return await ShowAsync();
@@ -86,6 +86,16 @@ public sealed class AccountModel(
     {
         await tokens.RevokeAsync(HttpContext.CurrentUser().Id, id);
         return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostSetJourneyAsync(bool? on)
+    {
+        if (on is { } choice)
+        {
+            await journey.TurnAsync(HttpContext.CurrentUser().Id, choice);
+        }
+
+        return RedirectToPage(null, null, null, "journey");
     }
 
     private async Task LoadAsync()

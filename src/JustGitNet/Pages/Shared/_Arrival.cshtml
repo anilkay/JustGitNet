@@ -1,0 +1,17 @@
+@model LineView
+@{ var isComplete = Model.Reached.Count == StationInfo.All.Count; }
+<div class="message success arrival" role="status">
+    <p>
+        <strong>Yeni durak:</strong> @string.Join(", ", Model.New.Select(station => StationInfo.Of(station).Name)).
+        @if (isComplete)
+        {
+            <text>Hattı tamamladınız, artık <strong>Hat şefi</strong>'siniz!</text>
+        }
+        <a href="/journey">Git hattınız</a>
+    </p>
+    <partial name="_Stops" model="Model" />
+    @if (isComplete)
+    {
+        <span class="confetti" aria-hidden="true">@for (var i = 0; i < 18; i++) {<span class="lane-@(i % 6)"></span>}</span>
+    }
+</div>

@@ -128,7 +128,8 @@ The cap in the header turns on **teaching mode**: each page then explains what i
 is off at first, and the browser remembers the choice.
 
 The **Git hattı** ("git line") has eight stations, from the first token to the first tag. A station lights up when you
-have really done that step. Everyone sees only their own line; there are no rankings.
+have really done that step. Everyone sees only their own line; there are no rankings. Each user can turn it off on the
+account page.
 
 [Teaching mode](docs/screenshots/teaching.png), [the git line](docs/screenshots/journey.png)
 

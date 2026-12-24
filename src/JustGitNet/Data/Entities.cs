@@ -11,6 +11,10 @@ public sealed class User
 
     public bool IsAdmin { get; set; }
     public bool IsActive { get; set; }
+
+    /// <summary>The user does not want the git line: it is neither shown nor continued.</summary>
+    public bool IsJourneyOff { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 }
 

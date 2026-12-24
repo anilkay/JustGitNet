@@ -26,7 +26,7 @@ public sealed class CommitModel(
 
         Commit = commit;
         Diff = await Reader.ReadDiffAsync(DiskPath, commit, ct);
-        await journey.ReachAsync(HttpContext.CurrentUser().Id, Station.Commit);
+        await journey.ReachAsync(HttpContext.CurrentUser(), Station.Commit);
         return Page();
     }
 }

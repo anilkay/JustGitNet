@@ -39,10 +39,13 @@ else
         }
     </ul>
 }
-<a class="card journey" href="/journey">
-    <span class="journey-text">
-        <strong>Git hattınız: @StationInfo.RankOf(Model.Reached.Count)</strong>
-        <span class="muted">@Model.Reached.Count/@StationInfo.All.Count durak@(StationInfo.All.FirstOrDefault(info => !Model.Reached.Contains(info.Station)) is { } next ? $" · Sıradaki: {next.Name}" : " · Hat tamamlandı")</span>
-    </span>
-    <span class="stops" aria-hidden="true">@foreach (var info in StationInfo.All) {<span class="@(Model.Reached.Contains(info.Station) ? "reached" : null)"></span>}</span>
-</a>
+@if (!HttpContext.CurrentUser().IsJourneyOff)
+{
+    <a class="card journey" href="/journey">
+        <span class="journey-text">
+            <strong>Git hattınız: @StationInfo.RankOf(Model.Reached.Count)</strong>
+            <span class="muted">@Model.Reached.Count/@StationInfo.All.Count durak@(StationInfo.All.FirstOrDefault(info => !Model.Reached.Contains(info.Station)) is { } next ? $" · Sıradaki: {next.Name}" : " · Hat tamamlandı")</span>
+        </span>
+        <partial name="_Stops" model="new LineView(Model.Reached, [])" />
+    </a>
+}

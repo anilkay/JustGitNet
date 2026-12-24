@@ -38,7 +38,7 @@ public sealed class MergePreviewModel(
         if (Branch is not null && Into is not null && Branch != Into)
         {
             Preview = await Reader.PreviewMergeAsync(DiskPath, Branch, Into, ct);
-            await journey.ReachAsync(HttpContext.CurrentUser().Id, Station.Preview);
+            await journey.ReachAsync(HttpContext.CurrentUser(), Station.Preview);
         }
 
         return Page();

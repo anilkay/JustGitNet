@@ -1,7 +1,7 @@
 @inject Journey Journey
 @{
     var user = Context.FindCurrentUser();
-    var stations = user is null ? [] : await Journey.TakeNewAsync(user.Id);
+    var stations = user is null ? [] : await Journey.TakeNewAsync(user);
 }
 <!DOCTYPE html>
 <html lang="tr">
@@ -45,7 +45,8 @@
     <main id="content" class="@ViewData["MainClass"]">
         @if (stations.Count > 0)
         {
-            <p class="message success" role="status"><strong>Yeni durak:</strong> @string.Join(", ", stations.Select(station => StationInfo.Of(station).Name)). <a href="/journey">Git hattınız</a></p>
+            IReadOnlySet<Station> reached = (await Journey.ListAsync(user!.Id)).Select(visit => visit.Station).ToHashSet();
+            <partial name="_Arrival" model="new LineView(reached, stations)" />
         }
         @RenderBody()
     </main>

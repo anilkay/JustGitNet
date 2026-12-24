@@ -88,7 +88,7 @@ public sealed partial class GitHttpHandler(
                 context, ["upload-pack", "--stateless-rpc", repos.PathOf(found.Repo.Id)], OpenBody(context, MaxUploadPackRequest));
             if (exitCode == 0)
             {
-                await journey.ReachAsync(user.Id, Station.Clone);
+                await journey.ReachAsync(user, Station.Clone);
             }
         });
     }
@@ -153,7 +153,7 @@ public sealed partial class GitHttpHandler(
             await db.Repositories.Where(r => r.Id == found.Repo.Id)
                 .ExecuteUpdateAsync(set => set.SetProperty(r => r.LastPushAt, now), CancellationToken.None);
             logger.LogInformation("{User} pushed to {Owner}/{Repo}", user.Username, found.Repo.Owner.Username, found.Repo.Name);
-            await journey.ReachByPushAsync(user.Id, path, push.Commands);
+            await journey.ReachByPushAsync(user, path, push.Commands);
         }
     }
 

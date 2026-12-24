@@ -177,7 +177,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/branches` | Branch list |
 | `/{owner}/{repo}/merge-preview` | What merging one branch into another would change |
 | `/{owner}/{repo}/settings` | Access, branch rules, force permissions (only an admin can change them) and deleting the repository |
-| `/account` | Change password, access tokens |
+| `/account` | Change password, access tokens, turning the git line on or off |
 | `/journey` | The user's own git line |
 | `/admin/users` | Add users, reset passwords, admin role, deactivation |
 
@@ -224,6 +224,8 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 - Any successful read by git counts as a clone, because the server cannot tell them apart reliably.
 - The next page tells the user once about a new station. The home page shows the progress and the next step.
 - It is a game for one: there are no rankings or points, and nobody, admins included, sees another user's line in the interface. Commit counts are not used, because they reward the wrong thing.
+- Each user can turn it off on the account page. It is then shown nowhere and nothing is recorded; earlier stations are kept for when it is turned on again.
+- A new station is announced with a small train that rides to it, the last one with confetti. The animations are plain CSS, and there are none on devices set to reduced motion.
 - Nothing depends on it. If a station cannot be recorded, the push or page still succeeds.
 
 **Empty repository:** Clone and first-push commands are shown instead of the commit list, with a link to the page for access tokens.
@@ -255,7 +257,7 @@ justgitnet-data/
   keys/           session cookie keys
 ```
 
-- `User`: Id, Username (unique), PasswordHash, SecurityStamp, IsAdmin, IsActive, CreatedAt
+- `User`: Id, Username (unique), PasswordHash, SecurityStamp, IsAdmin, IsActive, IsJourneyOff, CreatedAt
 - `AccessToken`: Id, UserId, RepositoryId (empty for all repositories), Name, Hash (unique), CreatedAt, LastUsedAt
 - `StationVisit`: UserId, Station, ReachedAt, IsSeen; (UserId, Station) unique
 - `Repository`: Id, OwnerId, Name, CreatedAt, LastPushAt; (OwnerId, Name) unique
@@ -353,7 +355,7 @@ Tests connect a real `git` client to the running application.
 23. Git works with an access token and refuses the password. The token does not open the web pages, and once revoked it is refused on the next git request. A token for one repository opens no other.
 24. Several people clone and push at the same time. Pushes to different branches all succeed. Of several pushes to the same branch one wins, and the others succeed after a pull; no commit is lost.
 25. The merge preview shows the same files, line counts and conflicts as a real `git merge`, and leaves the repository's folder unchanged.
-26. Each station of the git line is reached by doing its step with a real git client or on the pages. A refused push reaches none.
+26. Each station of the git line is reached by doing its step with a real git client or on the pages. A refused push reaches none, and neither does anything done while the user has it turned off.
 27. Every page of a logged-in user has a lesson, except the git line itself, which is one.
 
 ## 11. Left to the developer

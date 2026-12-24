@@ -5,15 +5,24 @@
     <h1>Git hattı</h1>
     <button type="button" class="secondary js-only" data-teach-toggle>Öğretme modu</button>
 </div>
+@if (HttpContext.CurrentUser().IsJourneyOff)
+{
+    <div class="card empty">
+        <h2>Git hattınız kapalı</h2>
+        <p class="muted">Duraklarınız duruyor. <a href="/account#journey">Hesabınızdan</a> yeniden açabilirsiniz.</p>
+    </div>
+    return;
+}
+@{ var next = StationInfo.All.FirstOrDefault(info => !Model.Reached.ContainsKey(info.Station)); }
 <p class="muted">
     <strong class="rank">@StationInfo.RankOf(Model.Reached.Count)</strong> · @Model.Reached.Count/@StationInfo.All.Count durak.
-    Duraklar, adımı gerçekten yaptığınızda dolar. Bu sayfayı yalnızca siz görürsünüz.
+    Duraklar, adımı gerçekten yaptığınızda dolar. Bu sayfayı yalnızca siz görürsünüz, <a href="/account#journey">hesabınızdan</a> kapatabilirsiniz.
 </p>
 <ol class="card route">
     @foreach (var info in StationInfo.All)
     {
         var isReached = Model.Reached.TryGetValue(info.Station, out var reachedAt);
-        <li class="@(isReached ? "reached" : null)">
+        <li class="@(isReached ? "reached" : info == next ? "next" : null)">
             <h2>@info.Name</h2>
             @if (isReached)
             {

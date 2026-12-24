@@ -7,7 +7,7 @@ namespace JustGitNet.Learning;
 
 /// <summary>
 /// Remembers which git steps a user has tried. It is a game for one: nobody sees another's stations, and
-/// nothing depends on them. So nothing here may make a push or a page fail either.
+/// nothing depends on them. So nothing here may make a push or a page fail either. Users can turn it off.
 /// </summary>
 public sealed class Journey(AppDbContext db, GitReader reader, TimeProvider time, ILogger<Journey> logger)
 {
@@ -17,19 +17,28 @@ public sealed class Journey(AppDbContext db, GitReader reader, TimeProvider time
     public async Task<IReadOnlyList<StationVisit>> ListAsync(int userId, CancellationToken ct = default) =>
         await db.StationVisits.AsNoTracking().Where(v => v.UserId == userId).ToListAsync(ct);
 
-    public Task ReachAsync(int userId, Station station) => TryAsync(async () =>
+    /// <summary>What was reached before is kept while it is off.</summary>
+    public Task TurnAsync(int userId, bool on) =>
+        db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(set => set.SetProperty(u => u.IsJourneyOff, !on));
+
+    public Task ReachAsync(User user, Station station) => TryAsync(async () =>
     {
-        if (!await db.StationVisits.AnyAsync(v => v.UserId == userId && v.Station == station))
+        if (!user.IsJourneyOff && !await db.StationVisits.AnyAsync(v => v.UserId == user.Id && v.Station == station))
         {
-            await AddAsync(userId, station);
+            await AddAsync(user.Id, station);
         }
     });
 
     /// <summary>Call it once git has taken the push. Commands git refused are told apart here.</summary>
-    public Task ReachByPushAsync(int userId, string repoPath, IReadOnlyList<RefCommand> commands) => TryAsync(async () =>
+    public Task ReachByPushAsync(User user, string repoPath, IReadOnlyList<RefCommand> commands) => TryAsync(async () =>
     {
+        if (user.IsJourneyOff)
+        {
+            return;
+        }
+
         var missing = new HashSet<Station>([Station.Push, Station.Branch, Station.Merge, Station.Tag]);
-        missing.ExceptWith((await ListAsync(userId)).Select(v => v.Station));
+        missing.ExceptWith((await ListAsync(user.Id)).Select(v => v.Station));
         if (missing.Count == 0)
         {
             return;
@@ -67,17 +76,22 @@ public sealed class Journey(AppDbContext db, GitReader reader, TimeProvider time
 
         foreach (var station in reached.Intersect(missing).Order())
         {
-            await AddAsync(userId, station);
+            await AddAsync(user.Id, station);
         }
     });
 
     /// <summary>The stations the user has not been told about. The next call no longer returns them.</summary>
-    public async Task<IReadOnlyList<Station>> TakeNewAsync(int userId)
+    public async Task<IReadOnlyList<Station>> TakeNewAsync(User user)
     {
         IReadOnlyList<Station> found = [];
+        if (user.IsJourneyOff)
+        {
+            return found;
+        }
+
         await TryAsync(async () =>
         {
-            var visits = db.StationVisits.Where(v => v.UserId == userId && !v.IsSeen);
+            var visits = db.StationVisits.Where(v => v.UserId == user.Id && !v.IsSeen);
             var unseen = await visits.Select(v => v.Station).ToListAsync();
             if (unseen.Count > 0)
             {

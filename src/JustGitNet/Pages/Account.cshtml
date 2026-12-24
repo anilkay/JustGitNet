@@ -88,3 +88,12 @@
         <button type="submit">Şifreyi değiştir</button>
     </form>
 </div>
+@{ var isOff = HttpContext.CurrentUser().IsJourneyOff; }
+<section class="card" id="journey">
+    <h2>Git hattı</h2>
+    <p class="muted">@(isOff ? "Kapalı: hiçbir yerde görünmez, yeni durak da kaydedilmez. Açarsanız kaldığınız yerden sürer." : "Git adımlarını denedikçe dolan kişisel hattınız. Kapatırsanız yalnızca sizin için kapanır, duraklarınız silinmez.")</p>
+    <form method="post" asp-page-handler="SetJourney">
+        <input type="hidden" name="on" value="@(isOff ? "true" : "false")">
+        <button type="submit" class="secondary">@(isOff ? "Git hattını aç" : "Git hattını kapat")</button>
+    </form>
+</section>

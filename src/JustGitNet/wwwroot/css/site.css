@@ -231,12 +231,57 @@ button.hash:hover { background: var(--border); }
 .journey { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; color: inherit; text-decoration: none; }
 .journey:hover strong { text-decoration: underline; }
 .journey-text { display: grid; }
-.stops { display: flex; }
-.stops > span { position: relative; width: 28px; height: 14px; }
-.stops > span:last-child { width: 14px; }
-.stops > span:not(:last-child)::before { content: ""; position: absolute; top: 5px; left: 7px; width: 28px; height: 4px; background: var(--border); }
-.stops > span::after { content: ""; position: absolute; top: 0; left: 0; width: 14px; height: 14px; background: var(--surface); border: 3px solid var(--control-border); border-radius: 50%; }
-.stops > span.reached::after { background: var(--sign-mark); border-color: var(--text); }
+.stops { --gap: 28px; position: relative; display: flex; }
+.stop { position: relative; width: var(--gap); height: 14px; }
+.stop:nth-child(8) { width: 14px; }
+.stop:not(:nth-child(8))::before { content: ""; position: absolute; top: 5px; left: 7px; width: var(--gap); height: 4px; background: var(--border); }
+.stop::after { content: ""; position: absolute; top: 0; left: 0; width: 14px; height: 14px; background: var(--surface); border: 3px solid var(--control-border); border-radius: 50%; }
+.stop.reached::after { background: var(--sign-mark); border-color: var(--text); }
+.arrival { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.5rem; overflow: hidden; }
+.arrival .stops { margin: 1rem .75rem .25rem .5rem; }
+.train { position: absolute; top: -18px; left: -8px; color: var(--text); translate: calc(var(--gap) * var(--at)) 0; }
+.train .window { fill: var(--sign-mark); }
+.at-1 { --at: 0; }
+.at-2 { --at: 1; }
+.at-3 { --at: 2; }
+.at-4 { --at: 3; }
+.at-5 { --at: 4; }
+.at-6 { --at: 5; }
+.at-7 { --at: 6; }
+.at-8 { --at: 7; }
+.confetti { position: absolute; inset: 0; display: flex; justify-content: space-between; pointer-events: none; }
+.confetti > span { width: 7px; height: 12px; background: var(--lane); opacity: 0; }
+
+/* Everything above is complete without these; whoever asks the device for less motion gets none. */
+@media (prefers-reduced-motion: no-preference) {
+    .train { animation: ride 1.4s cubic-bezier(.45, 0, .2, 1) backwards; }
+    .stop.new::after { animation: light .6s 1.2s backwards; }
+    .confetti > span { animation: fall 1.8s 1.3s ease-in; }
+    .confetti > span:nth-child(3n) { animation-delay: 1.5s; }
+    .confetti > span:nth-child(3n + 1) { animation-delay: 1.8s; }
+    .route > li.reached::after { animation: light .45s backwards; }
+    .route > li.reached:not(:last-child)::before { transform-origin: top; animation: draw .2s backwards; }
+    .route > li:nth-child(2)::after, .route > li:nth-child(2)::before { animation-delay: .12s; }
+    .route > li:nth-child(3)::after, .route > li:nth-child(3)::before { animation-delay: .24s; }
+    .route > li:nth-child(4)::after, .route > li:nth-child(4)::before { animation-delay: .36s; }
+    .route > li:nth-child(5)::after, .route > li:nth-child(5)::before { animation-delay: .48s; }
+    .route > li:nth-child(6)::after, .route > li:nth-child(6)::before { animation-delay: .6s; }
+    .route > li:nth-child(7)::after, .route > li:nth-child(7)::before { animation-delay: .72s; }
+    .route > li:nth-child(8)::after { animation-delay: .84s; }
+    .route > li.next::after { animation: call 1.2s 1s 3; }
+}
+
+@keyframes ride { from { translate: 0 0; } }
+@keyframes light {
+    from { background: var(--surface); border-color: var(--control-border); }
+    50% { scale: 1.5; }
+}
+@keyframes draw { from { transform: scaleY(0); } }
+@keyframes call { 50% { box-shadow: 0 0 0 6px var(--sign-mark); } }
+@keyframes fall {
+    from { opacity: 1; translate: 0 -14px; rotate: 0deg; }
+    to { opacity: 0; translate: 0 110px; rotate: 400deg; }
+}
 
 /* Settings */
 .inset { margin: 1rem 0; border: 1px solid var(--border); border-radius: 6px; }
