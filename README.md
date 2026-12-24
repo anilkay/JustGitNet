@@ -19,13 +19,13 @@ With Podman, or with `docker` in place of `podman`:
 
 ```
 podman run -d --name justgitnet -p 127.0.0.1:8085:8080 -v justgitnet-data:/data ghcr.io/anilkay/justgitnet
-podman exec -it justgitnet JustGitNet admin create ali
+podman exec -it justgitnet JustGitNet admin create alice
 ```
 
 The second command asks for a password and creates the first admin. There is no default account. Open
 <http://127.0.0.1:8085>, log in and create a repository; its page shows the commands for the first push.
 
-If a password is lost: `podman exec -it justgitnet JustGitNet admin reset-password ali`
+If a password is lost: `podman exec -it justgitnet JustGitNet admin reset-password alice`
 
 ## Before others can reach it
 
@@ -105,7 +105,7 @@ inconsistent. The folder contains password hashes and session keys, so keep copi
 You need the [.NET 11 SDK](https://dotnet.microsoft.com/download) and git, on Windows or Linux.
 
 ```
-dotnet run --project src/JustGitNet -- admin create ali
+dotnet run --project src/JustGitNet -- admin create alice
 dotnet run --project src/JustGitNet
 ```
 

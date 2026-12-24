@@ -46,8 +46,8 @@ Tags can be pushed and are stored, but the interface does not show them.
 - The **first admin** is created with a command on the server. The password is prompted for, not passed on the command line:
 
   ```
-  JustGitNet admin create ali
-  JustGitNet admin reset-password ali
+  JustGitNet admin create alice
+  JustGitNet admin reset-password alice
   ```
 
   While there are no users, the login page shows this command. There is no web setup screen, because whoever reached it first would become admin.
@@ -230,7 +230,7 @@ To try it on its own:
 
 ```
 podman run -d --name justgitnet -p 127.0.0.1:8085:8080 -v justgitnet-data:/data ghcr.io/anilkay/justgitnet
-podman exec -it justgitnet JustGitNet admin create ali
+podman exec -it justgitnet JustGitNet admin create alice
 ```
 
 This repository contains only the application and its image. Podman Quadlet, tunnel and server configuration are kept elsewhere and do not belong here. What the image offers to that side:
