@@ -11,7 +11,14 @@ It is meant for a small team that wants its code on its own server:
 - force pushes and branch deletion only for those an admin allows
 - one container and one data folder; no database server, no internet access needed
 
-The web interface is in Turkish.
+The web interface is in Turkish and follows the light or dark setting of the device:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/commits-dark.png">
+  <img src="docs/screenshots/commits.png" alt="Commit history of a repository, with its clone address and a branch selector">
+</picture>
+
+More: [branches](docs/screenshots/branches.png), [permissions and branch rules](docs/screenshots/settings.png).
 
 ## Try it
 
