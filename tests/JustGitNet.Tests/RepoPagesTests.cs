@@ -122,7 +122,7 @@ public class RepoPagesTests(HistoryApp app) : IClassFixture<HistoryApp>
         var first = await app.Browser.GetTextAsync("/ali/proje?branch=uzun");
         Assert.Contains("/ali/proje?branch=uzun&page=2", first);
         Assert.Contains("commit 11", first);
-        Assert.Equal(50, first.Split("<svg ").Length - 1);
+        Assert.Equal(50, first.Split("class=\"graph\"").Length - 1);
         Assert.DoesNotContain("style=", first); // The page's own security policy would ignore it.
         Assert.DoesNotContain("commit 10", first);
 
@@ -134,6 +134,16 @@ public class RepoPagesTests(HistoryApp app) : IClassFixture<HistoryApp>
         var beyond = await app.Browser.GetTextAsync("/ali/proje?branch=uzun&page=999999999");
         Assert.Contains("Bu sayfada commit yok", beyond);
         Assert.Contains("href=\"/ali/proje?branch=uzun\"", beyond);
+    }
+
+    [Fact]
+    public async Task Theme_is_chosen_before_the_page_is_drawn()
+    {
+        var html = await app.Browser.GetTextAsync("/ali/proje");
+        Assert.Contains("data-theme-toggle", html);
+        var script = html[html.IndexOf("/js/theme.js", StringComparison.Ordinal)..];
+        Assert.DoesNotContain("defer", script[..script.IndexOf('>')]);
+        Assert.Equal(HttpStatusCode.OK, (await app.Browser.GetAsync("/js/theme.js")).StatusCode);
     }
 
     [Fact]

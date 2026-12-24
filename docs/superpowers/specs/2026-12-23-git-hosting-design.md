@@ -14,13 +14,13 @@ A git-only hosting application that lets a small team keep its code on its own s
 - Login and user accounts
 - Authorization per repository and per branch
 - `clone`, `fetch` and `push` over HTTP(S)
-- A small web interface showing commit history and branches
+- A small web interface showing commit history, what a commit changed, and branches
 - Running as a single container with no external dependencies
 
 ### Out of scope
 
 - Issues, pull requests, wiki, CI, webhooks, notifications, stars, forks
-- File browser, diffs, commit detail page, search
+- File browser, comparing branches, search
 - SSH, access tokens, Git LFS, two-factor authentication, external login (OAuth/LDAP)
 - Open registration, sending email, publicly readable hosted repositories
 - Renaming a repository or transferring its ownership
@@ -152,7 +152,7 @@ Git's "smart HTTP" protocol:
 
 ## 7. Interface
 
-Plain, server-rendered pages. The interface language is Turkish. JavaScript is used only for the copy button and branch selection. **[Decision]** The light/dark theme follows the browser, and pages are readable on a phone.
+Plain, server-rendered pages. The interface language is Turkish. JavaScript is used only for the copy button, branch selection and the theme button. **[Decision]** The light/dark theme follows the device until the user switches it with the button in the header; the browser remembers the choice. Pages are readable on a phone.
 
 | Page | Content |
 |---|---|
@@ -160,6 +160,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/` | Accessible repositories: name, access, time of last push; "Yeni repo" button |
 | `/repos/new` | Repository name |
 | `/{owner}/{repo}` | Commit history |
+| `/{owner}/{repo}/commit/{id}` | One commit and what it changed |
 | `/{owner}/{repo}/branches` | Branch list |
 | `/{owner}/{repo}/settings` | Access, branch rules, force permissions (only an admin can change them) and deleting the repository |
 | `/account` | Change password |
@@ -179,8 +180,16 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 
 - Commits of the selected branch, newest first, 50 per page.
 - Each row shows the short hash (the full hash can be copied), the first line of the message, the author name and the commit time.
+- Beside the rows, lines and dots show the graph: where branches left and where they were merged. A merge is a ring. The lines continue across pages. **[Decision]** At most 12 lines run side by side, and the graph is left out more than 10,000 commits down.
+- The first line of the message opens the commit.
 - The author name is shown as written in the commit. Git does not verify it, so it is not matched to accounts.
 - The branch comes from `?branch=` in the address. Only a branch that really exists in the repository is accepted; otherwise `404`.
+
+**A commit:** The whole message, author, time, links to its parents, and the changed files with added and removed lines.
+
+- The address takes only a full commit id. A commit that no branch or tag leads to gets `404`: it was taken back and cannot be cloned, so it is not shown either.
+- A merge shows what it brought to the branch it was made on (the difference from its first parent).
+- **[Decision]** Limits: 300 files, 1,000 lines per file and 5,000 lines in total. Files over 1 MB and binary files are listed without content. The page says when something is left out, and the totals still cover every file.
 
 **Branches:** Name, and the message and time of the last commit. Branches with a rule carry a "kurallı" label. The default branch is marked and listed first; the rest are sorted by last commit time. Clicking a name opens that branch's history.
 
@@ -198,7 +207,7 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 | Repository management | Creation, deletion, access |
 | Git runner | Starting `git` safely, streaming, cancellation |
 | Git HTTP endpoints | Section 6 |
-| Git reader | Producing commit and branch lists from `git log` / `git for-each-ref` output |
+| Git reader | Producing commit and branch lists, the graph and changes from `git log` / `git for-each-ref` / `git diff-tree` output |
 | Pages | Section 7 |
 
 ### Data
@@ -275,7 +284,7 @@ The project's source code lives in a public GitHub repository. (Repositories hos
 - Access is checked again after the list of branches in a push has arrived, so permissions removed in the meantime count.
 - If the visitor came over HTTPS, the session cookie is `Secure`.
 - Forms are protected against CSRF.
-- Commit messages, author names and branch names are untrusted data and are HTML-escaped everywhere.
+- Commit messages, author names, branch names, file names and file contents are untrusted data and are HTML-escaped everywhere.
 - Passwords and the `Authorization` header are not logged.
 - Logged: successful and failed logins, pushes, repository creation and deletion, permission and user changes.
 
@@ -298,6 +307,8 @@ Tests connect a real `git` client to the running application.
 13. A repository owner cannot give anyone else force permission; even a hand-crafted request gets `403`.
 14. When a user with write access who is not in the `main` rule pushes `main` and `dev` together, `dev` goes through and `main` is refused with an explanatory message. Once the user is added to the rule, `main` goes through too.
 15. With an empty `*` rule and a `dev` rule listing Ali, Ali can push only to `dev` and cannot create new branches.
+16. The graph shows where a branch left and where it was merged, also when the two are on different pages.
+17. A commit's page shows the same files and line counts as git. A commit removed by a force push gets `404`.
 16. A rule can be added for a branch that does not exist. A user with write access who is not listed cannot create that branch; a listed user can.
 17. The `main` rule cannot be bypassed with the name `MAIN`.
 18. The image starts as a single container with networking off (`--network none`) and becomes healthy.

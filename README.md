@@ -1,7 +1,8 @@
 # JustGitNet
 
-A git server that only hosts git. It offers login, permissions, repositories, and a small page to look at commits and
-branches. There are no issues, pull requests, wikis, file browser or CI, and none are planned.
+A git server that only hosts git. It offers login, permissions, repositories, and a few pages to look at branches, the
+commit graph and what each commit changed. There are no issues, pull requests, wikis, file browser or CI, and none are
+planned.
 
 It is meant for a small team that wants its code on its own server:
 
@@ -11,14 +12,15 @@ It is meant for a small team that wants its code on its own server:
 - force pushes and branch deletion only for those an admin allows
 - one container and one data folder; no database server, no internet access needed
 
-The web interface is in Turkish and follows the light or dark setting of the device:
+The web interface is in Turkish. It follows the light or dark setting of the device, and a button switches it:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/commits-dark.png">
-  <img src="docs/screenshots/commits.png" alt="Commit history of a repository, with its clone address and a branch selector">
+  <img src="docs/screenshots/commits.png" alt="Commit history of a repository, with lines that show where branches left and were merged">
 </picture>
 
-More: [branches](docs/screenshots/branches.png), [permissions and branch rules](docs/screenshots/settings.png).
+More: [a commit](docs/screenshots/commit.png), [branches](docs/screenshots/branches.png),
+[permissions and branch rules](docs/screenshots/settings.png).
 
 ## Try it
 
