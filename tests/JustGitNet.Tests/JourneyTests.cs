@@ -201,6 +201,7 @@ public class JourneyTests(AppFixture app) : IClassFixture<AppFixture>
                      "/", "/repos/new", "/account", "/admin/users", "/ogretmen/bos", "/ogretmen/ders", "/ogretmen/ders/branches",
                      $"/ogretmen/ders/commit/{id}", "/ogretmen/ders/merge-preview", "/ogretmen/ders/cherry",
                      $"/ogretmen/ders/cherry-pick/{id}", "/ogretmen/ders/settings",
+                     "/ogretmen/bos/files", "/ogretmen/ders/files", "/ogretmen/ders/files/a.txt", $"/ogretmen/ders/files/a.txt?commit={id}",
                  })
         {
             var html = await browser.GetTextAsync(page);

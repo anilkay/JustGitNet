@@ -1,0 +1,199 @@
+@page "/{owner}/{repo}/files/{**path}"
+@model FilesModel
+@{
+    ViewData["Title"] = Model.FilePath.Length > 0 ? $"{Model.FilePath} · {Model.FullName}" : $"Dosyalar · {Model.FullName}";
+    ViewData["Tab"] = "files";
+    ViewData["Branch"] = Model.Branch;
+    var now = Model.Branch ?? Model.Branches.FirstOrDefault();
+    var isFile = Model.Entry is { Kind: not EntryKind.Folder };
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/files.css" asp-append-version="true">
+}
+<partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    @if (isFile)
+    {
+        <h2>Bu dosyanın hattı</h2>
+        <p>Her durak, dosyayı değiştiren bir <strong>commit</strong>'tir. Bir durağa basın: tren oraya gider, dosya o günkü haline döner. Repoda hiçbir şey değişmez, yalnızca bakarsınız.</p>
+        <p>Satırın solundaki renk, o satırın trene hangi durakta bindiğini gösterir. Git buna <strong>blame</strong> der.</p>
+        <pre><code>git log --oneline -- dosya.txt
+git blame dosya.txt</code></pre>
+    }
+    else
+    {
+        <h2>Dosyalar nereden geliyor?</h2>
+        <p>Git her commit'te projenin o anki tam halini saklar. Burada seçtiğiniz branch'in son commit'indeki dosyaları görürsünüz; bir commit'in sayfasından da o günkü dosyalara gidebilirsiniz.</p>
+        <pre><code>git ls-tree --name-only main
+git show main:dosya.txt</code></pre>
+    }
+</aside>
+@if (now is null)
+{
+    <div class="card empty">
+        <h2>Henüz dosya yok</h2>
+        <p class="muted">İlk push'tan sonra burada listelenir.</p>
+        <p><a href="@Model.Path">İlk push nasıl yapılır?</a></p>
+    </div>
+    return;
+}
+@if (Model.Commit is { } commit)
+{
+    <div class="message moment">
+        <p><strong>Geçmişe bakıyorsunuz:</strong> <a href="@Model.Path/commit/@commit.Info.Id">@commit.Info.Id[..7]</a> commit'indeki hali, <partial name="_Time" model="commit.Info.CommittedAt" /></p>
+        <a href="@Model.LinkToNow()">Bugüne dön</a>
+    </div>
+}
+else
+{
+    <form class="branch-picker" method="get" action="@Model.LinkTo(Model.FilePath).Split('?')[0]">
+        <label for="branch">Branch</label>
+        <select id="branch" name="branch" data-submit>
+            @foreach (var item in Model.Branches)
+            {
+                <option value="@item.Name" selected="@(item == Model.Branch)">@item.Name</option>
+            }
+        </select>
+        <button type="submit" class="secondary no-js-only">Git</button>
+    </form>
+}
+@if (Model.FilePath.Length > 0)
+{
+    var parts = Model.FilePath.Split('/');
+    <nav class="crumbs" aria-label="Konum">
+        <a href="@Model.LinkTo("")">@Model.Access.Repo.Name</a>
+        @for (var i = 0; i < parts.Length; i++)
+        {
+            <span class="muted" aria-hidden="true">/</span>
+            if (i < parts.Length - 1)
+            {
+                <a href="@Model.LinkTo(string.Join('/', parts[..(i + 1)]))">@parts[i]</a>
+            }
+            else
+            {
+                <strong aria-current="page">@parts[i]</strong>
+            }
+        }
+    </nav>
+}
+@if (Model.Entry is null)
+{
+    <div class="card empty">
+        <h2>Burada yok</h2>
+        <p class="muted">@Model.FilePath, @(Model.Commit is null ? $"{Model.Branch!.Name} branch'inde" : "bu commit'te") yok. Silinmiş, adı değişmiş ya da henüz eklenmemiş olabilir.</p>
+        <p><a href="@Model.LinkTo("")">Bütün dosyalar</a></p>
+    </div>
+    return;
+}
+@if (Model.Entry.Kind == EntryKind.Module)
+{
+    <div class="message"><p>Bu bir alt modül (submodule): başka bir reponun <code>@Model.Entry.Id[..7]</code> commit'i. Dosyaları burada değil, o repodadır.</p></div>
+    return;
+}
+@if (Model.Folder is { } folder)
+{
+    if (folder.Items.Count == 0)
+    {
+        <div class="card empty"><h2>Bu commit'te dosya yok</h2></div>
+    }
+    else
+    {
+        <ul class="card rows entries">
+            @foreach (var entry in folder.Items)
+            {
+                <li>
+                    <svg class="entry-icon" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+                        @if (entry.Kind == EntryKind.Folder)
+                        {
+                            <path class="folder" d="M1 4.500a1.500 1.500 0 0 1 1.500-1.500h4l2 2h7A1.500 1.500 0 0 1 17 6.500v7a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 1 13.500z"></path>
+                        }
+                        else
+                        {
+                            <path d="M4 1.500h6.500L14.500 5.500v11H4z M10.500 1.500v4h4" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linejoin="round"></path>
+                        }
+                    </svg>
+                    <a href="@Model.LinkTo(entry.Path)">@entry.Name</a>
+                    @switch (entry.Kind)
+                    {
+                        case EntryKind.Folder:
+                            <span class="off-screen">klasör</span>
+                            break;
+                        case EntryKind.Link:
+                            <span class="tag">bağ</span>
+                            break;
+                        case EntryKind.Module:
+                            <span class="tag">alt modül</span>
+                            break;
+                        default:
+                            <span class="row-end muted">@FileSize.Format(entry.Size)</span>
+                            break;
+                    }
+                </li>
+            }
+        </ul>
+        @if (folder.IsCut)
+        {
+            <p class="hint">Bu klasör çok kalabalık; yalnızca ilk @folder.Items.Count öğe gösteriliyor.</p>
+        }
+    }
+}
+@if (Model.Line is { } line)
+{
+    <partial name="_FileLine" model="Model" />
+}
+@if (Model.Shown is { } file && Model.Text is { } content)
+{
+    <section class="card file" aria-label="@file.Name">
+        <div class="file-head">
+            <span class="file-name">@file.Name</span>
+            <span class="muted">@(content.IsBinary || content.IsCut ? "" : $"{content.Lines.Count} satır · ")@FileSize.Format(file.Size)</span>
+            <span class="file-links">
+                @if (Model.IsMarkdown && !content.IsBinary)
+                {
+                    <a href="@(Model.LinkTo(file.Path))@(Model.Html is null ? "" : "&source=true")">@(Model.Html is null ? "Biçimli göster" : "Kaynağı göster")</a>
+                }
+                @if (file.Kind == EntryKind.File)
+                {
+                    <a href="@Model.LinkTo(file.Path, "raw")" download>İndir</a>
+                }
+            </span>
+        </div>
+        @if (file.Kind == EntryKind.Link)
+        {
+            <p class="file-note muted">Bu bir sembolik bağ: başka bir dosyayı ya da klasörü gösterir. İçinde yalnızca o yerin yolu yazar.</p>
+        }
+        @if (file.Kind == EntryKind.File && file.Size > 0 && Picture.TypeOf(file.Name) is not null)
+        {
+            <div class="picture"><img src="@Model.LinkTo(file.Path, "raw")" alt="@file.Name"></div>
+        }
+        @if (Model.Html is not null)
+        {
+            <div class="markdown">@Html.Raw(Model.Html)</div>
+        }
+        else if (content.IsBinary)
+        {
+            <p class="file-note muted">Metin dosyası değil. Görmek için indirin.</p>
+        }
+        else if (content.Lines.Count == 0)
+        {
+            <p class="file-note muted">Dosya boş.</p>
+        }
+        else
+        {
+            <div class="diff-scroll" tabindex="0" role="region" aria-label="@file.Name içeriği">
+                <table class="diff code">
+                    @for (var i = 0; i < content.Lines.Count; i++)
+                    {
+                        var station = Model.Line?.StationOf(i);
+                        var isFirst = i == 0 || Model.Line?.Origins[i] != Model.Line?.Origins[i - 1];
+                        <tr id="L@(i + 1)" class="@(station is { } s ? $"s{s} lane-{s % 6}" : "older")@(station is not null && Model.Commit is not null && station == Model.Line!.Current && Model.Line.NewLines < content.Lines.Count ? " new" : "")">@if (Model.Line is not null) {<td class="track">@if (isFirst && Model.Line.Origins[i] is { } origin) {var info = station is { } at ? Model.Line.Stations[at] : null;<a href="@(info is null ? $"{Model.Path}/commit/{origin}" : Model.LinkToStation(info))" title="@(info is null ? "Daha eski bir durak" : info.Subject)" aria-label="@(i + 1). satırın durağı: @(info?.Subject ?? origin[..7])"></a>}</td>}<td class="number"><a href="#L@(i + 1)">@(i + 1)</a></td><td>@content.Lines[i]</td></tr>
+                    }
+                </table>
+            </div>
+        }
+        @if (content.IsCut)
+        {
+            <p class="file-note muted">Uzun olduğu için yalnızca başı gösteriliyor. Tamamı için indirin.</p>
+        }
+    </section>
+}

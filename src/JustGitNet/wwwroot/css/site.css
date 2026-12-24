@@ -198,7 +198,7 @@ button.hash:hover { background: var(--border); }
 .commit-head { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); }
 .commit-head > h2 { margin: 0; }
 .commit-body { white-space: pre-wrap; max-height: 24rem; overflow-y: auto; }
-.pick { margin-left: auto; }
+.pick { display: flex; flex-wrap: wrap; gap: .125rem 1rem; margin-left: auto; }
 .parent { font: .8125rem var(--mono); margin-left: .25rem; }
 .plus { color: var(--success); font-weight: 550; }
 .minus { color: var(--danger); font-weight: 550; }

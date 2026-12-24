@@ -32,10 +32,13 @@
                 }
             </span>
         }
-        @if (Model.Branches.Count > 1)
-        {
-            <a class="pick" href="@Model.Path/cherry-pick/@info.Id">Cherry-pick önizle</a>
-        }
+        <span class="pick">
+            <a href="@Model.Path/files?commit=@info.Id" title="Reponun bu commit'teki hali">Dosyalar</a>
+            @if (Model.Branches.Count > 1)
+            {
+                <a href="@Model.Path/cherry-pick/@info.Id">Cherry-pick önizle</a>
+            }
+        </span>
     </p>
 </section>
 <div>

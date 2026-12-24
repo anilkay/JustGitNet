@@ -1,0 +1,44 @@
+@model JustGitNet.Pages.Repo.FilesModel
+@{
+    var line = Model.Line!;
+    var station = line.Stations[line.Current];
+    var total = line.Origins.Count;
+}
+<section class="card file-line" aria-label="Bu dosyanın hattı">
+    <nav class="track-map" aria-label="Duraklar, eskiden yeniye">
+        @if (line.HasMore)
+        {
+            <a class="more" href="@Model.LinkToOlder(line)" title="Daha eski duraklar" aria-label="Daha eski duraklar">…</a>
+        }
+        @for (var i = line.Stations.Count - 1; i >= 0; i--)
+        {
+            var info = line.Stations[i];
+            <a class="station s@(i) lane-@(i % 6)" href="@Model.LinkToStation(info)" title="@info.Subject" aria-label="@info.Id[..7]: @info.Subject" aria-current="@(i == line.Current ? "true" : null)">@if (i == line.Current) {<partial name="_Train" model='"ride"' />}</a>
+        }
+    </nav>
+    <div class="station-info">
+        <a class="subject" href="@Model.Path/commit/@station.Id">@(station.Subject.Length > 0 ? station.Subject : "(mesaj yok)")</a>
+        <span class="meta muted">
+            <button type="button" class="hash" data-copy="@station.Id" title="@station.Id" aria-label="@station.Id[..7], tam kimliği kopyala">@station.Id[..7]</button>
+            <span class="author">@station.Author</span>
+            <partial name="_Time" model="station.CommittedAt" />
+            @if (total > 0)
+            {
+                <span>@(line.NewLines == total ? "Bütün satırlar bu durakta bindi" : line.NewLines == 0 ? "Bu durakta binen satır yok" : $"{total} satırdan {line.NewLines} tanesi bu durakta bindi")</span>
+            }
+        </span>
+    </div>
+    @if (line.Stations.Count > 1)
+    {
+        <div class="station-steps">
+            @if (line.Current < line.Stations.Count - 1)
+            {
+                <a class="button secondary" href="@Model.LinkToStation(line.Stations[line.Current + 1])" rel="prev">← Önceki durak</a>
+            }
+            @if (line.Current > 0)
+            {
+                <a class="button secondary next" href="@Model.LinkToStation(line.Stations[line.Current - 1])" rel="next">Sonraki durak →</a>
+            }
+        </div>
+    }
+</section>

@@ -90,6 +90,11 @@ git -C "$WORK/first" commit -q -m "İlk commit"
 git -C "$WORK/first" push -q origin main
 browse "$URL/ali/proje" | grep -q "İlk commit" || fail "the commit is not on the page"
 
+step "shows files and where their lines came from"
+browse "$URL/ali/proje/files" | grep -q "oku.txt" || fail "the file is not listed"
+browse "$URL/ali/proje/files/oku.txt" | grep -q "Bütün satırlar bu durakta bindi" || fail "the file's line does not work"
+[ "$(browse "$URL/ali/proje/raw/oku.txt")" = "merhaba" ] || fail "the download is not the file"
+
 step "shows what a merge would change"
 git -C "$WORK/first" switch -q -c dev
 echo "dünya" >> "$WORK/first/oku.txt"

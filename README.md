@@ -1,8 +1,8 @@
 # JustGitNet
 
-A git server that only hosts git. It offers login, permissions, repositories, and a few pages to look at branches, the
-commit graph, what each commit changed and what a merge or a cherry-pick would change. There are no issues, pull
-requests, wikis, file browser or CI, and none are planned.
+A git server that only hosts git. It offers login, permissions, repositories, and a few pages to look at files, branches,
+the commit graph, what each commit changed and what a merge or a cherry-pick would change. There are no issues, pull
+requests, wikis or CI, and none are planned.
 
 It is meant for a small team that wants its code on its own server:
 
@@ -20,7 +20,13 @@ The web interface is in Turkish. It follows the light or dark setting of the dev
   <img src="docs/screenshots/commits.png" alt="Commit history of a repository, with lines that show where branches left and were merged">
 </picture>
 
-More: [a commit](docs/screenshots/commit.png), [branches](docs/screenshots/branches.png),
+Every file has a line of its own. Its stations are the commits that changed it, and the train takes you to the file as it
+was that day:
+
+<img src="docs/screenshots/file-line.gif" alt="A train riding between the stations of a file, while the code below changes to what it was at each of them">
+
+More: [files and README](docs/screenshots/files.png), [a file's line](docs/screenshots/file-line.png),
+[a commit](docs/screenshots/commit.png), [branches](docs/screenshots/branches.png),
 [a merge preview with a conflict](docs/screenshots/merge-preview.png),
 [commits another branch lacks](docs/screenshots/cherry.png), [a cherry-pick preview](docs/screenshots/cherry-pick.png),
 [permissions and branch rules](docs/screenshots/settings.png).
@@ -117,6 +123,22 @@ lost: run `git pull --rebase` and push again.
 
 Only a force push can remove someone else's commits, and only those an admin allows can do one. For them,
 `--force-with-lease` is the safer choice: it stops when the branch has commits they have not seen yet.
+
+## Files, and where each line of code got on
+
+"Dosyalar" shows the folders and files of a branch, with the README below them. "Dosyalar" on a commit's page shows them as
+they were at that commit.
+
+Above a file is its line, as on a transit map. Each station is a commit that changed the file, up to 20 of them; "…" leads
+to earlier ones. Choose a station and the train rides there: the file is shown as it was, with the lines that got on at
+that station marked. The colour beside every line of code is the one of its station. Point at a station to see its lines, or
+at a line to see its station. In git's words this is `git log` and `git blame` of one file at once.
+
+- A file starts a new line when it is renamed.
+- If finding the history takes longer than 4 seconds, the file is shown without it.
+- There are no syntax colours. Colours mean stations.
+- Pictures in a README are shown if they are in the repository. Those from other sites are links, so that no other server
+  learns who reads the page. HTML in a README is left out.
 
 ## Before a merge or a cherry-pick
 

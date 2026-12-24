@@ -1,0 +1,122 @@
+/* Files, and the line each of them has: its stations are the commits that changed it. */
+.crumbs { display: flex; flex-wrap: wrap; gap: .25rem .5rem; font-size: 1.0625rem; overflow-wrap: anywhere; }
+.crumbs > * { min-width: 0; }
+.moment { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; border-left: 6px solid var(--sign-mark); }
+.entries > li { flex-wrap: nowrap; gap: .625rem; padding-block: .5rem; }
+.entries a { padding: .25rem 0; overflow-wrap: anywhere; color: inherit; text-decoration: none; }
+.entries a:hover { color: var(--accent); text-decoration: underline; }
+.entries .row-end { white-space: nowrap; }
+.entry-icon { flex: none; color: var(--muted); }
+.entry-icon .folder { fill: var(--sign-mark); stroke: var(--text); stroke-width: 1; }
+
+.file-head { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; padding: .75rem 1rem; background: var(--surface-2); font-size: .875rem; }
+.file-links { display: flex; gap: 1rem; margin-left: auto; }
+.picture { padding: 1rem; border-top: 1px solid var(--border); text-align: center; }
+/* Squares behind it, so that a picture is seen whatever its own colours are. */
+.picture img { max-width: 100%; max-height: 70vh; background: repeating-conic-gradient(#fff 0 25%, #dfe2ec 0 50%) 0 0 / 16px 16px; }
+.code tr:target { background: light-dark(#fff3c4, #4a3d10); }
+.code td.number a { display: block; color: inherit; text-decoration: none; }
+.code td.number a:hover { color: var(--accent); }
+.code tr.new { background: var(--added-bg); }
+
+/* The colour beside a line of code is the one of the station where it got on. */
+.code td.track { position: relative; width: 22px; min-width: 22px; padding: 0; user-select: none; }
+.code td.track::before { content: ""; position: absolute; top: 0; bottom: 0; left: 9px; width: 4px; background: var(--lane); }
+.code tr.older { --lane: var(--border); }
+.code td.track a::after { content: ""; position: absolute; top: .25rem; left: 5px; width: 12px; height: 12px; background: var(--surface); border: 3px solid var(--lane); border-radius: 50%; }
+.code td.track a:hover::after { background: var(--sign-mark); }
+
+.file-line { display: grid; gap: .75rem 1.5rem; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.track-map { position: relative; grid-column: 1 / -1; display: flex; align-items: center; padding: 24px 10px 6px; overflow-x: auto; }
+.track-map a { flex: 0 1 46px; min-width: 28px; }
+.station { position: relative; height: 28px; }
+/* The track to the next station has that one's colour: this is where its lines come from. */
+.station:not(:first-child)::before { content: ""; position: absolute; top: 12px; right: 50%; width: 100%; height: 4px; background: var(--lane); }
+.station::after { content: ""; position: absolute; z-index: 1; top: 6px; left: calc(50% - 8px); width: 16px; height: 16px; background: var(--surface); border: 3px solid var(--lane); border-radius: 50%; }
+.station:hover::after { background: var(--lane); }
+.station[aria-current]::after { background: var(--sign-mark); border-color: var(--text); }
+.more { position: relative; height: 28px; color: var(--muted); text-align: center; text-decoration: none; font-weight: 700; }
+.more:hover { color: var(--text); }
+.ride { position: absolute; z-index: 2; top: -14px; left: calc(50% - 15px); color: var(--text); view-transition-name: train; }
+.ride .window { fill: var(--sign-mark); }
+.station-info { display: grid; gap: .25rem; min-width: 0; }
+.station-steps { display: flex; flex-wrap: wrap; gap: .5rem .75rem; }
+
+/* Pointing at a station shows the lines that got on there, and pointing at a line shows its station. */
+main:has(.s0:is(:hover, :focus-within)) tr.s0,
+main:has(.s1:is(:hover, :focus-within)) tr.s1,
+main:has(.s2:is(:hover, :focus-within)) tr.s2,
+main:has(.s3:is(:hover, :focus-within)) tr.s3,
+main:has(.s4:is(:hover, :focus-within)) tr.s4,
+main:has(.s5:is(:hover, :focus-within)) tr.s5,
+main:has(.s6:is(:hover, :focus-within)) tr.s6,
+main:has(.s7:is(:hover, :focus-within)) tr.s7,
+main:has(.s8:is(:hover, :focus-within)) tr.s8,
+main:has(.s9:is(:hover, :focus-within)) tr.s9,
+main:has(.s10:is(:hover, :focus-within)) tr.s10,
+main:has(.s11:is(:hover, :focus-within)) tr.s11,
+main:has(.s12:is(:hover, :focus-within)) tr.s12,
+main:has(.s13:is(:hover, :focus-within)) tr.s13,
+main:has(.s14:is(:hover, :focus-within)) tr.s14,
+main:has(.s15:is(:hover, :focus-within)) tr.s15,
+main:has(.s16:is(:hover, :focus-within)) tr.s16,
+main:has(.s17:is(:hover, :focus-within)) tr.s17,
+main:has(.s18:is(:hover, :focus-within)) tr.s18,
+main:has(.s19:is(:hover, :focus-within)) tr.s19 { background: color-mix(in srgb, var(--lane) 22%, var(--surface)); }
+main:has(tr.s0:hover) .station.s0::after,
+main:has(tr.s1:hover) .station.s1::after,
+main:has(tr.s2:hover) .station.s2::after,
+main:has(tr.s3:hover) .station.s3::after,
+main:has(tr.s4:hover) .station.s4::after,
+main:has(tr.s5:hover) .station.s5::after,
+main:has(tr.s6:hover) .station.s6::after,
+main:has(tr.s7:hover) .station.s7::after,
+main:has(tr.s8:hover) .station.s8::after,
+main:has(tr.s9:hover) .station.s9::after,
+main:has(tr.s10:hover) .station.s10::after,
+main:has(tr.s11:hover) .station.s11::after,
+main:has(tr.s12:hover) .station.s12::after,
+main:has(tr.s13:hover) .station.s13::after,
+main:has(tr.s14:hover) .station.s14::after,
+main:has(tr.s15:hover) .station.s15::after,
+main:has(tr.s16:hover) .station.s16::after,
+main:has(tr.s17:hover) .station.s17::after,
+main:has(tr.s18:hover) .station.s18::after,
+main:has(tr.s19:hover) .station.s19::after { background: var(--lane); }
+
+.markdown { padding: 1.25rem 1.5rem 1.5rem; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.markdown > * { margin: 0 0 1rem; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown > :is(h2, h3, h4, h5, h6):not(:first-child) { margin-top: 1.75rem; }
+.markdown h2 { font-size: 1.625rem; }
+.markdown h3 { font-size: 1.3125rem; }
+.markdown h4 { font-size: 1.125rem; }
+.markdown :is(h5, h6) { font-size: 1rem; }
+.markdown :is(ul, ol) { padding-left: 1.5rem; }
+.markdown li + li { margin-top: .25rem; }
+.markdown li > * + * { margin-top: .5rem; }
+.markdown .task { list-style: none; margin-left: -1.5rem; }
+.markdown input { width: auto; min-height: 0; margin: 0 .375rem 0 0; vertical-align: middle; }
+.markdown blockquote { margin-inline: 0; padding-left: 1rem; color: var(--muted); border-left: 4px solid var(--border); }
+.markdown blockquote > * + * { margin-top: .5rem; }
+.markdown :not(pre) > code { padding: .1rem .35rem; background: var(--surface-2); border-radius: 4px; }
+.markdown img { max-width: 100%; height: auto; vertical-align: middle; }
+.markdown hr { height: 1px; border: 0; background: var(--border); }
+.markdown .table { overflow-x: auto; }
+.markdown table { border-collapse: collapse; }
+.markdown :is(th, td) { padding: .375rem .75rem; border: 1px solid var(--border); text-align: left; }
+.markdown th { background: var(--surface-2); }
+.markdown .center { text-align: center; }
+.markdown .right { text-align: right; }
+
+@media (max-width: 560px) {
+    .file-line { grid-template-columns: minmax(0, 1fr); }
+    .markdown { padding-inline: 1rem; }
+}
+
+/* Between two stations the page stays and only the train moves. Without this the next page simply opens. */
+@media (prefers-reduced-motion: no-preference) {
+    @view-transition { navigation: auto; }
+    ::view-transition-group(train) { animation-duration: .7s; animation-timing-function: cubic-bezier(.45, 0, .2, 1); }
+    ::view-transition-group(root) { animation-duration: .25s; }
+}

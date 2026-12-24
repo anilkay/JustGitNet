@@ -7,6 +7,12 @@ for (const select of document.querySelectorAll("select[data-submit]")) {
     select.addEventListener("change", () => select.form.requestSubmit());
 }
 
+// On a narrow screen the train may stand outside the part of its line that fits.
+for (const map of document.querySelectorAll(".track-map")) {
+    const here = map.querySelector("[aria-current]");
+    map.scrollLeft = here.offsetLeft - (map.clientWidth - here.offsetWidth) / 2;
+}
+
 document.addEventListener("click", async event => {
     const button = event.target.closest("[data-copy]");
     if (!button || button.dataset.busy) {

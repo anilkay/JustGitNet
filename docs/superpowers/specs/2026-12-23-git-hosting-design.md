@@ -14,14 +14,14 @@ A git-only hosting application that lets a small team keep its code on its own s
 - Login and user accounts
 - Authorization per repository and per branch
 - `clone`, `fetch` and `push` over HTTP(S)
-- A small web interface showing commit history, what a commit changed, branches, and what a merge or a cherry-pick would change
+- A small web interface showing commit history, what a commit changed, files with their history, branches, and what a merge or a cherry-pick would change
 - Help for those new to git: short lessons on the pages and a personal line of first steps
 - Running as a single container with no external dependencies
 
 ### Out of scope
 
 - Issues, pull requests, wiki, CI, webhooks, notifications, stars, forks
-- File browser, merging on the web, search
+- Editing files or merging on the web, search
 - SSH, Git LFS, two-factor authentication, external login (OAuth/LDAP)
 - Open registration, sending email, publicly readable hosted repositories
 - Renaming a repository or transferring its ownership
@@ -165,7 +165,7 @@ Git's "smart HTTP" protocol:
 
 ## 7. Interface
 
-Plain, server-rendered pages. The interface language is Turkish. JavaScript is used only for the copy button, branch selection, the theme button and teaching mode. **[Decision]** The light/dark theme follows the device until the user switches it with the button in the header; the browser remembers the choice. **[Decision]** The look follows a transit map: branches are lines, commits are stations, the tabs of a repository are stops on a line. No fonts are loaded; headings use a road-sign typeface where the device has one. Pages are readable on a phone.
+Plain, server-rendered pages. The interface language is Turkish. JavaScript is used only for the copy button, branch selection, the theme button, teaching mode and scrolling a file's line to its train. **[Decision]** The light/dark theme follows the device until the user switches it with the button in the header; the browser remembers the choice. **[Decision]** The look follows a transit map: branches are lines, commits are stations, the tabs of a repository are stops on a line. No fonts are loaded; headings use a road-sign typeface where the device has one. Pages are readable on a phone.
 
 | Page | Content |
 |---|---|
@@ -174,6 +174,8 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/repos/new` | Repository name |
 | `/{owner}/{repo}` | Commit history |
 | `/{owner}/{repo}/commit/{id}` | One commit and what it changed |
+| `/{owner}/{repo}/files/{path}` | A folder with its README, or a file with its line |
+| `/{owner}/{repo}/raw/{path}` | Downloads a file |
 | `/{owner}/{repo}/branches` | Branch list |
 | `/{owner}/{repo}/merge-preview` | What merging one branch into another would change |
 | `/{owner}/{repo}/cherry` | Commits of one branch that another lacks |
@@ -189,7 +191,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 ali/proje                        [branch: main ▾]
 https://git.example.com/ali/proje.git     [kopyala]
 
-Commitler | Branch'ler (3)
+Commitler | Dosyalar | Branch'ler (3)
 a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 9f8e7d6  İlk sürüm                  Ayşe  dün
                                    [daha eski →]
@@ -207,6 +209,23 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 - The address takes only a full commit id. A commit that no branch or tag leads to gets `404`: it was taken back and cannot be cloned, so it is not shown either.
 - A merge shows what it brought to the branch it was made on (the difference from its first parent).
 - **[Decision]** Limits: 300 files, 1,000 lines per file and 5,000 lines in total. Files over 1 MB and binary files are listed without content. The page says when something is left out, and the totals still cover every file.
+
+**Files:** The folders and files of a branch (`?branch=`, by default the default branch) or of a commit (`?commit=`), folders first. Below them the folder's README. A commit's page links to its files.
+
+- Branches and commits from the address are accepted as everywhere else. A path is given to git as it is and never as a pattern or an option. Nothing is written to disk.
+- If the branch exists but the path does not, the page answers `404`, says so and still lets the user choose another branch.
+- **[Decision]** Limits: 1,000 entries per folder; 5,000 lines and 1 MB per file. The page says when something is left out. Binary files are not shown, except pictures.
+- Markdown files are shown formatted, with a link to their source, up to 256 KB. **[Decision]** The application formats them itself and covers what README files use (headings, lists, tables, code, quotes, links, pictures). HTML in them is left out, and whatever is not understood stays as typed. Links and pictures within the repository keep the branch or commit. Pictures from other sites become links.
+- Symbolic links show where they lead, submodules which commit they mean. Neither is followed.
+- A download is always sent as an attachment, never as a page of this site.
+- **[Decision]** There is no syntax highlighting. Colours beside code mean stations.
+
+**A file's line:** Above a file, a line whose stations are the commits that changed it, oldest on the left. The train stands at the station whose file is shown. **[Decision]**
+
+- Choosing a station shows the file as it was when it left that station, with the lines that got on there marked. On the way the train rides from one station to the other, except on devices set to reduced motion.
+- Every line of code has a track beside it in the colour of the station where it got on, as `git blame` finds it. Pointing at a station marks its lines and the other way around.
+- At most 20 stations are shown; "…" leads to the earlier ones. A commit that deleted the file is no station, and a renamed file starts with its new name.
+- Finding the history gets 4 seconds. If it takes longer, the file is shown without its line.
 
 **Branches:** Name, and the message and time of the last commit. Branches with a rule carry a "kurallı" label. The default branch is marked and listed first; the rest are sorted by last commit time. Clicking a name opens that branch's history; "Merge önizle" opens the preview of merging it into the default branch.
 
@@ -256,7 +275,8 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 | Repository management | Creation, deletion, access |
 | Git runner | Starting `git` safely, streaming, cancellation |
 | Git HTTP endpoints | Section 6 |
-| Git reader | Producing commit and branch lists, the graph and changes from `git log` / `git for-each-ref` / `git diff-tree` output, missing commits from `git log --cherry-mark`, and previews of merges and cherry-picks from `git merge-tree` |
+| Git reader | Producing commit and branch lists, the graph and changes from `git log` / `git for-each-ref` / `git diff-tree` output, missing commits from `git log --cherry-mark`, previews of merges and cherry-picks from `git merge-tree`, and a file's line from `git log` and `git blame` |
+| File reader | Folders and files from `git ls-tree` / `git cat-file` |
 | Learning | Which stations of the git line a user has reached |
 | Pages | Section 7 |
 
@@ -336,7 +356,9 @@ The project's source code lives in a public GitHub repository. (Repositories hos
 - Access is checked again after the list of branches in a push has arrived, so permissions removed in the meantime count.
 - If the visitor came over HTTPS, the session cookie is `Secure`.
 - Forms are protected against CSRF.
-- Commit messages, author names, branch names, file names and file contents are untrusted data and are HTML-escaped everywhere.
+- Commit messages, author names, branch names, file names and file contents are untrusted data and are HTML-escaped everywhere. In formatted Markdown every tag is written by the application itself.
+- Downloads carry `Content-Disposition: attachment`, `nosniff` and a sandboxing content policy, so a pushed HTML or SVG file cannot run as a page of this site.
+- Every response except static files forbids shared caches to keep it. Otherwise a proxy that stores addresses by their ending, such as `.png`, could hand a private file to someone else.
 - Passwords, access tokens and the `Authorization` header are not logged. A failed git login is logged without the name, because some clients send the token there.
 - Logged: successful and failed web logins, failed git logins, access tokens created and revoked (by number), pushes, repository creation and deletion, permission and user changes.
 
@@ -372,6 +394,8 @@ Tests connect a real `git` client to the running application.
 26. Each station of the git line is reached by doing its step with a real git client or on the pages. A refused push reaches none, and neither does anything done while the user has it turned off.
 27. Every page of a logged-in user has a lesson, except the git line itself, which is one.
 28. The missing commits are those `git cherry` names, with the same marks. The cherry-pick preview shows the same files, line counts and conflicts as a real `git cherry-pick`, and leaves the repository's folder unchanged.
+29. Folders, file contents, stations and the origin of each line match `git ls-tree`, `git show`, `git log` and `git blame`, also for file names that look like options, patterns or HTML.
+30. A pushed file cannot put a tag or a script into any page, and a download of it never opens as a page.
 
 ## 11. Left to the developer
 

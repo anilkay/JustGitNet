@@ -12,6 +12,7 @@
     <title>@(ViewData["Title"] is string title ? $"{title} · JustGitNet" : "JustGitNet")</title>
     <link rel="icon" href="~/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true">
+    @await RenderSectionAsync("Head", required: false)
     <script src="~/js/theme.js" asp-append-version="true"></script>
     <script src="~/js/site.js" asp-append-version="true" defer></script>
 </head>

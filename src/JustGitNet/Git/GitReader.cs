@@ -141,6 +141,49 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     }
 
     /// <summary>
+    /// The newest commits up to a tip that changed a file, without those that deleted it. A file that was renamed starts
+    /// with its new name. The tip must be an id taken from git; the path may be any text.
+    /// </summary>
+    public async Task<IReadOnlyList<CommitInfo>> ListChangesAsync(
+        string repoPath, string tip, string path, int limit, CancellationToken ct = default)
+    {
+        const int fields = 4;
+        var output = await RunAsync(
+            repoPath, ct, "log", "-z", "-s", "--diff-filter=d", "--diff-merges=first-parent", "--format=%H%x00%an%x00%ct%x00%s", Invariant($"-n{limit}"),
+            tip, "--", path);
+        return output.Split('\0').Chunk(fields).Where(f => f.Length == fields)
+            .Select(f => new CommitInfo(f[0], Shorten(f[1]), ParseTime(f[2]), Shorten(f[3])))
+            .ToList();
+    }
+
+    /// <summary>
+    /// For each of the first lines of a file, the id of the commit it came with, as "git blame" finds it. The commit must be
+    /// an id taken from git, and have the file.
+    /// </summary>
+    public async Task<IReadOnlyList<string?>> FindOriginsAsync(
+        string repoPath, string commit, string path, int lineCount, CancellationToken ct = default)
+    {
+        var origins = new string?[lineCount];
+        if (lineCount == 0)
+        {
+            return origins;
+        }
+
+        // Prints "{id} {line back then} {line now} {how many}" for each group of lines, and facts that begin with their names.
+        var output = await RunAsync(repoPath, ct, "blame", "--incremental", Invariant($"-L1,{lineCount}"), commit, "--", path);
+        foreach (var fields in output.Split('\n').Select(line => line.Split(' ')))
+        {
+            if (fields.Length == 4 && fields[0].Length == commit.Length && fields[0].All(char.IsAsciiHexDigitLower)
+                && int.TryParse(fields[2], CultureInfo.InvariantCulture, out var first) && int.TryParse(fields[3], CultureInfo.InvariantCulture, out var count))
+            {
+                Array.Fill(origins, fields[0], first - 1, Math.Min(count, lineCount - first + 1));
+            }
+        }
+
+        return origins;
+    }
+
+    /// <summary>
     /// What merging one branch into another would do. Nothing is merged, and the repository is not written to.
     /// </summary>
     public async Task<MergePreview> PreviewMergeAsync(
@@ -343,7 +386,7 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
 
     private async Task<string> RunAsync(string repoPath, CancellationToken ct, params string[] args)
     {
-        var result = await git.RunAsync(["--git-dir", repoPath, .. args], ct, MaxFieldLength);
+        var result = await git.RunAsync(["--git-dir", repoPath, "--literal-pathspecs", .. args], ct, MaxFieldLength);
         return result.ExitCode == 0
             ? result.Output
             : throw new InvalidOperationException($"git {args[0]} failed: {result.Error.Trim()}");

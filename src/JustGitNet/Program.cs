@@ -54,6 +54,7 @@ services.AddOptions<ForwardedHeadersOptions>().Configure<TrustedNetworks>((forwa
 services.AddSingleton(TimeProvider.System);
 services.AddSingleton<GitRunner>();
 services.AddSingleton<GitReader>();
+services.AddSingleton<FileReader>();
 services.AddSingleton<LoginThrottle>();
 services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 services.AddScoped<AccountService>();
@@ -108,6 +109,13 @@ app.Use((context, next) =>
     return next(context);
 });
 app.UseStaticFiles();
+app.Use((context, next) =>
+{
+    // Some proxies keep whatever ends like a picture or a style sheet, and a file's address in a repository may end like
+    // that too. Nothing from here on, not even a redirect to the login page, may be given to someone else.
+    context.Response.Headers.CacheControl = "private, no-cache";
+    return next(context);
+});
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();

@@ -3,6 +3,7 @@
 @{
     ViewData["Title"] = Model.FullName;
     ViewData["Tab"] = "commits";
+    ViewData["Branch"] = Model.Branch;
 }
 <partial name="_RepoHeader" model="Model" />
 @if (Model.Branch is not { } branch)
