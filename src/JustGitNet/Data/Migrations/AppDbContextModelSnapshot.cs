@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224213812_PushLog";
+    public override string LastMigrationId => "20261224222818_ReadOnlyTokens";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -33,6 +33,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Hash")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<bool>("IsReadOnly")
+                    .HasColumnType("INTEGER");
 
                 b.Property<long?>("LastUsedAt")
                     .HasColumnType("INTEGER");

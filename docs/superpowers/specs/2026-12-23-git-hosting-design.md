@@ -69,10 +69,11 @@ Git uses HTTP Basic with the username and an **access token**. The password work
 - A token is `jgn_` followed by 40 random letters and digits. It is shown once, right after its creation; only its SHA-256 hash is stored.
 - A token opens either every repository its user may open, also later ones, or a single repository chosen when it is created. The choice cannot be changed. For any other repository, a single-repository token gets the same `404` as for a missing one.
 - **[Decision]** A single-repository token still belongs to the user who created it, so branch rules and force permission apply as usual. Anyone who can open a repository can create one for it. It is deleted with the repository.
+- A token may read and write, or only read. With a read-only token both requests of a push get `403`, whatever its user may do. The choice cannot be changed. Tokens from before this choice read and write.
 - A token gives its user's own rights in git, no more. A revoked token, or one of a deactivated user, is refused on the next git request.
 - **[Decision]** Git never checks a password, not even to say that it was the right one. It is therefore no place to guess passwords, needs no attempt limit, and an old password saved in a git client cannot lock its user out of the web login.
 - **[Decision]** Changing one's own password keeps the tokens; the page says so and lists them. When a password is reset, by an admin or with the command, the user's tokens are deleted, because the account may be in the wrong hands.
-- **[Decision]** Tokens do not expire and cannot be limited to reading. The page shows when each was last used. A user can have at most 50.
+- **[Decision]** Tokens do not expire. The page shows when each was last used. A user can have at most 50.
 
 ## 4. Authorization
 
@@ -339,7 +340,7 @@ justgitnet-data/
 ```
 
 - `User`: Id, Username (unique), PasswordHash, SecurityStamp, IsAdmin, IsActive, IsJourneyOff, CreatedAt
-- `AccessToken`: Id, UserId, RepositoryId (empty for all repositories), Name, Hash (unique), CreatedAt, LastUsedAt
+- `AccessToken`: Id, UserId, RepositoryId (empty for all repositories), IsReadOnly, Name, Hash (unique), CreatedAt, LastUsedAt
 - `StationVisit`: UserId, Station, ReachedAt, IsSeen; (UserId, Station) unique
 - `Repository`: Id, OwnerId, Name, CreatedAt, LastPushAt; (OwnerId, Name) unique
 - `Push`: Id, RepositoryId, UserId, PushedAt, MoreRefs, IsUndo
@@ -444,7 +445,7 @@ Tests connect a real `git` client to the running application.
 20. Before the repository is made public, its history is scanned and found free of secrets, personal email addresses and private project names.
 21. The graph shows where a branch left and where it was merged, also when the two are on different pages.
 22. A commit's page shows the same files and line counts as git. A commit removed by a force push gets `404`.
-23. Git works with an access token and refuses the password. The token does not open the web pages, and once revoked it is refused on the next git request. A token for one repository opens no other.
+23. Git works with an access token and refuses the password. The token does not open the web pages, and once revoked it is refused on the next git request. A token for one repository opens no other. A read-only token clones and does not push.
 24. Several people clone and push at the same time. Pushes to different branches all succeed. Of several pushes to the same branch one wins, and the others succeed after a pull; no commit is lost.
 25. The merge preview shows the same files, line counts and conflicts as a real `git merge`, and leaves the repository's folder unchanged.
 26. Each station of the git line is reached by doing its step with a real git client or on the pages. A refused push reaches none, and neither does anything done while the user has it turned off.

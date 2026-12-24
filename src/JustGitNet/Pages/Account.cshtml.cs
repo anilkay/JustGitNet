@@ -41,6 +41,8 @@ public sealed class AccountModel(
 
     public string? TokenRepo { get; private set; }
 
+    public string? TokenRights { get; private set; }
+
     public string? TokenError { get; private set; }
 
     public Task OnGetAsync() => LoadAsync();
@@ -67,14 +69,17 @@ public sealed class AccountModel(
         return RedirectToPage();
     }
 
-    public async Task<IActionResult> OnPostCreateTokenAsync(string? name, string? repo)
+    public async Task<IActionResult> OnPostCreateTokenAsync(string? name, string? repo, string? rights)
     {
         // A value that is no number becomes a repository that does not exist, never "all repositories".
         int? repoId = string.IsNullOrEmpty(repo) ? null : int.TryParse(repo, CultureInfo.InvariantCulture, out var id) ? id : 0;
-        var (result, token) = await tokens.CreateAsync(HttpContext.CurrentUser(), name ?? "", repoId);
+
+        // Likewise, a value that the page does not offer gives the lesser right.
+        var (result, token) = await tokens.CreateAsync(HttpContext.CurrentUser(), name ?? "", repoId, isReadOnly: rights is not (null or "write"));
         TokenError = result.Message;
         TokenName = name;
         TokenRepo = repo;
+        TokenRights = rights;
 
         // Shown without a redirect, so that the token is not kept anywhere on the way.
         NewToken = token;

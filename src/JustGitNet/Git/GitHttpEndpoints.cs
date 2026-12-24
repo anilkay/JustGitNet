@@ -207,6 +207,12 @@ public sealed partial class GitHttpHandler(
             return null;
         }
 
+        if (service == ReceivePack && login.IsReadOnly)
+        {
+            await RefuseAsync(context, StatusCodes.Status403Forbidden, "Bu token yalnızca okuyabilir. Push için okuma ve yazma izni olan bir token oluşturun.");
+            return null;
+        }
+
         if (service == ReceivePack && found.Level < RepoLevel.Write)
         {
             await RefuseAsync(context, StatusCodes.Status403Forbidden, "Bu repoya push yetkiniz yok.");

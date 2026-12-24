@@ -37,6 +37,10 @@
                 <li>
                     <strong class="row-name">@entry.Name</strong>
                     <span class="tag">@(entry.Repository is { } only ? $"{only.Owner.Username}/{only.Name}" : "Tüm repolar")</span>
+                    @if (entry.IsReadOnly)
+                    {
+                        <span class="tag">Yalnızca okuma</span>
+                    }
                     <form method="post" asp-page-handler="RevokeToken" class="row-actions">
                         <input type="hidden" name="id" value="@entry.Id">
                         <button type="submit" class="secondary small" aria-label="@entry.Name token'ını iptal et">İptal et</button>
@@ -70,9 +74,16 @@
                 }
             </select>
         </div>
+        <div>
+            <label for="token-rights">İzin</label>
+            <select id="token-rights" name="rights" aria-describedby="token-hint">
+                <option value="write">Okuma ve yazma</option>
+                <option value="read" selected="@(Model.TokenError is not null && Model.TokenRights == "read")">Yalnızca okuma</option>
+            </select>
+        </div>
         <button type="submit">Oluştur</button>
     </form>
-    <p id="token-hint" class="hint">Token, yetkilerinizden fazlasını vermez. "Tüm repolar" sonradan erişeceğiniz repoları da kapsar.</p>
+    <p id="token-hint" class="hint">Token, yetkilerinizden fazlasını vermez. "Yalnızca okuma" ile clone ve pull çalışır, push çalışmaz. "Tüm repolar" sonradan erişeceğiniz repoları da kapsar.</p>
 </section>
 <section class="card" id="agents">
     <h2>Agent bağla (MCP)</h2>
@@ -83,7 +94,7 @@
     </div>
     <p>Claude Code için, <code>TOKEN</code> yerine yukarıda açtığınız token'ı yazın:</p>
     <pre><code>claude mcp add --transport http justgitnet @Model.McpUrl --header "Authorization: Bearer TOKEN"</code></pre>
-    <p class="hint">Agent'a ayrı bir token açın ve onu tek bir repoyla sınırlayın. Aynı token git'te de geçerlidir: push yapamasın istiyorsanız token'ı, repoda yalnızca okuma yetkisi olan bir kullanıcıyla açın.</p>
+    <p class="hint">Agent'a "Yalnızca okuma" izinli ayrı bir token açın ve onu tek bir repoyla sınırlayın. Aynı token git'te de geçerlidir: yazma izni varsa agent onunla push da yapabilir.</p>
 </section>
 <div class="card">
     <h2>Şifre değiştir</h2>

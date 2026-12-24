@@ -326,6 +326,9 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
         Assert.StartsWith("okurmcp/kendi  (full access, nothing pushed yet)", await AskAsync("okurmcp", "list_repositories", token: only));
         Assert.DoesNotContain("sahipmcp", await AskAsync("okurmcp", "list_repositories", token: only));
 
+        var (_, reading) = await app.WithServiceAsync((AccessTokenService tokens) => tokens.CreateAsync(reader, "okur", other.Id, isReadOnly: true));
+        Assert.StartsWith("okurmcp/kendi  (read only, ", await AskAsync("okurmcp", "list_repositories", token: reading));
+
         const string repository = "sahipmcp/proje";
         (string, object)[] calls =
         [

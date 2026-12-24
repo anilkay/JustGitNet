@@ -24,9 +24,9 @@ public partial class AccessTokenTests(AppFixture app) : IClassFixture<AppFixture
         return (user, await app.AddRepoAsync(user, "proje"));
     }
 
-    private async Task<string> NewTokenAsync(User user, string name = "ci", Repository? only = null)
+    private async Task<string> NewTokenAsync(User user, string name = "ci", Repository? only = null, bool isReadOnly = false)
     {
-        var (result, token) = await app.WithServiceAsync((AccessTokenService tokens) => tokens.CreateAsync(user, name, only?.Id));
+        var (result, token) = await app.WithServiceAsync((AccessTokenService tokens) => tokens.CreateAsync(user, name, only?.Id, isReadOnly));
         Assert.Equal(OpResult.Ok, result);
         return token!;
     }
@@ -86,6 +86,49 @@ public partial class AccessTokenTests(AppFixture app) : IClassFixture<AppFixture
         var reader = await app.AddUserWithoutTokenAsync(NewName());
         await app.GrantAsync(repo, reader, AccessLevel.Read);
         Assert.Equal(HttpStatusCode.Forbidden, await AskAsync(repo, reader.Username, await NewTokenAsync(reader)));
+    }
+
+    [Fact]
+    public async Task Read_only_token_clones_but_does_not_push()
+    {
+        var (user, repo) = await NewRepoAsync();
+        using (var writer = new GitClient(app.BaseAddress, user.Username, await NewTokenAsync(user)))
+        {
+            var first = await writer.CloneAsync(user.Username, "proje");
+            await writer.CommitAsync(first, "oku.txt", "merhaba", "İlk sürüm");
+            await writer.DoAsync(first, "push", "--quiet", "origin", "main");
+        }
+
+        var token = await NewTokenAsync(user, "agent", isReadOnly: true);
+        using var git = new GitClient(app.BaseAddress, user.Username, token);
+        var work = await git.CloneAsync(user.Username, "proje");
+        Assert.Equal("merhaba", await File.ReadAllTextAsync(Path.Combine(work, "oku.txt")));
+
+        // Both requests of a push are refused: a client may skip the first.
+        Assert.Equal(HttpStatusCode.Forbidden, await AskAsync(repo, user.Username, token));
+        using var http = new HttpClient { BaseAddress = app.BaseAddress };
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user.Username}:{token}")));
+        var push = await http.PostAsync($"/{user.Username}/proje.git/git-receive-pack", new ByteArrayContent([]));
+        Assert.Equal(HttpStatusCode.Forbidden, push.StatusCode);
+        Assert.Contains("yalnızca okuyabilir", await push.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Page_creates_a_read_only_token_and_says_which_ones_are()
+    {
+        var (user, repo) = await NewRepoAsync();
+        using var browser = await WebClient.LoggedInAsync(app, user.Username);
+        async Task<string> Create(string name, string rights) =>
+            await WebClient.TextAsync(await browser.PostAsync(Page, "CreateToken", ("name", name), ("rights", rights)));
+
+        await Create("bilgisayar", "write");
+        var page = await Create("agent", "read");
+        await Create("bozuk", "her-sey"); // a value that the page does not offer gives the lesser right
+
+        Assert.Equal([true, true, false], (await ListAsync(user)).Select(t => t.IsReadOnly));
+        Assert.Equal(HttpStatusCode.Forbidden, await AskAsync(repo, user.Username, TokenPattern().Match(page).Value));
+        Assert.Single(Regex.Matches(page, "class=\"tag\">Yalnızca okuma<"));
     }
 
     [Fact]

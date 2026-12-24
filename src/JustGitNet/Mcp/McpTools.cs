@@ -205,7 +205,7 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         var answer = new Answer();
         foreach (var item in list)
         {
-            var level = item.Level switch { RepoLevel.Full => "full access", RepoLevel.Write => "read and write", _ => "read only" };
+            var level = (call.Login.IsReadOnly ? RepoLevel.Read : item.Level) switch { RepoLevel.Full => "full access", RepoLevel.Write => "read and write", _ => "read only" };
             if (!answer.Add($"{item.Repo.Owner.Username}/{item.Repo.Name}  ({level}, {(item.Repo.LastPushAt is { } pushed ? $"last push {Time(pushed)}" : "nothing pushed yet")})"))
             {
                 break;

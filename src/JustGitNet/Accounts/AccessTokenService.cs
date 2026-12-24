@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace JustGitNet.Accounts;
 
-/// <summary>Whom a token stands for, and the only repository it opens if it is limited to one.</summary>
-public sealed record TokenLogin(User User, int? RepositoryId)
+/// <summary>Whom a token stands for, the only repository it opens if it is limited to one, and whether it is limited to reading.</summary>
+public sealed record TokenLogin(User User, int? RepositoryId, bool IsReadOnly)
 {
     public bool Covers(Repository repo) => RepositoryId is null || RepositoryId == repo.Id;
 }
@@ -28,7 +28,7 @@ public sealed class AccessTokenService(AppDbContext db, AccessService access, Ti
     private static readonly TimeSpan LastUsedPrecision = TimeSpan.FromMinutes(1);
 
     /// <summary>The returned token cannot be read again later.</summary>
-    public async Task<(OpResult Result, string? Token)> CreateAsync(User user, string name, int? repositoryId = null)
+    public async Task<(OpResult Result, string? Token)> CreateAsync(User user, string name, int? repositoryId = null, bool isReadOnly = false)
     {
         name = name.Trim();
         if (name.Length is 0 or > MaxNameLength)
@@ -51,13 +51,14 @@ public sealed class AccessTokenService(AppDbContext db, AccessService access, Ti
         {
             UserId = user.Id,
             RepositoryId = repositoryId,
+            IsReadOnly = isReadOnly,
             Name = name,
             Hash = HashOf(token),
             CreatedAt = time.GetUtcNow(),
         };
         db.AccessTokens.Add(entry);
         await db.SaveChangesAsync();
-        logger.LogInformation("Access token {TokenId} created for {Username} (repository: {RepositoryId})", entry.Id, user.Username, repositoryId);
+        logger.LogInformation("Access token {TokenId} created for {Username} (repository: {RepositoryId}, read-only: {IsReadOnly})", entry.Id, user.Username, repositoryId, isReadOnly);
         return (OpResult.Ok, token);
     }
 
@@ -101,7 +102,7 @@ public sealed class AccessTokenService(AppDbContext db, AccessService access, Ti
                 .ExecuteUpdateAsync(set => set.SetProperty(t => t.LastUsedAt, now), ct);
         }
 
-        return new TokenLogin(found.User, found.Token.RepositoryId);
+        return new TokenLogin(found.User, found.Token.RepositoryId, found.Token.IsReadOnly);
     }
 
     private static string HashOf(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));

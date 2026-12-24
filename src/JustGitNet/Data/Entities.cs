@@ -30,6 +30,9 @@ public sealed class AccessToken
 
     public Repository? Repository { get; set; }
 
+    /// <summary>Whether it refuses to push, also where its user may.</summary>
+    public bool IsReadOnly { get; set; }
+
     /// <summary>SHA-256 of the token. The token itself is shown once and never stored.</summary>
     public required string Hash { get; set; }
 

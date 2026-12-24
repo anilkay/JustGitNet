@@ -175,7 +175,8 @@ account page.
 Git accepts access tokens only; the password works on the web pages only. Create a token for each device or CI job on
 the account page. It is shown once. When a device is lost, revoke its token there and the others keep working.
 
-A token opens either every repository you may open or a single one, which suits CI jobs.
+A token opens either every repository you may open or a single one, which suits CI jobs. It can also be limited to reading:
+`clone` and `fetch` work, `push` is refused.
 
 A token gives its user's own rights in git and does not expire. Changing your password keeps your tokens; when someone
 else has to reset it, the tokens are deleted.
@@ -194,7 +195,7 @@ claude mcp add --transport http justgitnet https://git.example.com/mcp --header 
 
 They can list repositories, branches, folders and commits, read and search files, see what a commit changed, and find which commit a
 line came from. Nothing can be changed there. But the token works in git as well, so an agent that can run git could push
-with it. If it must not, create the token as a user who has only read access.
+with it. Give agents a read-only token.
 
 What an agent reads was written by whoever may push. A file can contain text that tries to give it orders; the server says
 so to the agent, but cannot prevent it from listening.

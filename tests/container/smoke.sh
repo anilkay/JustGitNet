@@ -105,6 +105,14 @@ browse "$URL/ali/proje/merge-preview?branch=dev" | grep -q "Conflict yok" || fai
 browse "$URL/ali/proje/cherry?branch=dev" | grep -q "1 commit eksik" || fail "the list of missing commits does not work"
 browse "$URL/ali/proje/cherry-pick/$(git -C "$WORK/first" rev-parse dev)" | grep -q "Conflict yok" || fail "the cherry-pick preview does not work"
 
+step "refuses a push with a read-only token"
+READER=$(browse "$URL/account?handler=CreateToken" --data-urlencode "name=reader" --data-urlencode "rights=read" \
+    --data-urlencode "__RequestVerificationToken=$(token /account)" | grep -oE 'jgn_[A-Za-z0-9]{40}' | head -n 1)
+[ -n "$READER" ] || fail "no read-only token was created"
+for service in upload receive; do
+    curl -s -o /dev/null -w "$service %{http_code}\n" -u "ali:$READER" "$URL/ali/proje.git/info/refs?service=git-$service-pack"
+done | tr '\n' ' ' | grep -q "upload 200 receive 403" || fail "the read-only token does not read, or it writes"
+
 step "lists a tag and packs its files"
 git -C "$WORK/first" tag -a v1.0 -m "İlk sürüm" main
 git -C "$WORK/first" push -q origin v1.0
