@@ -14,12 +14,12 @@ public sealed class GitClient : IDisposable
     private readonly Uri _server;
     private int _clones;
 
-    public GitClient(Uri baseAddress, string user, string password = "parola-12345")
+    public GitClient(Uri baseAddress, string user, string token)
     {
         _server = new UriBuilder(baseAddress)
         {
             UserName = Uri.EscapeDataString(user),
-            Password = Uri.EscapeDataString(password),
+            Password = Uri.EscapeDataString(token),
         }.Uri;
         Directory.CreateDirectory(_root);
         File.WriteAllText(Path.Combine(_root, "gitconfig"), $"""

@@ -29,7 +29,7 @@ public static class GitHttpEndpoints
 }
 
 public sealed partial class GitHttpHandler(
-    AccountService accounts,
+    AccessTokenService tokens,
     AccessService access,
     RepoService repos,
     GitRunner git,
@@ -159,25 +159,24 @@ public sealed partial class GitHttpHandler(
     private async Task<(User User, RepoAccess Access)?> AuthorizeAsync(HttpContext context, string owner, string repo, string service)
     {
         context.Response.Headers.CacheControl = "no-cache";
-        var login = ReadCredentials(context.Request) is var (name, password)
-            ? await accounts.LoginAsync(name, password, ClientIp.Of(context), context.RequestAborted)
-            : new LoginResult(LoginStatus.Failed, null);
-        if (login.Status == LoginStatus.Throttled)
+        var credentials = ReadCredentials(context.Request);
+        var login = credentials is var (name, token) ? await tokens.LoginAsync(name, token, context.RequestAborted) : null;
+        if (login is null)
         {
-            await RefuseAsync(context, StatusCodes.Status429TooManyRequests, "Çok fazla hatalı deneme. 15 dakika sonra yeniden deneyin.");
-            return null;
-        }
+            if (credentials is not null)
+            {
+                // Not the name: some clients put the token there.
+                logger.LogWarning("Git login failed from {Address}", ClientIp.Of(context));
+            }
 
-        if (login.User is not { } user)
-        {
             context.Response.Headers.WWWAuthenticate = "Basic realm=\"JustGitNet\"";
-            await RefuseAsync(context, StatusCodes.Status401Unauthorized, "Kullanıcı adı ve şifre gerekli.");
+            await RefuseAsync(context, StatusCodes.Status401Unauthorized, "Git, şifre yerine erişim token'ı ister. Token'ı sitedeki Hesabım sayfasından oluşturun.");
             return null;
         }
 
-        if (await access.FindAsync(user, owner, repo, context.RequestAborted) is not { } found)
+        if (await access.FindAsync(login.User, owner, repo, context.RequestAborted) is not { } found || !login.Covers(found.Repo))
         {
-            await RefuseAsync(context, StatusCodes.Status404NotFound, "Repo bulunamadı veya erişim izniniz yok.");
+            await RefuseAsync(context, StatusCodes.Status404NotFound, "Repo bulunamadı ya da bu token ile erişim izniniz yok.");
             return null;
         }
 
@@ -187,10 +186,10 @@ public sealed partial class GitHttpHandler(
             return null;
         }
 
-        return (user, found);
+        return (login.User, found);
     }
 
-    private static (string Name, string Password)? ReadCredentials(HttpRequest request)
+    private static (string Name, string Token)? ReadCredentials(HttpRequest request)
     {
         if (!AuthenticationHeaderValue.TryParse(request.Headers.Authorization, out var header)
             || !"Basic".Equals(header.Scheme, StringComparison.OrdinalIgnoreCase)

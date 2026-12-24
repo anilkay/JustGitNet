@@ -155,7 +155,7 @@ public class SettingsPageTests(AppFixture app) : IClassFixture<AppFixture>, IAsy
         await Ok(_ownerWeb, "AddRule", ("pattern", "main"));
         Assert.Contains("branch henüz yok", await _ownerWeb.GetTextAsync(Page));
 
-        using var git = new GitClient(app.BaseAddress, _owner.Username);
+        using var git = new GitClient(app.BaseAddress, _owner.Username, app.TokenOf(_owner.Username));
         var work = await git.CloneAsync(_owner.Username, "proje");
         await git.CommitAsync(work, "a.txt", "a", "ilk");
         await git.DoAsync(work, "push", "--quiet", "origin", "main");

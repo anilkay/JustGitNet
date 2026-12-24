@@ -22,7 +22,7 @@ public sealed class LargeCommit : AppFixture
     {
         await base.InitializeAsync();
         Owner = await AddUserAsync("sahip");
-        Git = new GitClient(BaseAddress, "sahip");
+        Git = new GitClient(BaseAddress, "sahip", TokenOf("sahip"));
         Work = Git.NewFolder();
         await Git.DoAsync(Work, "init", "--quiet");
         await using (var file = File.Create(Path.Combine(Work, "buyuk.bin")))
@@ -142,7 +142,7 @@ public class GitHttpIdleTests(ImpatientApp app) : IClassFixture<ImpatientApp>
         var name = "u" + Guid.NewGuid().ToString("N")[..8];
         var repo = await app.AddRepoAsync(await app.AddUserAsync(name), "proje");
         var body = string.Format(System.Globalization.CultureInfo.InvariantCulture, start, new string('0', 40), new string('a', 40));
-        var credentials = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(name + ":parola-12345"));
+        var credentials = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{name}:{app.TokenOf(name)}"));
         using var client = new System.Net.Sockets.TcpClient();
         await client.ConnectAsync("127.0.0.1", app.BaseAddress.Port);
         var stream = client.GetStream();
@@ -169,7 +169,7 @@ public class GitHttpLimitTests(SmallLimitApp app) : IClassFixture<SmallLimitApp>
     {
         var owner = await app.AddUserAsync("sinir");
         var repo = await app.AddRepoAsync(owner, "proje");
-        using var git = new GitClient(app.BaseAddress, "sinir");
+        using var git = new GitClient(app.BaseAddress, "sinir", app.TokenOf("sinir"));
         var work = await git.CloneAsync("sinir", "proje");
         await git.CommitAsync(work, "kucuk.txt", "a", "küçük");
         await git.DoAsync(work, "push", "--quiet", "origin", "main:kucuk");

@@ -29,6 +29,7 @@ public sealed class AccountService(
 
     private static string? _decoyHash;
 
+    /// <summary>For the web pages. Git takes access tokens only, see <see cref="AccessTokenService"/>.</summary>
     public async Task<LoginResult> LoginAsync(string username, string password, IPAddress? ip, CancellationToken ct = default)
     {
         username = username.ToLowerInvariant();
@@ -115,8 +116,24 @@ public sealed class AccountService(
             : await SetPasswordAsync(user, next);
     }
 
-    public async Task<OpResult> ResetPasswordAsync(int userId, string next) =>
-        await db.Users.FindAsync(userId) is { } user ? await SetPasswordAsync(user, next) : OpResult.NotFound;
+    /// <summary>For an account that may be in the wrong hands, so its access tokens go too.</summary>
+    public async Task<OpResult> ResetPasswordAsync(int userId, string next)
+    {
+        if (await db.Users.FindAsync(userId) is not { } user)
+        {
+            return OpResult.NotFound;
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var result = await SetPasswordAsync(user, next);
+        if (result.Status == OpStatus.Ok)
+        {
+            await db.AccessTokens.Where(t => t.UserId == userId).ExecuteDeleteAsync();
+            await transaction.CommitAsync();
+        }
+
+        return result;
+    }
 
     public Task<OpResult> SetAdminAsync(int userId, bool value) =>
         ChangeAsync(userId, LastAdminRole, "admin", value, user => user.IsAdmin = value);

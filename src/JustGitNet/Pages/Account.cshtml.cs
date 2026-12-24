@@ -1,3 +1,5 @@
+using System.Globalization;
+using JustGitNet.Access;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
 using Microsoft.AspNetCore.Mvc;
@@ -6,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace JustGitNet.Pages;
 
-public sealed class AccountModel(AccountService accounts, AppDbContext db) : PageModel
+public sealed class AccountModel(AccountService accounts, AccessTokenService tokens, AccessService access, AppDbContext db) : PageModel
 {
     [BindProperty]
     public string? Current { get; set; }
@@ -22,12 +24,27 @@ public sealed class AccountModel(AccountService accounts, AppDbContext db) : Pag
 
     public string? Error { get; private set; }
 
+    public IReadOnlyList<AccessToken> Tokens { get; private set; } = [];
+
+    public IReadOnlyList<Repository> Repos { get; private set; } = [];
+
+    /// <summary>Present only in the answer to its creation.</summary>
+    public string? NewToken { get; private set; }
+
+    public string? TokenName { get; private set; }
+
+    public string? TokenRepo { get; private set; }
+
+    public string? TokenError { get; private set; }
+
+    public Task OnGetAsync() => LoadAsync();
+
     public async Task<IActionResult> OnPostAsync()
     {
         if (Next != Confirm)
         {
             Error = "Yeni şifreler aynı değil.";
-            return Page();
+            return await ShowAsync();
         }
 
         var id = HttpContext.CurrentUser().Id;
@@ -35,12 +52,45 @@ public sealed class AccountModel(AccountService accounts, AppDbContext db) : Pag
         if (result.Status != OpStatus.Ok)
         {
             Error = result.Message;
-            return Page();
+            return await ShowAsync();
         }
 
         // The change ended every session, this one included, so it gets a new cookie.
         await Session.SignInAsync(HttpContext, await db.Users.AsNoTracking().SingleAsync(u => u.Id == id));
         Changed = true;
         return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostCreateTokenAsync(string? name, string? repo)
+    {
+        // A value that is no number becomes a repository that does not exist, never "all repositories".
+        int? repoId = string.IsNullOrEmpty(repo) ? null : int.TryParse(repo, CultureInfo.InvariantCulture, out var id) ? id : 0;
+        var (result, token) = await tokens.CreateAsync(HttpContext.CurrentUser(), name ?? "", repoId);
+        TokenError = result.Message;
+        TokenName = name;
+        TokenRepo = repo;
+
+        // Shown without a redirect, so that the token is not kept anywhere on the way.
+        NewToken = token;
+        return await ShowAsync();
+    }
+
+    public async Task<IActionResult> OnPostRevokeTokenAsync(int id)
+    {
+        await tokens.RevokeAsync(HttpContext.CurrentUser().Id, id);
+        return RedirectToPage();
+    }
+
+    private async Task LoadAsync()
+    {
+        var user = HttpContext.CurrentUser();
+        Tokens = await tokens.ListAsync(user.Id, HttpContext.RequestAborted);
+        Repos = [.. (await access.ListAsync(user, HttpContext.RequestAborted)).Select(a => a.Repo)];
+    }
+
+    private async Task<PageResult> ShowAsync()
+    {
+        await LoadAsync();
+        return Page();
     }
 }

@@ -56,6 +56,7 @@ services.AddSingleton<GitReader>();
 services.AddSingleton<LoginThrottle>();
 services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 services.AddScoped<AccountService>();
+services.AddScoped<AccessTokenService>();
 services.AddScoped<AccessService>();
 services.AddScoped<PermissionService>();
 services.AddScoped<RepoService>();

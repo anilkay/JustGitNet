@@ -23,7 +23,7 @@ public sealed class HistoryApp : AppFixture
         await AddRuleAsync(Repo, "main");
         Browser = await WebClient.LoggedInAsync(this, "ali");
 
-        using var git = new GitClient(BaseAddress, "ali");
+        using var git = new GitClient(BaseAddress, "ali", TokenOf("ali"));
         var work = await git.CloneAsync("ali", "proje");
         await git.DoAsync(work, "config", "user.name", "Ayşe Öğüt");
         await git.CommitAsync(work, "a.txt", "1", "Şifre değiştirme düzeltildi");

@@ -17,7 +17,7 @@ public class BranchRuleGitTests(AppFixture app) : IClassFixture<AppFixture>, IDi
 
     private async Task<Member> CloneAsync(User user, Repository repo)
     {
-        var git = new GitClient(app.BaseAddress, user.Username);
+        var git = new GitClient(app.BaseAddress, user.Username, app.TokenOf(user.Username));
         _clients.Add(git);
         return new Member(user, git, await git.CloneAsync(repo.Owner.Username, repo.Name));
     }
@@ -299,7 +299,7 @@ public class BranchRuleGitTests(AppFixture app) : IClassFixture<AppFixture>, IDi
     {
         using var http = new HttpClient { BaseAddress = app.BaseAddress };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-            "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(user.Username + ":parola-12345")));
+            "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user.Username}:{app.TokenOf(user.Username)}")));
         return await http.PostAsync($"/{repo.Owner.Username}/{repo.Name}.git/git-receive-pack", content);
     }
 }

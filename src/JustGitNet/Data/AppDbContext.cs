@@ -8,6 +8,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     private const string IgnoreCase = "NOCASE";
 
     public DbSet<User> Users => Set<User>();
+    public DbSet<AccessToken> AccessTokens => Set<AccessToken>();
     public DbSet<Repository> Repositories => Set<Repository>();
     public DbSet<RepositoryAccess> RepositoryAccess => Set<RepositoryAccess>();
     public DbSet<BranchRule> BranchRules => Set<BranchRule>();
@@ -25,6 +26,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             user.Property(u => u.Username).UseCollation(IgnoreCase);
             user.HasIndex(u => u.Username).IsUnique();
+        });
+
+        model.Entity<AccessToken>(token =>
+        {
+            token.HasIndex(t => t.Hash).IsUnique();
+            token.HasOne<User>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
+
+            // Never SetNull: that would turn a token for one repository into a token for all.
+            token.HasOne(t => t.Repository).WithMany().HasForeignKey(t => t.RepositoryId).OnDelete(DeleteBehavior.Cascade);
         });
 
         model.Entity<Repository>(repo =>

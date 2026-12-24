@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
 using JustGitNet.Git;
@@ -13,6 +14,7 @@ namespace JustGitNet.Tests;
 public class AppFixture : IAsyncLifetime
 {
     private readonly Dictionary<string, string> _settings = [];
+    private readonly ConcurrentDictionary<string, string> _tokens = [];
     private Factory? _factory;
 
     public string DataPath { get; } = Path.Combine(Path.GetTempPath(), "justgitnet-tests", Guid.NewGuid().ToString("N"));
@@ -53,7 +55,19 @@ public class AppFixture : IAsyncLifetime
         return await action(scope.ServiceProvider.GetRequiredService<TService>());
     }
 
-    public Task<User> AddUserAsync(string name, string password = "parola-12345", bool admin = false) =>
+    /// <summary>The user gets an access token for git too, see <see cref="TokenOf"/>.</summary>
+    public async Task<User> AddUserAsync(string name, string password = "parola-12345", bool admin = false)
+    {
+        var user = await AddUserWithoutTokenAsync(name, password, admin);
+        var (result, token) = await WithServiceAsync((AccessTokenService tokens) => tokens.CreateAsync(user, "test"));
+        Assert.Equal(OpResult.Ok, result);
+        _tokens[name] = token!;
+        return user;
+    }
+
+    public string TokenOf(string username) => _tokens[username];
+
+    public Task<User> AddUserWithoutTokenAsync(string name, string password = "parola-12345", bool admin = false) =>
         WithServiceAsync<IServiceProvider, User>(async services =>
         {
             var result = await services.GetRequiredService<AccountService>().CreateAsync(name, password, admin);

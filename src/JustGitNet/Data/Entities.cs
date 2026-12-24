@@ -14,6 +14,25 @@ public sealed class User
     public DateTimeOffset CreatedAt { get; set; }
 }
 
+/// <summary>Stands in for the password in git, and only there. Its user can revoke it on its own.</summary>
+public sealed class AccessToken
+{
+    public int Id { get; set; }
+    public int UserId { get; set; }
+    public required string Name { get; set; }
+
+    /// <summary>The only repository it opens; null for all that its user may open.</summary>
+    public int? RepositoryId { get; set; }
+
+    public Repository? Repository { get; set; }
+
+    /// <summary>SHA-256 of the token. The token itself is shown once and never stored.</summary>
+    public required string Hash { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? LastUsedAt { get; set; }
+}
+
 public sealed class Repository
 {
     public int Id { get; set; }

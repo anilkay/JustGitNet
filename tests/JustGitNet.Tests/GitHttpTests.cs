@@ -12,14 +12,16 @@ public class GitHttpTests(AppFixture app) : IClassFixture<AppFixture>, IDisposab
 {
     private readonly List<GitClient> _clients = [];
 
-    private GitClient Client(User user, string password = "parola-12345")
+    private GitClient Client(User user)
     {
-        var client = new GitClient(app.BaseAddress, user.Username, password);
+        var client = new GitClient(app.BaseAddress, user.Username, app.TokenOf(user.Username));
         _clients.Add(client);
         return client;
     }
 
     public void Dispose() => _clients.ForEach(client => client.Dispose());
+
+    private string Credentials(User user) => $"{user.Username}:{app.TokenOf(user.Username)}";
 
     private static string NewName(string prefix) => prefix + Guid.NewGuid().ToString("N")[..8];
 
@@ -101,10 +103,10 @@ public class GitHttpTests(AppFixture app) : IClassFixture<AppFixture>, IDisposab
         var stranger = await app.AddUserAsync(NewName("x"));
         await app.GrantAsync(repo, reader, AccessLevel.Read);
 
-        Assert.Equal(HttpStatusCode.OK, (await GetAsync(Refs(repo), reader.Username + ":parola-12345")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(Refs(repo, "git-receive-pack"), reader.Username + ":parola-12345")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(Refs(repo), stranger.Username + ":parola-12345")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(Refs(repo, "git-receive-pack"), stranger.Username + ":parola-12345")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(Refs(repo), Credentials(reader))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(Refs(repo, "git-receive-pack"), Credentials(reader))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(Refs(repo), Credentials(stranger))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(Refs(repo, "git-receive-pack"), Credentials(stranger))).StatusCode);
     }
 
     [Fact]
@@ -129,8 +131,8 @@ public class GitHttpTests(AppFixture app) : IClassFixture<AppFixture>, IDisposab
         }
 
         Assert.Equal(HttpStatusCode.Unauthorized, await Post(null));
-        Assert.Equal(HttpStatusCode.Forbidden, await Post(reader.Username + ":parola-12345"));
-        Assert.Equal(HttpStatusCode.OK, await Post(repo.Owner.Username + ":parola-12345"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Post(Credentials(reader)));
+        Assert.Equal(HttpStatusCode.OK, await Post(Credentials(repo.Owner)));
 
         // That body was git's probe before a large push, not a push.
         Assert.Null((await app.WithServiceAsync((AppDbContext db) => db.Repositories.AsNoTracking().SingleAsync(r => r.Id == repo.Id))).LastPushAt);
@@ -142,7 +144,7 @@ public class GitHttpTests(AppFixture app) : IClassFixture<AppFixture>, IDisposab
     public async Task Other_services_are_refused(string address)
     {
         var (owner, _) = await NewRepoAsync();
-        var response = await GetAsync($"/{owner.Username}/proje.git/{address}", owner.Username + ":parola-12345");
+        var response = await GetAsync($"/{owner.Username}/proje.git/{address}", Credentials(owner));
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
@@ -153,43 +155,8 @@ public class GitHttpTests(AppFixture app) : IClassFixture<AppFixture>, IDisposab
     public async Task Repository_files_are_not_served(string file)
     {
         var (owner, _) = await NewRepoAsync();
-        var response = await GetAsync($"/{owner.Username}/proje.git/{file}", owner.Username + ":parola-12345");
+        var response = await GetAsync($"/{owner.Username}/proje.git/{file}", Credentials(owner));
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Wrong_passwords_are_limited()
-    {
-        var (owner, repo) = await NewRepoAsync();
-        for (var i = 0; i < 5; i++)
-        {
-            Assert.Equal(HttpStatusCode.Unauthorized, (await GetAsync(Refs(repo), owner.Username + ":yanlis-parola")).StatusCode);
-        }
-
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await GetAsync(Refs(repo), owner.Username + ":parola-12345")).StatusCode);
-    }
-
-    [Fact]
-    public async Task Visitors_on_a_private_network_cannot_rename_themselves()
-    {
-        var (owner, repo) = await NewRepoAsync();
-        async Task<HttpStatusCode> Try(int attempt)
-        {
-            using var http = new HttpClient { BaseAddress = app.BaseAddress };
-            var request = new HttpRequestMessage(HttpMethod.Get, Refs(repo));
-            request.Headers.Authorization = new AuthenticationHeaderValue(
-                "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(owner.Username + ":yanlis-parola")));
-            request.Headers.Add("X-Forwarded-For", "192.168.1.77"); // from the proxy
-            request.Headers.Add("CF-Connecting-IP", $"203.0.113.{attempt}"); // from the visitor
-            return (await http.SendAsync(request)).StatusCode;
-        }
-
-        for (var i = 1; i <= 5; i++)
-        {
-            Assert.Equal(HttpStatusCode.Unauthorized, await Try(i));
-        }
-
-        Assert.Equal(HttpStatusCode.TooManyRequests, await Try(6));
     }
 
     [Fact]
@@ -243,7 +210,7 @@ public class GitHttpTests(AppFixture app) : IClassFixture<AppFixture>, IDisposab
         git.Environment["GIT_TRACE_PACKET"] = "1";
         Assert.Contains("version 2", (await git.RunAsync(git.NewFolder(), "ls-remote", git.UrlOf(owner.Username, "proje"))).Error);
 
-        var credentials = owner.Username + ":parola-12345";
+        var credentials = Credentials(owner);
         Assert.Contains("version 2", await (await GetAsync(Refs(repo), credentials, "version=2")).Content.ReadAsStringAsync());
         Assert.DoesNotContain("version 2", await (await GetAsync(Refs(repo), credentials, "version=2; rm")).Content.ReadAsStringAsync());
     }
@@ -252,7 +219,7 @@ public class GitHttpTests(AppFixture app) : IClassFixture<AppFixture>, IDisposab
     public async Task Advertisement_has_the_headers_git_expects()
     {
         var (owner, repo) = await NewRepoAsync();
-        var response = await GetAsync(Refs(repo), owner.Username + ":parola-12345");
+        var response = await GetAsync(Refs(repo), Credentials(owner));
 
         Assert.Equal("application/x-git-upload-pack-advertisement", response.Content.Headers.ContentType!.ToString());
         Assert.True(response.Headers.CacheControl!.NoCache);
@@ -284,23 +251,6 @@ public class GitHttpTests(AppFixture app) : IClassFixture<AppFixture>, IDisposab
         Assert.True(fetched.ExitCode == 0, fetched.Error[^Math.Min(500, fetched.Error.Length)..]);
         Assert.Contains("content-encoding: gzip", fetched.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("sunucudaki yeni commit", await git.DoAsync(ahead, "log", "-1", "--format=%s", "origin/main"));
-    }
-
-    [Fact]
-    public async Task Turkish_password_works()
-    {
-        const string password = "şifreğüİı123";
-        var owner = await app.AddUserAsync(NewName("t"), password);
-        await app.AddRepoAsync(owner, "proje");
-        await Client(owner, password).CloneAsync(owner.Username, "proje");
-    }
-
-    [Fact]
-    public async Task Password_may_contain_a_colon()
-    {
-        var owner = await app.AddUserAsync(NewName("k"), "iki:nokta:var");
-        await app.AddRepoAsync(owner, "proje");
-        await Client(owner, "iki:nokta:var").CloneAsync(owner.Username, "proje");
     }
 
     [Fact]

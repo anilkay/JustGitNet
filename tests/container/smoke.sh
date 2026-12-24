@@ -75,8 +75,14 @@ step "logs in and creates a repository"
 [ "$(status "$URL/repos/new" --data-urlencode "Name=proje" \
     --data-urlencode "__RequestVerificationToken=$(token /repos/new)")" = 302 ] || fail "creating a repository failed"
 
+step "creates an access token for git"
+ACCESS=$(browse "$URL/account?handler=CreateToken" --data-urlencode "name=smoke" \
+    --data-urlencode "__RequestVerificationToken=$(token /account)" | grep -oE 'jgn_[A-Za-z0-9]{40}' | head -n 1)
+[ -n "$ACCESS" ] || fail "no access token was created"
+if git ls-remote "http://ali:$PASSWORD@127.0.0.1:$PORT/ali/proje.git" 2>/dev/null; then fail "git took the password"; fi
+
 step "takes a push and serves a clone"
-REMOTE="http://ali:$PASSWORD@127.0.0.1:$PORT/ali/proje.git"
+REMOTE="http://ali:$ACCESS@127.0.0.1:$PORT/ali/proje.git"
 git clone -q "$REMOTE" "$WORK/first" 2>/dev/null
 echo "merhaba" > "$WORK/first/oku.txt"
 git -C "$WORK/first" add oku.txt

@@ -53,6 +53,15 @@ public class WebLoginTests(AppFixture app) : IClassFixture<AppFixture>
         Assert.Equal(HttpStatusCode.TooManyRequests, (await browser.TryLoginAsync("deneyen", Password)).StatusCode);
     }
 
+    [Theory]
+    [InlineData("turkce", "şifreğüİı123")]
+    [InlineData("nokta", "iki:nokta:var")]
+    public async Task Password_may_contain_any_character(string name, string password)
+    {
+        await app.AddUserAsync(name, password);
+        using var browser = await WebClient.LoggedInAsync(app, name, password);
+    }
+
     [Fact]
     public async Task Empty_login_form_is_an_ordinary_failure()
     {
@@ -149,7 +158,7 @@ public class WebLoginTests(AppFixture app) : IClassFixture<AppFixture>
     public async Task Visitors_behind_one_proxy_have_separate_limits()
     {
         await app.AddUserAsync("ortak");
-        async Task<HttpStatusCode> Login(string address, string password)
+        async Task<HttpStatusCode> Login(string address, string password, string? claimed = null)
         {
             using var browser = Browser();
             var html = await (await browser.GetAsync("/login")).Content.ReadAsStringAsync();
@@ -162,6 +171,11 @@ public class WebLoginTests(AppFixture app) : IClassFixture<AppFixture>
                 }),
             };
             request.Headers.Add("X-Forwarded-For", address);
+            if (claimed is not null)
+            {
+                request.Headers.Add("CF-Connecting-IP", claimed);
+            }
+
             return (await browser.SendAsync(request)).StatusCode;
         }
 
@@ -172,6 +186,14 @@ public class WebLoginTests(AppFixture app) : IClassFixture<AppFixture>
 
         Assert.Equal(HttpStatusCode.TooManyRequests, await Login("203.0.113.7", Password));
         Assert.Equal(HttpStatusCode.Redirect, await Login("203.0.113.8", Password));
+
+        // The proxy names a visitor on the local network, who names somebody else each time.
+        for (var i = 1; i <= 5; i++)
+        {
+            await Login("192.168.1.77", "yanlis-parola", claimed: $"203.0.113.{100 + i}");
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Login("192.168.1.77", Password, claimed: "203.0.113.106"));
     }
 
     [Fact]

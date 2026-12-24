@@ -8,8 +8,67 @@
 <p class="muted">@HttpContext.CurrentUser().Username olarak giriş yaptınız.</p>
 @if (Model.Changed)
 {
-    <p class="message success" role="status">Şifreniz değiştirildi. Diğer oturumlarınız kapatıldı.</p>
+    <p class="message success" role="status">Şifreniz değiştirildi. Diğer oturumlarınız kapatıldı.@(Model.Tokens.Count > 0 ? " Erişim token'larınız çalışmaya devam ediyor; tanımadığınızı aşağıdan iptal edin." : "")</p>
 }
+<section class="card" id="tokens">
+    <h2>Erişim token'ları</h2>
+    <p class="muted">Git şifre sorduğunda token'ınızı girin; şifreniz git'te çalışmaz. Her cihaz için ayrı bir token açın, CI gibi yerlerde onu tek bir repoyla sınırlayın.</p>
+    <partial name="_Message" model="Model.TokenError" />
+    @if (Model.NewToken is { } token)
+    {
+        <div class="message success" role="status">
+            <p>Token'ınız hazır. Şimdi kopyalayın, bir daha gösterilmez:</p>
+            <div class="clone">
+                <code>@token</code>
+                <button type="button" class="secondary small js-only" data-copy="@token" aria-label="Token'ı kopyala">Kopyala</button>
+            </div>
+        </div>
+    }
+    @if (Model.Tokens.Count > 0)
+    {
+        <ul class="rows inset">
+            @foreach (var entry in Model.Tokens)
+            {
+                <li>
+                    <strong class="row-name">@entry.Name</strong>
+                    <span class="tag">@(entry.Repository is { } only ? $"{only.Owner.Username}/{only.Name}" : "Tüm repolar")</span>
+                    <form method="post" asp-page-handler="RevokeToken" class="row-actions">
+                        <input type="hidden" name="id" value="@entry.Id">
+                        <button type="submit" class="secondary small" aria-label="@entry.Name token'ını iptal et">İptal et</button>
+                    </form>
+                    <span class="row-detail muted">
+                        @if (entry.LastUsedAt is { } used)
+                        {
+                            <text>Son kullanım: <partial name="_Time" model="used" /></text>
+                        }
+                        else
+                        {
+                            <text>Henüz kullanılmadı</text>
+                        }
+                    </span>
+                </li>
+            }
+        </ul>
+    }
+    <form method="post" asp-page-handler="CreateToken" class="inline-form">
+        <div>
+            <label for="token-name">Yeni token'ın adı</label>
+            <input id="token-name" name="name" value="@(Model.TokenError is null ? null : Model.TokenName)" maxlength="@AccessTokenService.MaxNameLength" autocomplete="off" placeholder="ör. iş bilgisayarı" required>
+        </div>
+        <div>
+            <label for="token-repo">Nerede geçerli</label>
+            <select id="token-repo" name="repo" aria-describedby="token-hint">
+                <option value="">Tüm repolar</option>
+                @foreach (var repo in Model.Repos)
+                {
+                    <option value="@repo.Id" selected="@(Model.TokenError is not null && Model.TokenRepo == $"{repo.Id}")">@repo.Owner.Username/@repo.Name</option>
+                }
+            </select>
+        </div>
+        <button type="submit">Oluştur</button>
+    </form>
+    <p id="token-hint" class="hint">Token, yetkilerinizden fazlasını vermez. "Tüm repolar" sonradan erişeceğiniz repoları da kapsar.</p>
+</section>
 <div class="card">
     <h2>Şifre değiştir</h2>
     <partial name="_Message" model="Model.Error" />
@@ -18,7 +77,7 @@
         <input id="current" name="Current" type="password" autocomplete="current-password" required>
         <label for="next">Yeni şifre</label>
         <input id="next" name="Next" type="password" autocomplete="new-password" minlength="@AccountService.MinPasswordLength" aria-describedby="next-hint" required>
-        <p id="next-hint" class="hint">En az @AccountService.MinPasswordLength karakter. Git de bu şifreyi kullanır.</p>
+        <p id="next-hint" class="hint">En az @AccountService.MinPasswordLength karakter. Yalnızca bu sitede geçer; git erişim token'ı ister.</p>
         <label for="confirm">Yeni şifre (tekrar)</label>
         <input id="confirm" name="Confirm" type="password" autocomplete="new-password" minlength="@AccountService.MinPasswordLength" required>
         <button type="submit">Şifreyi değiştir</button>

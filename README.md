@@ -6,7 +6,7 @@ planned.
 
 It is meant for a small team that wants its code on its own server:
 
-- `clone`, `fetch` and `push` over HTTP, with the same username and password as the web pages
+- `clone`, `fetch` and `push` over HTTP, with access tokens that each user creates and revokes on the web pages
 - every repository is private; its owner gives others read or write access
 - rules for who may push to which branch, including branches that do not exist yet
 - force pushes and branch deletion only for those an admin allows
@@ -32,13 +32,15 @@ podman exec -it justgitnet JustGitNet admin create alice
 ```
 
 The second command asks for a password and creates the first admin. There is no default account. Open
-<http://127.0.0.1:8085>, log in and create a repository; its page shows the commands for the first push.
+<http://127.0.0.1:8085>, log in and create a repository; its page shows the commands for the first push. Git asks for a
+username and a password: enter an **access token** as the password. You create one on your account page, which opens when
+you click your username.
 
 If a password is lost: `podman exec -it justgitnet JustGitNet admin reset-password alice`
 
 ## Before others can reach it
 
-**The application speaks plain HTTP, and git sends the password with every request.** Put a reverse proxy that handles
+**The application speaks plain HTTP, and git sends the access token with every request.** Put a reverse proxy that handles
 HTTPS in front of it (Caddy, nginx, a Cloudflare tunnel, ...) and do not open port 8080 to the internet.
 
 The proxy should
@@ -104,10 +106,24 @@ nothing goes through. Force is the
 exception: when it is missing for any branch in the push, no branch in that push is rewritten. Push the permitted branch
 on its own.
 
+## Access tokens
+
+Git accepts access tokens only; the password works on the web pages only. Create a token for each device or CI job on
+the account page. It is shown once. When a device is lost, revoke its token there and the others keep working.
+
+A token opens either every repository you may open or a single one, which suits CI jobs.
+
+A token gives its user's own rights in git and does not expire. Changing your password keeps your tokens; when someone
+else has to reset it, the tokens are deleted.
+
+Git asks every time unless a credential helper remembers the token, for example
+`git config --global credential.helper cache` on Linux or Git Credential Manager on Windows.
+
 ## Backup
 
 Stop the application, copy the data folder (`/data`) and start it again. A copy made while it is running may be
-inconsistent. The folder contains password hashes and session keys, so keep copies as safe as the server itself.
+inconsistent. The folder contains password hashes, hashes of access tokens and session keys, so keep copies as safe as
+the server itself.
 
 ## Run from source
 

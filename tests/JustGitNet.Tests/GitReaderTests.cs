@@ -5,7 +5,7 @@ namespace JustGitNet.Tests;
 
 public class GitReaderTests(AppFixture app) : IClassFixture<AppFixture>, IDisposable
 {
-    private readonly GitClient _git = new(app.BaseAddress, "yazar");
+    private readonly GitClient _git = new(app.BaseAddress, "yazar", "unused");
 
     private GitReader Reader => app.Services.GetRequiredService<GitReader>();
 

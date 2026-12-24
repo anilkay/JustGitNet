@@ -5,7 +5,7 @@ namespace JustGitNet.Tests;
 
 public class CommitDiffTests(AppFixture app) : IClassFixture<AppFixture>, IAsyncLifetime
 {
-    private readonly GitClient _git = new(app.BaseAddress, "yazar");
+    private readonly GitClient _git = new(app.BaseAddress, "yazar", "unused");
     private string _work = null!;
 
     private GitReader Reader => app.Services.GetRequiredService<GitReader>();

@@ -21,7 +21,7 @@ A git-only hosting application that lets a small team keep its code on its own s
 
 - Issues, pull requests, wiki, CI, webhooks, notifications, stars, forks
 - File browser, comparing branches, search
-- SSH, access tokens, Git LFS, two-factor authentication, external login (OAuth/LDAP)
+- SSH, Git LFS, two-factor authentication, external login (OAuth/LDAP)
 - Open registration, sending email, publicly readable hosted repositories
 - Renaming a repository or transferring its ownership
 - A general-purpose REST API
@@ -55,10 +55,22 @@ Tags can be pushed and are stored, but the interface does not show them.
 ### Sessions
 
 - Web: a cookie that is `HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS; 14 days, extended with use.
-- Git: HTTP Basic with the same username and password as the web.
-- When a password changes or an account is deactivated, web sessions become invalid on their next request and git access on the next git request.
-- **[Decision]** After 5 failed attempts within 15 minutes for the same username and IP pair, `429` is returned for 15 minutes. Web and git share the counter. It lives in memory and resets on restart.
+- When a password changes or an account is deactivated, web sessions become invalid on their next request.
+- **[Decision]** After 5 failed attempts within 15 minutes for the same username and IP pair, `429` is returned for 15 minutes. The counter lives in memory and resets on restart. It covers the web login only.
 - The error message does not reveal whether the username or the password was wrong, or that the account is deactivated.
+
+### Access tokens
+
+Git uses HTTP Basic with the username and an **access token**. The password works on the web pages only, and tokens work in git only.
+
+- Users create and revoke their own tokens on `/account`. Each has a name, such as the device it is for. Nobody else sees them, admins included.
+- A token is `jgn_` followed by 40 random letters and digits. It is shown once, right after its creation; only its SHA-256 hash is stored.
+- A token opens either every repository its user may open, also later ones, or a single repository chosen when it is created. The choice cannot be changed. For any other repository, a single-repository token gets the same `404` as for a missing one.
+- **[Decision]** A single-repository token still belongs to the user who created it, so branch rules and force permission apply as usual. Anyone who can open a repository can create one for it. It is deleted with the repository.
+- A token gives its user's own rights in git, no more. A revoked token, or one of a deactivated user, is refused on the next git request.
+- **[Decision]** Git never checks a password, not even to say that it was the right one. It is therefore no place to guess passwords, needs no attempt limit, and an old password saved in a git client cannot lock its user out of the web login.
+- **[Decision]** Changing one's own password keeps the tokens; the page says so and lists them. When a password is reset, by an admin or with the command, the user's tokens are deleted, because the account may be in the wrong hands.
+- **[Decision]** Tokens do not expire and cannot be limited to reading. The page shows when each was last used. A user can have at most 50.
 
 ## 4. Authorization
 
@@ -163,7 +175,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/commit/{id}` | One commit and what it changed |
 | `/{owner}/{repo}/branches` | Branch list |
 | `/{owner}/{repo}/settings` | Access, branch rules, force permissions (only an admin can change them) and deleting the repository |
-| `/account` | Change password |
+| `/account` | Change password, access tokens |
 | `/admin/users` | Add users, reset passwords, admin role, deactivation |
 
 **Commit history**
@@ -193,7 +205,7 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 
 **Branches:** Name, and the message and time of the last commit. Branches with a rule carry a "kurallı" label. The default branch is marked and listed first; the rest are sorted by last commit time. Clicking a name opens that branch's history.
 
-**Empty repository:** Clone and first-push commands are shown instead of the commit list.
+**Empty repository:** Clone and first-push commands are shown instead of the commit list, with a link to the page for access tokens.
 
 ## 8. Technical structure
 
@@ -202,7 +214,7 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 
 | Part | Responsibility |
 |---|---|
-| Accounts | Users, password verification, attempt limit |
+| Accounts | Users, password verification, attempt limit, access tokens |
 | Access | The single answer to "may this user do this in this repository and on this branch?" |
 | Repository management | Creation, deletion, access |
 | Git runner | Starting `git` safely, streaming, cancellation |
@@ -216,12 +228,13 @@ The default folder is `justgitnet-data`; in the container it is `/data`:
 
 ```
 justgitnet-data/
-  app.db          users, repositories, permissions
+  app.db          users, access tokens, repositories, permissions
   repos/{id}.git  bare repositories
   keys/           session cookie keys
 ```
 
 - `User`: Id, Username (unique), PasswordHash, SecurityStamp, IsAdmin, IsActive, CreatedAt
+- `AccessToken`: Id, UserId, RepositoryId (empty for all repositories), Name, Hash (unique), CreatedAt, LastUsedAt
 - `Repository`: Id, OwnerId, Name, CreatedAt, LastPushAt; (OwnerId, Name) unique
 - `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
 - `BranchRule`: Id, RepositoryId, Pattern; (RepositoryId, Pattern) unique
@@ -276,7 +289,7 @@ The project's source code lives in a public GitHub repository. (Repositories hos
 
 ## 9. Security
 
-- The application speaks HTTP. Passwords are sent with every git request, so it is exposed to the internet only through a proxy that terminates TLS. Port 8080 is not opened to the outside directly.
+- The application speaks HTTP. Access tokens are sent with every git request and passwords at login, so it is exposed to the internet only through a proxy that terminates TLS. Port 8080 is not opened to the outside directly.
 - `X-Forwarded-For`, `X-Forwarded-Proto` and `CF-Connecting-IP` are trusted only on connections from private networks. The attempt limit uses the real client address; IPv6 addresses are grouped by /64.
 - `CF-Connecting-IP` counts only when no `X-Forwarded-For` was applied. Otherwise a visitor on the local network could send it through a proxy and escape the attempt limit.
 - Git's replace refs (`refs/replace/*`) are stored but ignored by the server. They would let anyone who may push get past the force check.
@@ -285,8 +298,8 @@ The project's source code lives in a public GitHub repository. (Repositories hos
 - If the visitor came over HTTPS, the session cookie is `Secure`.
 - Forms are protected against CSRF.
 - Commit messages, author names, branch names, file names and file contents are untrusted data and are HTML-escaped everywhere.
-- Passwords and the `Authorization` header are not logged.
-- Logged: successful and failed logins, pushes, repository creation and deletion, permission and user changes.
+- Passwords, access tokens and the `Authorization` header are not logged. A failed git login is logged without the name, because some clients send the token there.
+- Logged: successful and failed web logins, failed git logins, access tokens created and revoked (by number), pushes, repository creation and deletion, permission and user changes.
 
 ## 10. Acceptance criteria
 
@@ -300,20 +313,21 @@ Tests connect a real `git` client to the running application.
 6. A 100 MB push succeeds, and the application's memory does not grow in proportion to the push size.
 7. The commit list and its order match `git log`, and the branch list matches `git branch`; paging works beyond 50 commits.
 8. A commit whose message contains `<script>` is shown as plain text.
-9. After five failed attempts, the sixth gets `429` even with the correct password.
+9. After five failed attempts to log in, the sixth gets `429` even with the correct password.
 10. Deleting a repository removes its folder from disk, on Windows too.
 11. The last active admin cannot be deactivated.
 12. A user with write access has force pushes and branch deletions refused, while normal pushes go through. Both succeed once an admin grants force permission and are refused again once it is revoked.
 13. A repository owner cannot give anyone else force permission; even a hand-crafted request gets `403`.
 14. When a user with write access who is not in the `main` rule pushes `main` and `dev` together, `dev` goes through and `main` is refused with an explanatory message. Once the user is added to the rule, `main` goes through too.
 15. With an empty `*` rule and a `dev` rule listing Ali, Ali can push only to `dev` and cannot create new branches.
-16. The graph shows where a branch left and where it was merged, also when the two are on different pages.
-17. A commit's page shows the same files and line counts as git. A commit removed by a force push gets `404`.
 16. A rule can be added for a branch that does not exist. A user with write access who is not listed cannot create that branch; a listed user can.
 17. The `main` rule cannot be bypassed with the name `MAIN`.
 18. The image starts as a single container with networking off (`--network none`) and becomes healthy.
 19. An admin is created in the container, and clone and push work. After the container is removed and started again with the same volume, users, repositories and the web session are preserved.
 20. Before the repository is made public, its history is scanned and found free of secrets, personal email addresses and private project names.
+21. The graph shows where a branch left and where it was merged, also when the two are on different pages.
+22. A commit's page shows the same files and line counts as git. A commit removed by a force push gets `404`.
+23. Git works with an access token and refuses the password. The token does not open the web pages, and once revoked it is refused on the next git request. A token for one repository opens no other.
 
 ## 11. Left to the developer
 
