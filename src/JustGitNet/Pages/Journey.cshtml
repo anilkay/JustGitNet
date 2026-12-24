@@ -1,0 +1,29 @@
+@page "/journey"
+@model JourneyModel
+@{ ViewData["Title"] = "Git hattı"; }
+<div class="page-head">
+    <h1>Git hattı</h1>
+    <button type="button" class="secondary js-only" data-teach-toggle>Öğretme modu</button>
+</div>
+<p class="muted">
+    <strong class="rank">@StationInfo.RankOf(Model.Reached.Count)</strong> · @Model.Reached.Count/@StationInfo.All.Count durak.
+    Duraklar, adımı gerçekten yaptığınızda dolar. Bu sayfayı yalnızca siz görürsünüz.
+</p>
+<ol class="card route">
+    @foreach (var info in StationInfo.All)
+    {
+        var isReached = Model.Reached.TryGetValue(info.Station, out var reachedAt);
+        <li class="@(isReached ? "reached" : null)">
+            <h2>@info.Name</h2>
+            @if (isReached)
+            {
+                <span class="tag">tamam · <partial name="_Time" model="reachedAt" /></span>
+            }
+            <p class="muted">@info.Text</p>
+            @if (info.Example is not null && !isReached)
+            {
+                <pre><code>@info.Example</code></pre>
+            }
+        </li>
+    }
+</ol>

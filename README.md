@@ -10,6 +10,7 @@ It is meant for a small team that wants its code on its own server:
 - every repository is private; its owner gives others read or write access
 - rules for who may push to which branch, including branches that do not exist yet
 - force pushes and branch deletion only for those an admin allows
+- a teaching mode that explains each page, for those new to git
 - one container and one data folder; no database server, no internet access needed
 
 The web interface is in Turkish. It follows the light or dark setting of the device, and a button switches it:
@@ -120,6 +121,16 @@ Only a force push can remove someone else's commits, and only those an admin all
 
 "Merge önizle" in the branch list shows what merging a branch would change, and which files would conflict. Any two
 branches can be compared this way. The page only looks: merge with git on your own machine and push the result.
+
+## Learning git
+
+The cap in the header turns on **teaching mode**: each page then explains what it shows, with the git command for it. It
+is off at first, and the browser remembers the choice.
+
+The **Git hattı** ("git line") has eight stations, from the first token to the first tag. A station lights up when you
+have really done that step. Everyone sees only their own line; there are no rankings.
+
+[Teaching mode](docs/screenshots/teaching.png), [the git line](docs/screenshots/journey.png)
 
 ## Access tokens
 

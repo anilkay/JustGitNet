@@ -9,6 +9,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<User> Users => Set<User>();
     public DbSet<AccessToken> AccessTokens => Set<AccessToken>();
+    public DbSet<StationVisit> StationVisits => Set<StationVisit>();
     public DbSet<Repository> Repositories => Set<Repository>();
     public DbSet<RepositoryAccess> RepositoryAccess => Set<RepositoryAccess>();
     public DbSet<BranchRule> BranchRules => Set<BranchRule>();
@@ -35,6 +36,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
             // Never SetNull: that would turn a token for one repository into a token for all.
             token.HasOne(t => t.Repository).WithMany().HasForeignKey(t => t.RepositoryId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<StationVisit>(visit =>
+        {
+            visit.HasKey(v => new { v.UserId, v.Station });
+            visit.HasOne<User>().WithMany().HasForeignKey(v => v.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         model.Entity<Repository>(repo =>

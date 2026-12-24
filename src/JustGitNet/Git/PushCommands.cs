@@ -6,6 +6,8 @@ namespace JustGitNet.Git;
 /// <summary>One line of a push: move a ref from one commit to another. An id of zeros means "no commit".</summary>
 public sealed record RefCommand(string OldId, string NewId, string RefName)
 {
+    public bool IsCreate => OldId.All(digit => digit == '0') && !IsDelete;
+
     public bool IsDelete => NewId.All(digit => digit == '0');
 }
 

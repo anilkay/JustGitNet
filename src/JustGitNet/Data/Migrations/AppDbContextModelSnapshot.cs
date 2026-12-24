@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224041840_AccessTokens";
+    public override string LastMigrationId => "20261224124341_Journey";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -148,6 +148,25 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("RepositoryAccess");
             });
 
+        modelBuilder.Entity("JustGitNet.Data.StationVisit", b =>
+            {
+                b.Property<int>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Station")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsSeen")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("ReachedAt")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("UserId", "Station");
+
+                b.ToTable("StationVisits");
+            });
+
         modelBuilder.Entity("JustGitNet.Data.User", b =>
             {
                 b.Property<int>("Id")
@@ -252,6 +271,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("User");
+            });
+
+        modelBuilder.Entity("JustGitNet.Data.StationVisit", b =>
+            {
+                b.HasOne("JustGitNet.Data.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("JustGitNet.Data.BranchRule", b =>

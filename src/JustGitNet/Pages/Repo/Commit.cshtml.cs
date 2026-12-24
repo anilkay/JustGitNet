@@ -1,12 +1,16 @@
 using JustGitNet.Access;
+using JustGitNet.Accounts;
+using JustGitNet.Data;
 using JustGitNet.Git;
+using JustGitNet.Learning;
 using JustGitNet.Repos;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
 namespace JustGitNet.Pages.Repo;
 
-public sealed class CommitModel(AccessService access, RepoService repos, GitReader reader, IOptions<AppOptions> options)
+public sealed class CommitModel(
+    AccessService access, RepoService repos, GitReader reader, IOptions<AppOptions> options, Journey journey)
     : RepoPageModel(access, repos, reader, options)
 {
     public CommitDetail Commit { get; private set; } = null!;
@@ -22,6 +26,7 @@ public sealed class CommitModel(AccessService access, RepoService repos, GitRead
 
         Commit = commit;
         Diff = await Reader.ReadDiffAsync(DiskPath, commit, ct);
+        await journey.ReachAsync(HttpContext.CurrentUser().Id, Station.Commit);
         return Page();
     }
 }

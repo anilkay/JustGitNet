@@ -5,6 +5,11 @@
     ViewData["Tab"] = "settings";
 }
 <partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>Yetkiler ve kurallar</h2>
+    <p>Yazma yetkisi repoya push yapmayı sağlar. Branch kuralı bunu daraltır: örneğin <code>main</code>'e yalnızca iki kişi push yapabilsin.</p>
+    <p><strong>Force push</strong> sunucudaki geçmişi değiştirir ve başkasının commit'lerini silebilir. Bu yüzden iznini yalnızca yönetici verir.</p>
+</aside>
 <partial name="_Message" model="Model.Error" />
 
 <section class="card" id="access">

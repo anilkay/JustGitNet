@@ -5,6 +5,13 @@
     ViewData["Tab"] = "branches";
 }
 <partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>Merge ve conflict</h2>
+    <p>Merge, iki branch'in değişikliklerini birleştirir. İkisi de aynı yeri farklı değiştirdiyse git karar veremez; buna <strong>conflict</strong> denir.</p>
+    <p>Conflict'te git iki hâli de dosyaya yazar: <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code> ile <code>=======</code> arası bir taraf, <code>&gt;&gt;&gt;&gt;&gt;&gt;&gt;</code> işaretine kadar olan öteki taraftır. Doğrusunu bırakıp işaretleri silin, sonra:</p>
+    <pre><code>git add dosya
+git commit</code></pre>
+</aside>
 @if (Model.Branches.Count < 2)
 {
     <div class="card empty">

@@ -2,13 +2,15 @@ using System.Globalization;
 using JustGitNet.Access;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
+using JustGitNet.Learning;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 
 namespace JustGitNet.Pages;
 
-public sealed class AccountModel(AccountService accounts, AccessTokenService tokens, AccessService access, AppDbContext db) : PageModel
+public sealed class AccountModel(
+    AccountService accounts, AccessTokenService tokens, AccessService access, AppDbContext db, Journey journey) : PageModel
 {
     [BindProperty]
     public string? Current { get; set; }
@@ -72,6 +74,11 @@ public sealed class AccountModel(AccountService accounts, AccessTokenService tok
 
         // Shown without a redirect, so that the token is not kept anywhere on the way.
         NewToken = token;
+        if (token is not null)
+        {
+            await journey.ReachAsync(HttpContext.CurrentUser().Id, Station.Token);
+        }
+
         return await ShowAsync();
     }
 

@@ -5,6 +5,12 @@
     ViewData["Tab"] = "branches";
 }
 <partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>Branch nedir?</h2>
+    <p>Branch, ana hattan ayrılan bir yan hattır. Yeni işi orada yaparsınız, hazır olunca merge edersiniz. Etiketlerden <strong>varsayılan</strong>, clone'layınca açılan branch'tir; kuralı olana ise yalnızca seçilen kişiler push yapabilir.</p>
+    <pre><code>git switch -c yeni-is
+git push -u origin yeni-is</code></pre>
+</aside>
 @if (Model.Branches.Count == 0)
 {
     <div class="card empty">

@@ -1,4 +1,8 @@
-@{ var user = Context.FindCurrentUser(); }
+@inject Journey Journey
+@{
+    var user = Context.FindCurrentUser();
+    var stations = user is null ? [] : await Journey.TakeNewAsync(user.Id);
+}
 <!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -22,6 +26,9 @@
                     <button type="button" class="theme js-only" data-theme-toggle aria-label="Açık ya da koyu temaya geç" title="Açık ya da koyu temaya geç">
                         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="2"></circle><path d="M10 2.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"></path></svg>
                     </button>
+                    <button type="button" class="theme js-only" data-teach-toggle aria-label="Öğretme modu" title="Öğretme modu: sayfaları açıklayan notlar">
+                        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5 19 8l-9 4.500L1 8z" fill="currentColor"></path><path d="M4.500 11v3.500c1.500 1.500 3.500 2 5.500 2s4-.5 5.500-2V11" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path></svg>
+                    </button>
                     @if (user.IsAdmin)
                     {
                         <a href="/admin/users">Kullanıcılar</a>
@@ -36,6 +43,10 @@
         </header>
     }
     <main id="content" class="@ViewData["MainClass"]">
+        @if (stations.Count > 0)
+        {
+            <p class="message success" role="status"><strong>Yeni durak:</strong> @string.Join(", ", stations.Select(station => StationInfo.Of(station).Name)). <a href="/journey">Git hattınız</a></p>
+        }
         @RenderBody()
     </main>
 </body>

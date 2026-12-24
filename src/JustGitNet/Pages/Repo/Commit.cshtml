@@ -7,6 +7,11 @@
     ViewData["Tab"] = "commits";
 }
 <partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>Değişiklik nasıl okunur?</h2>
+    <p><span class="plus">+</span> eklenen, <span class="minus">−</span> silinen satırdır. Değişen bir satır, silinip yeniden eklenmiş görünür. Soldaki iki sayı satırın eski ve yeni numarasıdır.</p>
+    <pre><code>git show @info.Id[..7]</code></pre>
+</aside>
 <section class="card commit-head">
     <h2>@subject</h2>
     @if (Model.Commit.Body.Length > 0)

@@ -6,6 +6,7 @@ using JustGitNet.Access;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
 using JustGitNet.Git;
+using JustGitNet.Learning;
 using JustGitNet.Repos;
 using JustGitNet.Web;
 using Microsoft.AspNetCore.DataProtection;
@@ -60,6 +61,7 @@ services.AddScoped<AccessTokenService>();
 services.AddScoped<AccessService>();
 services.AddScoped<PermissionService>();
 services.AddScoped<RepoService>();
+services.AddScoped<Journey>();
 services.AddScoped<GitHttpHandler>();
 
 services.AddSessions();

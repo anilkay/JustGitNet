@@ -5,6 +5,11 @@
     <h1>Repolar</h1>
     <a class="button" href="/repos/new">Yeni repo</a>
 </div>
+<aside class="lesson">
+    <h2>Repo nedir?</h2>
+    <p>Repo, bir projenin dosyalarını ve bütün geçmişini birlikte tutar. Burada yalnızca erişiminiz olanları görürsünüz.</p>
+    <p><strong>Okuma</strong> yetkisiyle clone'layıp bakabilir, <strong>yazma</strong> yetkisiyle push da yapabilirsiniz.</p>
+</aside>
 @if (Model.Repos.Count == 0)
 {
     <div class="card empty">
@@ -34,3 +39,10 @@ else
         }
     </ul>
 }
+<a class="card journey" href="/journey">
+    <span class="journey-text">
+        <strong>Git hattınız: @StationInfo.RankOf(Model.Reached.Count)</strong>
+        <span class="muted">@Model.Reached.Count/@StationInfo.All.Count durak@(StationInfo.All.FirstOrDefault(info => !Model.Reached.Contains(info.Station)) is { } next ? $" · Sıradaki: {next.Name}" : " · Hat tamamlandı")</span>
+    </span>
+    <span class="stops" aria-hidden="true">@foreach (var info in StationInfo.All) {<span class="@(Model.Reached.Contains(info.Station) ? "reached" : null)"></span>}</span>
+</a>

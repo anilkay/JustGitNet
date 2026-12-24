@@ -39,7 +39,7 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     /// <summary>The default branch first, then the most recently changed ones.</summary>
     public async Task<IReadOnlyList<BranchInfo>> ListBranchesAsync(string repoPath, CancellationToken ct = default)
     {
-        var head = (await RunAsync(repoPath, ct, "symbolic-ref", "HEAD")).Trim();
+        var head = await ReadHeadAsync(repoPath, ct);
         var lines = await RunAsync(
             repoPath, ct, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(committerdate:unix)%00%(subject)", BranchPrefix);
         return lines.Split('\n', StringSplitOptions.RemoveEmptyEntries)
@@ -216,7 +216,7 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     /// </summary>
     public async Task FixHeadAsync(string repoPath, CancellationToken ct = default)
     {
-        var head = (await RunAsync(repoPath, ct, "symbolic-ref", "HEAD")).Trim();
+        var head = await ReadHeadAsync(repoPath, ct);
         var branches = (await RunAsync(repoPath, ct, "for-each-ref", "--format=%(refname)", BranchPrefix))
             .Split('\n', StringSplitOptions.RemoveEmptyEntries);
         if (branches.Length == 0 || branches.Contains(head))
@@ -228,6 +228,31 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
         var target = preferred.FirstOrDefault(branches.Contains) ?? branches.Order(StringComparer.Ordinal).First();
         await RunAsync(repoPath, ct, "symbolic-ref", "HEAD", target);
     }
+
+    /// <summary>The full name of the default branch.</summary>
+    public async Task<string> ReadHeadAsync(string repoPath, CancellationToken ct = default) =>
+        (await RunAsync(repoPath, ct, "symbolic-ref", "HEAD")).Trim();
+
+    /// <summary>Of the first commands of a push that set a ref, those whose ref now is where they wanted it.</summary>
+    public async Task<IReadOnlyList<RefCommand>> FindLandedAsync(
+        string repoPath, IReadOnlyList<RefCommand> commands, CancellationToken ct = default)
+    {
+        // Each name becomes an argument of the git command, whose length is limited.
+        const int most = 20;
+        var wanted = commands.Where(c => !c.IsDelete && c.RefName.StartsWith("refs/", StringComparison.Ordinal)).Take(most).ToList();
+        if (wanted.Count == 0)
+        {
+            return [];
+        }
+
+        var refs = (await RunAsync(repoPath, ct, ["for-each-ref", "--format=%(objectname) %(refname)", .. wanted.Select(c => c.RefName)]))
+            .Split('\n').ToHashSet(StringComparer.Ordinal);
+        return wanted.Where(c => refs.Contains($"{c.NewId} {c.RefName}")).ToList();
+    }
+
+    /// <summary>Whether the newer commit has a merge in its history that the older one does not have. Both must be ids.</summary>
+    public async Task<bool> HasMergeAsync(string repoPath, string olderId, string newerId, CancellationToken ct = default) =>
+        (await RunAsync(repoPath, ct, "rev-list", "--merges", "-n1", newerId, "^" + olderId, "--")).Length > 0;
 
     private static string Shorten(string text)
     {

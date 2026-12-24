@@ -6,6 +6,11 @@
 }
 <h1>Hesabım</h1>
 <p class="muted">@HttpContext.CurrentUser().Username olarak giriş yaptınız.</p>
+<aside class="lesson">
+    <h2>Neden token?</h2>
+    <p>Token, git'e verdiğiniz ayrı bir anahtardır. Bir cihaz kaybolursa yalnızca onun token'ını iptal edersiniz; şifreniz ve öteki cihazlar etkilenmez.</p>
+    <p>Git'in her seferinde sormaması için token'ı bir credential helper saklayabilir.</p>
+</aside>
 @if (Model.Changed)
 {
     <p class="message success" role="status">Şifreniz değiştirildi. Diğer oturumlarınız kapatıldı.@(Model.Tokens.Count > 0 ? " Erişim token'larınız çalışmaya devam ediyor; tanımadığınızı aşağıdan iptal edin." : "")</p>

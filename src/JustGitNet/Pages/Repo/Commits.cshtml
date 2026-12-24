@@ -7,6 +7,10 @@
 <partial name="_RepoHeader" model="Model" />
 @if (Model.Branch is not { } branch)
 {
+<aside class="lesson">
+    <h2>İlk push</h2>
+    <p><strong>remote</strong>, reponun sunucudaki adresidir; alışılmış adı <code>origin</code>'dir. <code>-u</code>, branch'inizi sunucudakine bağlar: sonra yalnızca <code>git push</code> yazmanız yeter.</p>
+</aside>
     <div class="card">
         <h2>Bu repo henüz boş</h2>
         <p class="muted">Var olan bir projeyi göndermek için:</p>
@@ -19,6 +23,12 @@ git push -u origin main</code></pre>
 }
 else
 {
+<aside class="lesson">
+    <h2>Bu sayfa nasıl okunur?</h2>
+    <p>Her durak bir <strong>commit</strong>'tir: projenin o andaki kaydı. En yeni commit en üsttedir. Yandaki kısa kod, commit'in kimliğidir.</p>
+    <p>Hattan ayrılan çizgi yeni bir branch'i gösterir. Çizgilerin buluştuğu büyük halka bir <strong>merge</strong>'dir.</p>
+    <pre><code>git log --oneline --graph</code></pre>
+</aside>
     <form class="branch-picker" method="get" action="@Model.Path">
         <label for="branch">Branch</label>
         <select id="branch" name="branch" data-submit>

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using JustGitNet.Access;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
+using JustGitNet.Learning;
 using JustGitNet.Repos;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
@@ -34,6 +35,7 @@ public sealed partial class GitHttpHandler(
     RepoService repos,
     GitRunner git,
     GitReader reader,
+    Journey journey,
     AppDbContext db,
     IOptions<AppOptions> options,
     TimeProvider time,
@@ -74,14 +76,21 @@ public sealed partial class GitHttpHandler(
 
     public async Task UploadPackAsync(HttpContext context, string owner, string repo)
     {
-        if (await AuthorizeAsync(context, owner, repo, UploadPack) is not var (_, found))
+        if (await AuthorizeAsync(context, owner, repo, UploadPack) is not var (user, found))
         {
             return;
         }
 
         context.Response.ContentType = $"application/x-{UploadPack}-result";
-        await GuardAsync(context, () => ExchangeAsync(
-            context, ["upload-pack", "--stateless-rpc", repos.PathOf(found.Repo.Id)], OpenBody(context, MaxUploadPackRequest)));
+        await GuardAsync(context, async () =>
+        {
+            var exitCode = await ExchangeAsync(
+                context, ["upload-pack", "--stateless-rpc", repos.PathOf(found.Repo.Id)], OpenBody(context, MaxUploadPackRequest));
+            if (exitCode == 0)
+            {
+                await journey.ReachAsync(user.Id, Station.Clone);
+            }
+        });
     }
 
     public async Task ReceivePackAsync(HttpContext context, string owner, string repo)
@@ -144,6 +153,7 @@ public sealed partial class GitHttpHandler(
             await db.Repositories.Where(r => r.Id == found.Repo.Id)
                 .ExecuteUpdateAsync(set => set.SetProperty(r => r.LastPushAt, now), CancellationToken.None);
             logger.LogInformation("{User} pushed to {Owner}/{Repo}", user.Username, found.Repo.Owner.Username, found.Repo.Name);
+            await journey.ReachByPushAsync(user.Id, path, push.Commands);
         }
     }
 

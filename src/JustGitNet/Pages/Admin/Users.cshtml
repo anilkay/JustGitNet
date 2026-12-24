@@ -2,6 +2,10 @@
 @model JustGitNet.Pages.Admin.UsersModel
 @{ ViewData["Title"] = "Kullanıcılar"; }
 <h1>Kullanıcılar</h1>
+<aside class="lesson">
+    <h2>Hesaplar ve commit'ler</h2>
+    <p>Buradaki hesap, kimin girip push yapabileceğini belirler. Commit'teki ad ise kişinin kendi git ayarından gelir (<code>git config user.name</code>); git bu adı doğrulamaz.</p>
+</aside>
 <partial name="_Message" model="Model.Error" />
 <ul class="card rows">
     @foreach (var user in Model.Users)

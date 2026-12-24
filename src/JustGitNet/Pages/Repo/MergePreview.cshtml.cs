@@ -1,12 +1,16 @@
 using JustGitNet.Access;
+using JustGitNet.Accounts;
+using JustGitNet.Data;
 using JustGitNet.Git;
+using JustGitNet.Learning;
 using JustGitNet.Repos;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
 namespace JustGitNet.Pages.Repo;
 
-public sealed class MergePreviewModel(AccessService access, RepoService repos, GitReader reader, IOptions<AppOptions> options)
+public sealed class MergePreviewModel(
+    AccessService access, RepoService repos, GitReader reader, IOptions<AppOptions> options, Journey journey)
     : RepoPageModel(access, repos, reader, options)
 {
     public BranchInfo? Branch { get; private set; }
@@ -34,6 +38,7 @@ public sealed class MergePreviewModel(AccessService access, RepoService repos, G
         if (Branch is not null && Into is not null && Branch != Into)
         {
             Preview = await Reader.PreviewMergeAsync(DiskPath, Branch, Into, ct);
+            await journey.ReachAsync(HttpContext.CurrentUser().Id, Station.Preview);
         }
 
         return Page();

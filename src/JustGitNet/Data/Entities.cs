@@ -33,6 +33,30 @@ public sealed class AccessToken
     public DateTimeOffset? LastUsedAt { get; set; }
 }
 
+/// <summary>Something to try once while learning git. The numbers are stored.</summary>
+public enum Station
+{
+    Token = 1,
+    Clone = 2,
+    Push = 3,
+    Branch = 4,
+    Commit = 5,
+    Preview = 6,
+    Merge = 7,
+    Tag = 8,
+}
+
+/// <summary>A station a user has reached.</summary>
+public sealed class StationVisit
+{
+    public int UserId { get; set; }
+    public Station Station { get; set; }
+    public DateTimeOffset ReachedAt { get; set; }
+
+    /// <summary>Whether a page has already told the user about it.</summary>
+    public bool IsSeen { get; set; }
+}
+
 public sealed class Repository
 {
     public int Id { get; set; }

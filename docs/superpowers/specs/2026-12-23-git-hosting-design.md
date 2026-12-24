@@ -15,6 +15,7 @@ A git-only hosting application that lets a small team keep its code on its own s
 - Authorization per repository and per branch
 - `clone`, `fetch` and `push` over HTTP(S)
 - A small web interface showing commit history, what a commit changed, branches, and what merging one would change
+- Help for those new to git: short lessons on the pages and a personal line of first steps
 - Running as a single container with no external dependencies
 
 ### Out of scope
@@ -164,7 +165,7 @@ Git's "smart HTTP" protocol:
 
 ## 7. Interface
 
-Plain, server-rendered pages. The interface language is Turkish. JavaScript is used only for the copy button, branch selection and the theme button. **[Decision]** The light/dark theme follows the device until the user switches it with the button in the header; the browser remembers the choice. **[Decision]** The look follows a transit map: branches are lines, commits are stations, the tabs of a repository are stops on a line. No fonts are loaded; headings use a road-sign typeface where the device has one. Pages are readable on a phone.
+Plain, server-rendered pages. The interface language is Turkish. JavaScript is used only for the copy button, branch selection, the theme button and teaching mode. **[Decision]** The light/dark theme follows the device until the user switches it with the button in the header; the browser remembers the choice. **[Decision]** The look follows a transit map: branches are lines, commits are stations, the tabs of a repository are stops on a line. No fonts are loaded; headings use a road-sign typeface where the device has one. Pages are readable on a phone.
 
 | Page | Content |
 |---|---|
@@ -177,6 +178,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/merge-preview` | What merging one branch into another would change |
 | `/{owner}/{repo}/settings` | Access, branch rules, force permissions (only an admin can change them) and deleting the repository |
 | `/account` | Change password, access tokens |
+| `/journey` | The user's own git line |
 | `/admin/users` | Add users, reset passwords, admin role, deactivation |
 
 **Commit history**
@@ -214,6 +216,16 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 - It says so when there is nothing to merge, and when the branches have no common commit, which git refuses to merge.
 - Looking at the page does not write to the repository. Git puts the merged files into a temporary folder that is deleted afterwards. This needs git 2.38 or newer; without a container that is up to the server.
 
+**Teaching mode:** A button in the header shows one short lesson on each page: what the page shows, the idea behind it and the matching git command. The lessons are part of every page and hidden until asked for; the browser remembers the choice.
+
+**Git line:** Eight stations: create a token, clone, push, open a branch, look at a commit, preview a merge, push a merge, push a tag. **[Decision]**
+
+- A station is reached by doing the step, not by clicking it off. For pushes, only what git accepted counts, and merges in the first push of an old repository do not.
+- Any successful read by git counts as a clone, because the server cannot tell them apart reliably.
+- The next page tells the user once about a new station. The home page shows the progress and the next step.
+- It is a game for one: there are no rankings or points, and nobody, admins included, sees another user's line in the interface. Commit counts are not used, because they reward the wrong thing.
+- Nothing depends on it. If a station cannot be recorded, the push or page still succeeds.
+
 **Empty repository:** Clone and first-push commands are shown instead of the commit list, with a link to the page for access tokens.
 
 ## 8. Technical structure
@@ -229,6 +241,7 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 | Git runner | Starting `git` safely, streaming, cancellation |
 | Git HTTP endpoints | Section 6 |
 | Git reader | Producing commit and branch lists, the graph and changes from `git log` / `git for-each-ref` / `git diff-tree` output, and merge previews from `git merge-tree` |
+| Learning | Which stations of the git line a user has reached |
 | Pages | Section 7 |
 
 ### Data
@@ -244,6 +257,7 @@ justgitnet-data/
 
 - `User`: Id, Username (unique), PasswordHash, SecurityStamp, IsAdmin, IsActive, CreatedAt
 - `AccessToken`: Id, UserId, RepositoryId (empty for all repositories), Name, Hash (unique), CreatedAt, LastUsedAt
+- `StationVisit`: UserId, Station, ReachedAt, IsSeen; (UserId, Station) unique
 - `Repository`: Id, OwnerId, Name, CreatedAt, LastPushAt; (OwnerId, Name) unique
 - `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
 - `BranchRule`: Id, RepositoryId, Pattern; (RepositoryId, Pattern) unique
@@ -339,6 +353,8 @@ Tests connect a real `git` client to the running application.
 23. Git works with an access token and refuses the password. The token does not open the web pages, and once revoked it is refused on the next git request. A token for one repository opens no other.
 24. Several people clone and push at the same time. Pushes to different branches all succeed. Of several pushes to the same branch one wins, and the others succeed after a pull; no commit is lost.
 25. The merge preview shows the same files, line counts and conflicts as a real `git merge`, and leaves the repository's folder unchanged.
+26. Each station of the git line is reached by doing its step with a real git client or on the pages. A refused push reaches none.
+27. Every page of a logged-in user has a lesson, except the git line itself, which is one.
 
 ## 11. Left to the developer
 
