@@ -71,6 +71,54 @@ public sealed class Repository
     public DateTimeOffset? LastPushAt { get; set; }
 }
 
+/// <summary>One push that changed something. It is written once and never changed.</summary>
+public sealed class Push
+{
+    public int Id { get; set; }
+    public int RepositoryId { get; set; }
+    public int UserId { get; set; }
+    public User User { get; set; } = null!;
+    public DateTimeOffset PushedAt { get; set; }
+
+    /// <summary>How many refs it changed besides the listed ones.</summary>
+    public int MoreRefs { get; set; }
+
+    /// <summary>Made with a button of the page, not with git.</summary>
+    public bool IsUndo { get; set; }
+
+    public List<PushedRef> Refs { get; set; } = [];
+}
+
+/// <summary>The numbers are stored.</summary>
+public enum RefChange
+{
+    Created = 1,
+    Updated = 2,
+
+    /// <summary>The old commit is not in the history of the new one, or a tag was moved.</summary>
+    Rewritten = 3,
+    Deleted = 4,
+}
+
+public sealed class PushedRef
+{
+    public int Id { get; set; }
+    public int PushId { get; set; }
+    public Push Push { get; set; } = null!;
+    public required string RefName { get; set; }
+    public string? OldId { get; set; }
+    public string? NewId { get; set; }
+    public RefChange Change { get; set; }
+
+    /// <summary>Commits it brought, and commits it took off. Null if that cannot be counted.</summary>
+    public int? Added { get; set; }
+
+    public int? Lost { get; set; }
+
+    /// <summary>The hidden ref that keeps the old commit; null if there is nothing to undo, or no longer.</summary>
+    public string? KeptAs { get; set; }
+}
+
 public enum AccessLevel
 {
     Read,

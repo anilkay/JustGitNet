@@ -112,6 +112,16 @@ start
 git clone -q "$REMOTE" "$WORK/second"
 [ "$(git -C "$WORK/first" rev-parse HEAD)" = "$(git -C "$WORK/second" rev-parse HEAD)" ] || fail "the commit was lost"
 
+step "undoes a force push"
+LOST=$(git -C "$WORK/first" rev-parse main)
+git -C "$WORK/first" push -q --force origin "$(git -C "$WORK/first" commit-tree -m "Yanlış" "main^{tree}"):refs/heads/main"
+browse "$URL/ali/proje/pushes" > "$WORK/pushes"
+grep -q "1 commit çıktı" "$WORK/pushes" || fail "the force push is not listed"
+UNDO=$(grep -oE 'name="id" value="[0-9]+"' "$WORK/pushes" | head -n 1 | grep -oE '[0-9]+')
+[ "$(status "$URL/ali/proje/pushes?handler=Undo" --data-urlencode "id=$UNDO" \
+    --data-urlencode "__RequestVerificationToken=$(token /ali/proje/pushes)")" = 302 ] || fail "undoing failed"
+[ "$(git ls-remote "$REMOTE" refs/heads/main | cut -f 1)" = "$LOST" ] || fail "the lost commit is not back"
+
 step "restores a backup made while running"
 "$ENGINE" exec "$NAME" JustGitNet admin backup - > "$WORK/backup.tar.gz"
 "$ENGINE" rm -f "$NAME" >/dev/null

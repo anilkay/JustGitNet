@@ -139,6 +139,17 @@ A rule is a branch name or pattern plus the list of users who may push to the ma
 - **Default branch:** Initially `main`. If `HEAD` points to a branch that does not exist after a push, the first of `main`, `master` or the alphabetically first branch is chosen. Otherwise a repository whose first push was `master` would clone empty.
 - The default branch cannot be deleted by a push, even with force permission (git's own behavior).
 
+### 5.1 Record of pushes
+
+- Every push that changes something is recorded: user, time, and for each ref its old and new commit, what happened to it (created, updated, rewritten, deleted) and how many commits it gained and lost. Everyone who can read the repository can see the list.
+- What a push has changed is read from git's own report to the client. Refs that git or a rule refused are not recorded, and "last push" does not move for them. If the client disconnects, the push is still recorded.
+- Before git takes a push, the server makes a hidden ref (`refs/justgitnet/kept/...`) for the old commit of every ref that is to be moved or deleted. After the push it removes those that are not needed. Afterwards would be too late, because git cleans up at the end of a push.
+- Hidden refs are neither listed nor served to clients, and a push to them is refused. They are part of a backup.
+- **Undo:** puts a branch or tag back to its old commit, if it is still where that push left it. It is a push of its own in the list and can be undone. It needs the permission the same push would need: force for a rewritten branch, push for a deleted one.
+- If the branch has moved on, the old commits can be opened as a new branch, `{branch}-kurtarilan-{short id}`. This changes nothing else.
+- **[Decision]** Old commits are kept for 90 days. Hidden refs older than that are removed at the next push to the repository; the record stays.
+- **[Decision]** Of a push that changes more than 200 refs, the first 200 are recorded and can be undone. For the others there is only their number.
+
 ## 6. Git access
 
 Git's "smart HTTP" protocol:
@@ -177,6 +188,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/files/{path}` | A folder with its README, or a file with its line |
 | `/{owner}/{repo}/raw/{path}` | Downloads a file |
 | `/{owner}/{repo}/branches` | Branch list |
+| `/{owner}/{repo}/pushes` | Who pushed what and when, with buttons to undo |
 | `/{owner}/{repo}/merge-preview` | What merging one branch into another would change |
 | `/{owner}/{repo}/cherry` | Commits of one branch that another lacks |
 | `/{owner}/{repo}/cherry-pick/{id}` | What taking one commit into a branch would change |
@@ -279,6 +291,7 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 | Git HTTP endpoints | Section 6 |
 | Git reader | Producing commit and branch lists, the graph and changes from `git log` / `git for-each-ref` / `git diff-tree` output, missing commits from `git log --cherry-mark`, previews of merges and cherry-picks from `git merge-tree`, and a file's line from `git log` and `git blame` |
 | File reader | Folders and files from `git ls-tree` / `git cat-file` |
+| Push log | The record of pushes, keeping old commits, undoing |
 | Learning | Which stations of the git line a user has reached |
 | Pages | Section 7 |
 
@@ -297,6 +310,8 @@ justgitnet-data/
 - `AccessToken`: Id, UserId, RepositoryId (empty for all repositories), Name, Hash (unique), CreatedAt, LastUsedAt
 - `StationVisit`: UserId, Station, ReachedAt, IsSeen; (UserId, Station) unique
 - `Repository`: Id, OwnerId, Name, CreatedAt, LastPushAt; (OwnerId, Name) unique
+- `Push`: Id, RepositoryId, UserId, PushedAt, MoreRefs, IsUndo
+- `PushedRef`: Id, PushId, RefName, OldId, NewId, Change, Added, Lost, KeptAs (the hidden ref, or null)
 - `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
 - `BranchRule`: Id, RepositoryId, Pattern; (RepositoryId, Pattern) unique
 - `BranchRuleUser`: BranchRuleId, UserId, CanForce; (BranchRuleId, UserId) unique
@@ -406,6 +421,7 @@ Tests connect a real `git` client to the running application.
 29. Folders, file contents, stations and the origin of each line match `git ls-tree`, `git show`, `git log` and `git blame`, also for file names that look like options, patterns or HTML.
 30. A pushed file cannot put a tag or a script into any page, and a download of it never opens as a page.
 31. A backup made during pushes restores to a server with the same refs, default branches, users, tokens, permissions and rules, and every repository passes `git fsck`. A damaged file restores nothing.
+32. After a force push that removed commits, a deleted branch or a moved tag, and after `git gc --prune=now`, one click brings the old commits back. Without the permission for such a push there is no button, and a hand-crafted request gets `403`.
 
 ## 11. Left to the developer
 

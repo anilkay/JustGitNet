@@ -29,8 +29,8 @@ public sealed class Journey(AppDbContext db, GitReader reader, TimeProvider time
         }
     });
 
-    /// <summary>Call it once git has taken the push. Commands git refused are told apart here.</summary>
-    public Task ReachByPushAsync(User user, string repoPath, IReadOnlyList<RefCommand> commands) => TryAsync(async () =>
+    /// <summary>Call it with what git has taken of a push.</summary>
+    public Task ReachByPushAsync(User user, string repoPath, IReadOnlyList<RefCommand> landed) => TryAsync(async () =>
     {
         if (user.IsJourneyOff)
         {
@@ -39,13 +39,7 @@ public sealed class Journey(AppDbContext db, GitReader reader, TimeProvider time
 
         var missing = new HashSet<Station>([Station.Push, Station.Branch, Station.Merge, Station.Tag]);
         missing.ExceptWith((await ListAsync(user.Id)).Select(v => v.Station));
-        if (missing.Count == 0)
-        {
-            return;
-        }
-
-        var landed = await reader.FindLandedAsync(repoPath, commands);
-        if (landed.Count == 0)
+        if (missing.Count == 0 || landed.All(c => c.IsDelete))
         {
             return;
         }
@@ -68,7 +62,7 @@ public sealed class Journey(AppDbContext db, GitReader reader, TimeProvider time
 
         // Only what a branch gained: a new one may bring merges from years ago.
         if (missing.Contains(Station.Merge)
-            && branches.FirstOrDefault(c => !c.IsCreate) is { } update
+            && branches.FirstOrDefault(c => !c.IsCreate && !c.IsDelete) is { } update
             && await reader.HasMergeAsync(repoPath, update.OldId, update.NewId))
         {
             reached.Add(Station.Merge);

@@ -64,6 +64,7 @@ services.AddScoped<AccessTokenService>();
 services.AddScoped<AccessService>();
 services.AddScoped<PermissionService>();
 services.AddScoped<RepoService>();
+services.AddScoped<PushLog>();
 services.AddScoped<Journey>();
 services.AddScoped<GitHttpHandler>();
 

@@ -12,6 +12,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<StationVisit> StationVisits => Set<StationVisit>();
     public DbSet<Repository> Repositories => Set<Repository>();
     public DbSet<RepositoryAccess> RepositoryAccess => Set<RepositoryAccess>();
+    public DbSet<Push> Pushes => Set<Push>();
+    public DbSet<PushedRef> PushedRefs => Set<PushedRef>();
     public DbSet<BranchRule> BranchRules => Set<BranchRule>();
     public DbSet<BranchRuleUser> BranchRuleUsers => Set<BranchRuleUser>();
 
@@ -49,6 +51,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             repo.Property(r => r.Name).UseCollation(IgnoreCase);
             repo.HasIndex(r => new { r.OwnerId, r.Name }).IsUnique();
             repo.HasOne(r => r.Owner).WithMany().HasForeignKey(r => r.OwnerId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        model.Entity<Push>(push =>
+        {
+            push.HasIndex(p => new { p.RepositoryId, p.Id });
+            push.HasOne<Repository>().WithMany().HasForeignKey(p => p.RepositoryId).OnDelete(DeleteBehavior.Cascade);
+            push.HasOne(p => p.User).WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Restrict);
+            push.HasMany(p => p.Refs).WithOne(r => r.Push).HasForeignKey(r => r.PushId).OnDelete(DeleteBehavior.Cascade);
         });
 
         model.Entity<RepositoryAccess>(access =>

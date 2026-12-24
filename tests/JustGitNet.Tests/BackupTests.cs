@@ -66,6 +66,11 @@ public sealed class BackupTests(AppFixture app) : IClassFixture<AppFixture>, IDi
         await git.DoAsync(work, "tag", "agac", "HEAD^{tree}");
         await git.DoAsync(work, "tag", "dosya", "HEAD:a.txt");
         await git.DoAsync(work, "push", "-q", "origin", "main", "iş/ğüş", "--tags", "main:refs/notes/x");
+
+        // A force push, which can be undone, leaves a hidden ref.
+        await git.DoAsync(work, "commit", "-q", "--amend", "-m", "iki");
+        await git.DoAsync(work, "push", "-q", "--force", "origin", "main");
+        Assert.Contains("refs/justgitnet/", await GitAsync(app.PathOf(repo), "for-each-ref"));
         await GitAsync(app.PathOf(repo), "symbolic-ref", "HEAD", "refs/heads/iş/ğüş");
         return (repo, user);
     }

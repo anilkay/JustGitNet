@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224124957_JourneyOff";
+    public override string LastMigrationId => "20261224213812_PushLog";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -97,6 +97,74 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId");
 
                 b.ToTable("BranchRuleUsers");
+            });
+
+        modelBuilder.Entity("JustGitNet.Data.Push", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsUndo")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("MoreRefs")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PushedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("RepositoryId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId");
+
+                b.HasIndex("RepositoryId", "Id");
+
+                b.ToTable("Pushes");
+            });
+
+        modelBuilder.Entity("JustGitNet.Data.PushedRef", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("Added")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Change")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("KeptAs")
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("Lost")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("NewId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("OldId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("PushId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("RefName")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PushId");
+
+                b.ToTable("PushedRefs");
             });
 
         modelBuilder.Entity("JustGitNet.Data.Repository", b =>
@@ -248,6 +316,34 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("User");
             });
 
+        modelBuilder.Entity("JustGitNet.Data.Push", b =>
+            {
+                b.HasOne("JustGitNet.Data.Repository", null)
+                    .WithMany()
+                    .HasForeignKey("RepositoryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("JustGitNet.Data.User", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("JustGitNet.Data.PushedRef", b =>
+            {
+                b.HasOne("JustGitNet.Data.Push", "Push")
+                    .WithMany("Refs")
+                    .HasForeignKey("PushId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Push");
+            });
+
         modelBuilder.Entity("JustGitNet.Data.Repository", b =>
             {
                 b.HasOne("JustGitNet.Data.User", "Owner")
@@ -288,6 +384,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("JustGitNet.Data.BranchRule", b =>
             {
                 b.Navigation("Users");
+            });
+
+        modelBuilder.Entity("JustGitNet.Data.Push", b =>
+            {
+                b.Navigation("Refs");
             });
 #pragma warning restore 612, 618
     }

@@ -344,23 +344,6 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     public async Task<string> ReadHeadAsync(string repoPath, CancellationToken ct = default) =>
         (await RunAsync(repoPath, ct, "symbolic-ref", "HEAD")).Trim();
 
-    /// <summary>Of the first commands of a push that set a ref, those whose ref now is where they wanted it.</summary>
-    public async Task<IReadOnlyList<RefCommand>> FindLandedAsync(
-        string repoPath, IReadOnlyList<RefCommand> commands, CancellationToken ct = default)
-    {
-        // Each name becomes an argument of the git command, whose length is limited.
-        const int most = 20;
-        var wanted = commands.Where(c => !c.IsDelete && c.RefName.StartsWith("refs/", StringComparison.Ordinal)).Take(most).ToList();
-        if (wanted.Count == 0)
-        {
-            return [];
-        }
-
-        var refs = (await RunAsync(repoPath, ct, ["for-each-ref", "--format=%(objectname) %(refname)", .. wanted.Select(c => c.RefName)]))
-            .Split('\n').ToHashSet(StringComparer.Ordinal);
-        return wanted.Where(c => refs.Contains($"{c.NewId} {c.RefName}")).ToList();
-    }
-
     /// <summary>Whether the newer commit has a merge in its history that the older one does not have. Both must be ids.</summary>
     public async Task<bool> HasMergeAsync(string repoPath, string olderId, string newerId, CancellationToken ct = default) =>
         (await RunAsync(repoPath, ct, "rev-list", "--merges", "-n1", newerId, "^" + olderId, "--")).Length > 0;

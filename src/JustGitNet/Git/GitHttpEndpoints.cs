@@ -36,6 +36,7 @@ public sealed partial class GitHttpHandler(
     GitRunner git,
     GitReader reader,
     Journey journey,
+    PushLog pushes,
     AppDbContext db,
     IOptions<AppOptions> options,
     TimeProvider time,
@@ -50,6 +51,9 @@ public sealed partial class GitHttpHandler(
     // Every refused branch becomes an argument of the git command, whose length is limited.
     private const int MaxDenied = 100;
     private const int MaxDeniedNameLength = 16 * 1024;
+
+    // What the server keeps for itself is neither listed nor changed by a client.
+    private static readonly string[] Hidden = ["-c", $"transfer.hideRefs={PushLog.HiddenPrefix}"];
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
@@ -69,7 +73,7 @@ public sealed partial class GitHttpHandler(
         context.Response.ContentType = $"application/x-{service}-advertisement";
         await GuardAsync(context, () => ExchangeAsync(
             context,
-            [service["git-".Length..], "--stateless-rpc", "--http-backend-info-refs", repos.PathOf(found.Repo.Id)],
+            [.. Hidden, service["git-".Length..], "--stateless-rpc", "--http-backend-info-refs", repos.PathOf(found.Repo.Id)],
             Stream.Null,
             prefix: Packet($"# service={service}\n") + "0000"));
     }
@@ -85,7 +89,7 @@ public sealed partial class GitHttpHandler(
         await GuardAsync(context, async () =>
         {
             var exitCode = await ExchangeAsync(
-                context, ["upload-pack", "--stateless-rpc", repos.PathOf(found.Repo.Id)], OpenBody(context, MaxUploadPackRequest));
+                context, [.. Hidden, "upload-pack", "--stateless-rpc", repos.PathOf(found.Repo.Id)], OpenBody(context, MaxUploadPackRequest));
             if (exitCode == 0)
             {
                 await journey.ReachAsync(user, Station.Clone);
@@ -124,7 +128,7 @@ public sealed partial class GitHttpHandler(
 
         // Maintenance stays in the foreground: detached, it would outlive this request and hold the
         // repository's files open.
-        List<string> args = ["-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"];
+        List<string> args = [.. Hidden, "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"];
         foreach (var denied in decision.Denied)
         {
             args.AddRange(["-c", $"receive.hideRefs={denied.RefName}"]);
@@ -141,11 +145,24 @@ public sealed partial class GitHttpHandler(
             : "";
 
         context.Response.ContentType = $"application/x-{ReceivePack}-result";
-        var exitCode = await ExchangeAsync(
-            context, [.. args, "receive-pack", "--stateless-rpc", path], body, isPush: true, head: push.Raw, prefix: messages);
+        var refused = decision.Denied.Select(d => d.RefName).ToHashSet(StringComparer.Ordinal);
+        var pending = await pushes.PrepareAsync(path, [.. push.Commands.Where(c => !refused.Contains(c.RefName))], context.RequestAborted);
+        var report = new PushReport(push.SideBand);
+        IReadOnlyList<RefCommand> landed = [];
+        try
+        {
+            await ExchangeAsync(context, [.. args, "receive-pack", "--stateless-rpc", path], body, report, head: push.Raw, prefix: messages);
+        }
+        finally
+        {
+            // Before a large push, git sends an empty one to find out whether the server lets it in.
+            if (pending.Commands.Count > 0)
+            {
+                landed = await pushes.SettleAsync(user, found.Repo.Id, path, pending, report.ReadLanded());
+            }
+        }
 
-        // Before a large push, git sends an empty one to find out whether the server lets it in.
-        if (exitCode == 0 && push.Commands.Count > decision.Denied.Count)
+        if (landed.Count > 0)
         {
             // The push has landed, so this is not given up when the client disconnects.
             await reader.FixHeadAsync(path, CancellationToken.None);
@@ -153,7 +170,7 @@ public sealed partial class GitHttpHandler(
             await db.Repositories.Where(r => r.Id == found.Repo.Id)
                 .ExecuteUpdateAsync(set => set.SetProperty(r => r.LastPushAt, now), CancellationToken.None);
             logger.LogInformation("{User} pushed to {Owner}/{Repo}", user.Username, found.Repo.Owner.Username, found.Repo.Name);
-            await journey.ReachByPushAsync(user, path, push.Commands);
+            await journey.ReachByPushAsync(user, path, landed);
         }
     }
 
@@ -243,11 +260,11 @@ public sealed partial class GitHttpHandler(
     }
 
     private async Task<int> ExchangeAsync(
-        HttpContext context, IReadOnlyList<string> args, Stream input, bool isPush = false, byte[]? head = null, string prefix = "")
+        HttpContext context, IReadOnlyList<string> args, Stream input, PushReport? report = null, byte[]? head = null, string prefix = "")
     {
         var protocol = context.Request.Headers["Git-Protocol"].ToString();
         using var process = git.Start(args, ProtocolPattern().IsMatch(protocol) ? protocol : null);
-        var exchange = new GitExchange(process, context) { IsPush = isPush, Head = head, Prefix = Encoding.UTF8.GetBytes(prefix) };
+        var exchange = new GitExchange(process, context) { IsPush = report is not null, Report = report, Head = head, Prefix = Encoding.UTF8.GetBytes(prefix) };
         var exitCode = await exchange.RunAsync(input);
         if (exitCode != 0 && !context.Response.HasStarted)
         {

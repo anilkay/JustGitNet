@@ -17,6 +17,9 @@ public sealed class GitExchange(Process process, HttpContext context)
     /// </summary>
     public bool IsPush { get; init; }
 
+    /// <summary>Hears everything git answers, even when the client no longer does.</summary>
+    public PushReport? Report { get; init; }
+
     /// <summary>Sent before git's own output, once there is any.</summary>
     public ReadOnlyMemory<byte> Prefix { get; init; }
 
@@ -93,6 +96,7 @@ public sealed class GitExchange(Process process, HttpContext context)
         int read;
         while ((read = await output.ReadAsync(buffer)) > 0)
         {
+            Report?.Listen(buffer.AsSpan(0, read));
             if (!_forward)
             {
                 continue;

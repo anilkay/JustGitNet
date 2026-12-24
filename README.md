@@ -10,6 +10,7 @@ It is meant for a small team that wants its code on its own server:
 - every repository is private; its owner gives others read or write access
 - rules for who may push to which branch, including branches that do not exist yet
 - force pushes and branch deletion only for those an admin allows
+- a record of who pushed what and when, with a button that undoes a force push or a deletion for 90 days
 - a teaching mode that explains each page, for those new to git
 - one container and one data folder; no database server, no internet access needed
 
@@ -30,7 +31,8 @@ More: [files and README](docs/screenshots/files.png), [a file's line](docs/scree
 [a commit](docs/screenshots/commit.png), [branches](docs/screenshots/branches.png),
 [a merge preview with a conflict](docs/screenshots/merge-preview.png),
 [commits another branch lacks](docs/screenshots/cherry.png), [a cherry-pick preview](docs/screenshots/cherry-pick.png),
-[permissions and branch rules](docs/screenshots/settings.png).
+[permissions and branch rules](docs/screenshots/settings.png),
+[the list of pushes](docs/screenshots/pushes.png).
 
 ## Try it
 
@@ -177,6 +179,15 @@ else has to reset it, the tokens are deleted.
 
 Git asks every time unless a credential helper remembers the token, for example
 `git config --global credential.helper cache` on Linux or Git Credential Manager on Windows.
+
+## When someone pushes the wrong thing
+
+Each repository has a page that lists its pushes. After a force push or a deletion it has a button that puts the branch or
+tag back, as long as nobody has pushed to it since; otherwise it opens the old commits as a new branch. This needs the same
+permission as the push itself, and can be undone too.
+
+The server therefore keeps such commits for 90 days, hidden from git clients. So a force push does not remove a password or
+key that was pushed by mistake: treat it as leaked and replace it.
 
 ## Backup
 

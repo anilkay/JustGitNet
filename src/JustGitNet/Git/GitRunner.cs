@@ -44,16 +44,17 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
     /// Runs git to completion and collects its output. Only for commands with small output: too much of it
     /// is an error, unless cutAt says how much of it is enough. A field, which ends at a NUL or a line break,
     /// keeps its first maxField characters. With an objectFolder, git writes new objects there and not into the
-    /// repository.
+    /// repository. The input is what git reads from its standard input.
     /// </summary>
     public async Task<GitResult> RunAsync(
         IReadOnlyList<string> args, CancellationToken ct = default, int maxField = int.MaxValue, int? cutAt = null,
-        string? objectFolder = null)
+        string? objectFolder = null, string? input = null)
     {
         using var process = Launch(args, gitProtocol: null, objectFolder);
         try
         {
-            process.StandardInput.Close();
+            // Written while the output is read: git answers before it has read everything.
+            var writing = WriteAsync(process.StandardInput, input, ct);
             var output = CollectAsync(process.StandardOutput, maxField, cutAt, ct);
             var error = CollectAsync(process.StandardError, int.MaxValue, cutAt: null, ct);
 
@@ -66,6 +67,7 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
             }
 
             var (errorText, _) = await error;
+            await writing;
             await process.WaitForExitAsync(ct);
             return new GitResult(process.ExitCode, text, errorText, isCut);
         }
@@ -73,6 +75,19 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
         {
             Kill(process);
             throw;
+        }
+    }
+
+    private static async Task WriteAsync(StreamWriter to, string? input, CancellationToken ct)
+    {
+        try
+        {
+            await to.WriteAsync(input.AsMemory(), ct);
+            to.Close();
+        }
+        catch (IOException)
+        {
+            // git has stopped reading; its exit code says why.
         }
     }
 

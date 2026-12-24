@@ -1,4 +1,5 @@
 using JustGitNet.Access;
+using JustGitNet.Repos;
 
 namespace JustGitNet.Git;
 
@@ -23,6 +24,12 @@ public static class PushPolicy
         var denyNonFastForwards = false;
         foreach (var command in commands)
         {
+            if (command.RefName.StartsWith(PushLog.HiddenPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                denied.Add(new DeniedRef(command.RefName, $"{PushLog.HiddenPrefix} sunucuya ayrılmıştır."));
+                continue;
+            }
+
             if (!command.RefName.StartsWith(BranchPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 continue; // Tags and the like have no rules; write access was already checked.

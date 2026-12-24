@@ -1,0 +1,141 @@
+@page "/{owner}/{repo}/pushes"
+@using JustGitNet.Repos
+@model PushesModel
+@{
+    ViewData["Title"] = $"Push'lar · {Model.FullName}";
+    ViewData["Tab"] = "pushes";
+}
+<partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>Force push neyi değiştirir?</h2>
+    <p>Normal bir push, branch'in ucuna commit ekler. <strong>Force push</strong> ise branch'i başka bir yere taşır: eski uçtaki commit'ler artık branch'te görünmez.</p>
+    <p>Sunucu o commit'leri @PushLog.KeptDays gün saklar. Bu sürede buradan geri alabilirsiniz; geri almanın kendisi de geri alınabilir.</p>
+    <pre><code>git push --force-with-lease</code></pre>
+</aside>
+<partial name="_Message" model="Model.Error" />
+@if (Model.Pushes.Items.Count == 0)
+{
+    <div class="card empty">
+        <h2>@(Model.PageNumber > 1 ? "Bu sayfada push yok" : "Henüz kayıtlı push yok")</h2>
+        @if (Model.PageNumber > 1)
+        {
+            <p><a href="@Model.Path/pushes">İlk sayfaya dön</a></p>
+        }
+        else
+        {
+            <p class="muted">Kim, ne zaman, neyi push'ladı: hepsi burada listelenir.</p>
+        }
+    </div>
+}
+else
+{
+    <ol class="card rows pushes">
+        @foreach (var (push, refs) in Model.Pushes.Items)
+        {
+            <li>
+                <p class="push-head">
+                    <strong>@push.User.Username</strong>
+                    @if (push.IsUndo)
+                    {
+                        <span class="tag accent">geri alma</span>
+                    }
+                    <span class="row-end muted"><partial name="_Time" model="push.PushedAt" /></span>
+                </p>
+                <ul class="pushed">
+                    @foreach (var item in refs)
+                    {
+                        var change = item.Ref;
+                        var (name, kind) = PushesModel.Describe(change.RefName);
+                        var isBranch = kind == "branch";
+                        <li>
+                            <span class="mark @change.Change.ToString().ToLowerInvariant()" aria-hidden="true"></span>
+                            <div class="pushed-text">
+                                <p>
+                                    <strong class="ref">@name</strong>
+                                    @switch (change.Change)
+                                    {
+                                        case RefChange.Created:
+                                            <text>@(kind)@(isBranch ? "'i açıldı" : "'i eklendi")</text>
+                                            break;
+                                        case RefChange.Updated:
+                                            <text>branch'ine @change.Added commit eklendi</text>
+                                            break;
+                                        case RefChange.Deleted:
+                                            <text>@(kind)'i silindi</text>
+                                            break;
+                                        case RefChange.Rewritten when isBranch && !push.IsUndo:
+                                            <text>branch'ine</text> <span class="tag danger">force push</span> <text>yapıldı</text>
+                                            break;
+                                        case RefChange.Rewritten when push.IsUndo:
+                                            <text>@(kind)'i eski yerine döndü</text>
+                                            break;
+                                        default:
+                                            <text>@(kind)'i başka yere taşındı</text>
+                                            break;
+                                    }
+                                </p>
+                                <p class="meta muted">
+                                    @if (change.OldId is { } oldId)
+                                    {
+                                        <code title="@oldId">@oldId[..7]</code>
+                                    }
+                                    @if (change.OldId is not null && change.NewId is not null)
+                                    {
+                                        <span aria-label="yerine">→</span>
+                                    }
+                                    @if (change.NewId is { } newId)
+                                    {
+                                        if (item.HasPage)
+                                        {
+                                            <a href="@Model.Path/commit/@newId" title="@newId"><code>@newId[..7]</code></a>
+                                        }
+                                        else
+                                        {
+                                            <code title="@newId">@newId[..7]</code>
+                                        }
+                                    }
+                                    @if (change.Change == RefChange.Rewritten && change.Lost is { } lost)
+                                    {
+                                        <span>@lost commit çıktı, @change.Added commit girdi</span>
+                                    }
+                                    @if (change.Change == RefChange.Deleted && change.Lost is > 0)
+                                    {
+                                        <span>@change.Lost commit başka branch'te yoktu</span>
+                                    }
+                                </p>
+                            </div>
+                            @if (item.CanUndo)
+                            {
+                                <form method="post" asp-page-handler="Undo">
+                                    <input type="hidden" name="id" value="@change.Id">
+                                    <button type="submit" class="secondary small" aria-label="@name için bu değişikliği geri al">Geri al</button>
+                                </form>
+                            }
+                            else if (item.CanRescue)
+                            {
+                                <form method="post" asp-page-handler="Rescue">
+                                    <input type="hidden" name="id" value="@change.Id">
+                                    <button type="submit" class="secondary small" title="@PushLog.RescueNameOf(change) adında yeni bir branch açar, başka hiçbir şeyi değiştirmez.">Eskisini branch olarak aç</button>
+                                </form>
+                            }
+                        </li>
+                    }
+                </ul>
+                @if (push.MoreRefs > 0)
+                {
+                    <p class="muted">ve @push.MoreRefs ref daha</p>
+                }
+            </li>
+        }
+    </ol>
+    <nav class="pager" aria-label="Sayfalar">
+        @if (Model.PageNumber > 1)
+        {
+            <a class="button secondary" href="@Model.Path/pushes?page=@(Model.PageNumber - 1)" rel="prev">← Daha yeni</a>
+        }
+        @if (Model.Pushes.HasNext)
+        {
+            <a class="button secondary next" href="@Model.Path/pushes?page=@(Model.PageNumber + 1)" rel="next">Daha eski →</a>
+        }
+    </nav>
+}
