@@ -1,7 +1,7 @@
 # JustGitNet
 
 A git server that only hosts git. It offers login, permissions, repositories, and a few pages to look at branches, the
-commit graph and what each commit changed. There are no issues, pull requests, wikis, file browser or CI, and none are
+commit graph, what each commit changed and what merging a branch would change. There are no issues, pull requests, wikis, file browser or CI, and none are
 planned.
 
 It is meant for a small team that wants its code on its own server:
@@ -20,6 +20,7 @@ The web interface is in Turkish. It follows the light or dark setting of the dev
 </picture>
 
 More: [a commit](docs/screenshots/commit.png), [branches](docs/screenshots/branches.png),
+[a merge preview with a conflict](docs/screenshots/merge-preview.png),
 [permissions and branch rules](docs/screenshots/settings.png).
 
 ## Try it
@@ -115,6 +116,11 @@ lost: run `git pull --rebase` and push again.
 Only a force push can remove someone else's commits, and only those an admin allows can do one. For them,
 `--force-with-lease` is the safer choice: it stops when the branch has commits they have not seen yet.
 
+## Before a merge
+
+"Merge önizle" in the branch list shows what merging a branch would change, and which files would conflict. Any two
+branches can be compared this way. The page only looks: merge with git on your own machine and push the result.
+
 ## Access tokens
 
 Git accepts access tokens only; the password works on the web pages only. Create a token for each device or CI job on
@@ -136,7 +142,7 @@ the server itself.
 
 ## Run from source
 
-You need the [.NET 11 SDK](https://dotnet.microsoft.com/download) and git, on Windows or Linux.
+You need the [.NET 11 SDK](https://dotnet.microsoft.com/download) and git 2.38 or newer, on Windows or Linux.
 
 ```
 dotnet run --project src/JustGitNet -- admin create alice

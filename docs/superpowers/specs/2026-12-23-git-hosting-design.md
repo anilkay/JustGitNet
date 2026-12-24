@@ -14,13 +14,13 @@ A git-only hosting application that lets a small team keep its code on its own s
 - Login and user accounts
 - Authorization per repository and per branch
 - `clone`, `fetch` and `push` over HTTP(S)
-- A small web interface showing commit history, what a commit changed, and branches
+- A small web interface showing commit history, what a commit changed, branches, and what merging one would change
 - Running as a single container with no external dependencies
 
 ### Out of scope
 
 - Issues, pull requests, wiki, CI, webhooks, notifications, stars, forks
-- File browser, comparing branches, search
+- File browser, merging on the web, search
 - SSH, Git LFS, two-factor authentication, external login (OAuth/LDAP)
 - Open registration, sending email, publicly readable hosted repositories
 - Renaming a repository or transferring its ownership
@@ -174,6 +174,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}` | Commit history |
 | `/{owner}/{repo}/commit/{id}` | One commit and what it changed |
 | `/{owner}/{repo}/branches` | Branch list |
+| `/{owner}/{repo}/merge-preview` | What merging one branch into another would change |
 | `/{owner}/{repo}/settings` | Access, branch rules, force permissions (only an admin can change them) and deleting the repository |
 | `/account` | Change password, access tokens |
 | `/admin/users` | Add users, reset passwords, admin role, deactivation |
@@ -203,7 +204,15 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 - A merge shows what it brought to the branch it was made on (the difference from its first parent).
 - **[Decision]** Limits: 300 files, 1,000 lines per file and 5,000 lines in total. Files over 1 MB and binary files are listed without content. The page says when something is left out, and the totals still cover every file.
 
-**Branches:** Name, and the message and time of the last commit. Branches with a rule carry a "kurallı" label. The default branch is marked and listed first; the rest are sorted by last commit time. Clicking a name opens that branch's history.
+**Branches:** Name, and the message and time of the last commit. Branches with a rule carry a "kurallı" label. The default branch is marked and listed first; the rest are sorted by last commit time. Clicking a name opens that branch's history; "Merge önizle" opens the preview of merging it into the default branch.
+
+**Merge preview:** Two branches are chosen (`?branch=` and `?into=`, by default the default branch). The page says whether there would be conflicts and in which files, and shows the changes the merge would make to the receiving branch, within the limits of a commit's page.
+
+- Nothing can be merged here, and there are no merge requests.
+- The result is git's own (`git merge-tree`), not a plain comparison of the two branches: what the receiving branch did meanwhile does not appear as undone.
+- With conflicts, the changes contain both sides between git's conflict markers.
+- It says so when there is nothing to merge, and when the branches have no common commit, which git refuses to merge.
+- Looking at the page does not write to the repository. Git puts the merged files into a temporary folder that is deleted afterwards. This needs git 2.38 or newer; without a container that is up to the server.
 
 **Empty repository:** Clone and first-push commands are shown instead of the commit list, with a link to the page for access tokens.
 
@@ -219,7 +228,7 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 | Repository management | Creation, deletion, access |
 | Git runner | Starting `git` safely, streaming, cancellation |
 | Git HTTP endpoints | Section 6 |
-| Git reader | Producing commit and branch lists, the graph and changes from `git log` / `git for-each-ref` / `git diff-tree` output |
+| Git reader | Producing commit and branch lists, the graph and changes from `git log` / `git for-each-ref` / `git diff-tree` output, and merge previews from `git merge-tree` |
 | Pages | Section 7 |
 
 ### Data
@@ -329,6 +338,7 @@ Tests connect a real `git` client to the running application.
 22. A commit's page shows the same files and line counts as git. A commit removed by a force push gets `404`.
 23. Git works with an access token and refuses the password. The token does not open the web pages, and once revoked it is refused on the next git request. A token for one repository opens no other.
 24. Several people clone and push at the same time. Pushes to different branches all succeed. Of several pushes to the same branch one wins, and the others succeed after a pull; no commit is lost.
+25. The merge preview shows the same files, line counts and conflicts as a real `git merge`, and leaves the repository's folder unchanged.
 
 ## 11. Left to the developer
 

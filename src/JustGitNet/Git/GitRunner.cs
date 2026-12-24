@@ -43,12 +43,14 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
     /// <summary>
     /// Runs git to completion and collects its output. Only for commands with small output: too much of it
     /// is an error, unless cutAt says how much of it is enough. A field, which ends at a NUL or a line break,
-    /// keeps its first maxField characters.
+    /// keeps its first maxField characters. With an objectFolder, git writes new objects there and not into the
+    /// repository.
     /// </summary>
     public async Task<GitResult> RunAsync(
-        IReadOnlyList<string> args, CancellationToken ct = default, int maxField = int.MaxValue, int? cutAt = null)
+        IReadOnlyList<string> args, CancellationToken ct = default, int maxField = int.MaxValue, int? cutAt = null,
+        string? objectFolder = null)
     {
-        using var process = Launch(args, gitProtocol: null);
+        using var process = Launch(args, gitProtocol: null, objectFolder);
         try
         {
             process.StandardInput.Close();
@@ -122,7 +124,7 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
         return (text.ToString(), IsCut: false);
     }
 
-    private Process Launch(IReadOnlyList<string> args, string? gitProtocol)
+    private Process Launch(IReadOnlyList<string> args, string? gitProtocol, string? objectFolder = null)
     {
         var start = new ProcessStartInfo(options.Value.GitPath)
         {
@@ -159,6 +161,11 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
         if (gitProtocol is not null)
         {
             start.Environment["GIT_PROTOCOL"] = gitProtocol;
+        }
+
+        if (objectFolder is not null)
+        {
+            start.Environment["GIT_OBJECT_DIRECTORY"] = objectFolder;
         }
 
         return Process.Start(start) ?? throw new InvalidOperationException("git could not be started.");

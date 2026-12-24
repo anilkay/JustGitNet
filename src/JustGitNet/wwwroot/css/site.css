@@ -126,6 +126,7 @@ main > .message { margin-bottom: 0; }
 .row-title:hover { text-decoration: underline; }
 .row-title .muted { font-weight: 400; }
 .row-end { margin-left: auto; font-size: .875rem; }
+.row-end a { margin-right: .625rem; }
 .tag { padding: .1rem .5rem; font-size: .8125rem; color: var(--muted); background: var(--surface-2); border-radius: 4px; white-space: nowrap; }
 .tag.accent { color: var(--accent); }
 .row-detail { flex-basis: 100%; font-size: .9375rem; overflow-wrap: anywhere; }
@@ -156,6 +157,12 @@ button.small { min-height: 2.25rem; padding: .25rem .75rem; font-size: .875rem; 
 .branch-picker label { margin: 0; }
 .branch-picker select { width: auto; min-width: 0; max-width: 24rem; }
 .branch-picker button { margin: 0; }
+.merge-picker { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem 1rem; }
+.merge-picker > div { flex: 1 1 14rem; min-width: 0; }
+.merge-picker label { margin-top: 0; }
+.conflicts { margin: .5rem 0 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
+.conflicts code { font-weight: 600; }
+.conflicts span { margin-left: .375rem; color: var(--text); }
 .commits > li { flex-wrap: nowrap; align-items: stretch; gap: .75rem; padding: 0 1.25rem 0 1rem; }
 .commit { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem 1.25rem; padding: .875rem 0; }
 /* As tall as its row: the span is stretched, and the drawing fills it without asking for any height itself. */

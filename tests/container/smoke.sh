@@ -90,6 +90,14 @@ git -C "$WORK/first" commit -q -m "İlk commit"
 git -C "$WORK/first" push -q origin main
 browse "$URL/ali/proje" | grep -q "İlk commit" || fail "the commit is not on the page"
 
+step "shows what a merge would change"
+git -C "$WORK/first" switch -q -c dev
+echo "dünya" >> "$WORK/first/oku.txt"
+git -C "$WORK/first" commit -q -a -m "Dev"
+git -C "$WORK/first" push -q origin dev
+git -C "$WORK/first" switch -q main
+browse "$URL/ali/proje/merge-preview?branch=dev" | grep -q "Conflict yok" || fail "the merge preview does not work"
+
 step "keeps everything when the container is replaced"
 "$ENGINE" rm -f "$NAME" >/dev/null
 start

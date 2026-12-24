@@ -1,0 +1,105 @@
+@page "/{owner}/{repo}/merge-preview"
+@model MergePreviewModel
+@{
+    ViewData["Title"] = $"Merge önizleme · {Model.FullName}";
+    ViewData["Tab"] = "branches";
+}
+<partial name="_RepoHeader" model="Model" />
+@if (Model.Branches.Count < 2)
+{
+    <div class="card empty">
+        <h2>Karşılaştıracak branch yok</h2>
+        <p class="muted">Merge önizlemesi için repoda en az iki branch olmalı.</p>
+    </div>
+    return;
+}
+<form class="card merge-picker" method="get" action="@Model.Path/merge-preview">
+    <div>
+        <label for="branch">Bu branch</label>
+        <select id="branch" name="branch" data-submit>
+            @foreach (var item in Model.Branches)
+            {
+                <option value="@item.Name" selected="@(item == Model.Branch)">@item.Name</option>
+            }
+        </select>
+    </div>
+    <div>
+        <label for="into">Şuna merge edilse</label>
+        <select id="into" name="into" data-submit>
+            @foreach (var item in Model.Branches)
+            {
+                <option value="@item.Name" selected="@(item == Model.Into)">@item.Name</option>
+            }
+        </select>
+    </div>
+    <button type="submit" class="secondary no-js-only">Göster</button>
+</form>
+@if (Model.Preview is not { } preview)
+{
+    <div class="message"><p>İki tarafta da aynı branch seçili. Farkı görmek için birini değiştirin.</p></div>
+}
+else if (preview.Ahead == 0)
+{
+    <div class="message"><p><strong>Merge edilecek bir şey yok.</strong> @Model.Branch!.Name içindeki her şey zaten @Model.Into!.Name içinde.</p></div>
+}
+else if (!preview.IsRelated)
+{
+    <div class="message error"><p><strong>Bu iki branch merge edilemez.</strong> Geçmişlerinde ortak bir commit yok; git böyle bir merge'i reddeder.</p></div>
+}
+else
+{
+    @if (preview.Conflicts.Count > 0)
+    {
+        const int shown = 100;
+        <div class="message error">
+            <p><strong>Conflict var: @preview.Conflicts.Count dosya.</strong> Merge kendiliğinden tamamlanmaz, şu dosyaları elle çözmek gerekir:</p>
+            <ul class="conflicts">
+                @foreach (var conflict in preview.Conflicts.Take(shown))
+                {
+                    <li>
+                        <code>@conflict.Path</code>
+                        @switch (conflict.Kind)
+                        {
+                            case ConflictKind.Content:
+                                <span>aynı yer iki branch'te farklı değişmiş</span>
+                                break;
+                            case ConflictKind.Binary:
+                                <span>metin olmayan dosya iki branch'te farklı değişmiş</span>
+                                break;
+                            case ConflictKind.DeletedAndChanged:
+                                <span>bir branch'te silinmiş, diğerinde değişmiş</span>
+                                break;
+                        }
+                    </li>
+                }
+            </ul>
+            @if (preview.Conflicts.Count > shown)
+            {
+                <p>ve @(preview.Conflicts.Count - shown) dosya daha</p>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="message success"><p><strong>Conflict yok.</strong> Merge kendiliğinden tamamlanır.</p></div>
+    }
+    <div>
+        <p class="diff-total"><strong>@preview.Diff.FileCount dosya değişir</strong> <span class="plus">+@preview.Diff.Added</span> <span class="minus">−@preview.Diff.Removed</span></p>
+        <p class="hint">
+            @Model.Into!.Name branch'ine @preview.Ahead commit gelir.
+            @if (preview.Behind > 0)
+            {
+                <text>@Model.Into.Name, ayrıldıklarından beri @preview.Behind commit ilerlemiş; o değişiklikler burada görünmez.</text>
+            }
+            @if (preview.Diff.FileCount == 0)
+            {
+                <text>Dosyalar aynı kalır: bu değişiklikler orada zaten var.</text>
+            }
+        </p>
+    </div>
+    <partial name="_Files" model="preview.Diff.Files" />
+    @if (preview.Diff.IsCut)
+    {
+        <div class="message"><p>Değişiklik çok büyük olduğu için tamamı gösterilmiyor. Hepsini görmek için repoyu clone'layıp merge'i kendi bilgisayarınızda deneyin.</p></div>
+    }
+}

@@ -36,53 +36,7 @@
         <p class="hint">Bu bir birleştirme. Birleşen branch'in getirdiği değişiklikler gösteriliyor.</p>
     }
 </div>
-@foreach (var file in Model.Diff.Files)
-{
-    <details class="card file" open>
-        <summary>
-            <span class="file-name">@if (file.OldPath is not null) {<span class="muted">@file.OldPath → </span>}@file.Path</span>
-            @switch (file.Change)
-            {
-                case FileChange.Added:
-                    <span class="tag">yeni</span>
-                    break;
-                case FileChange.Deleted:
-                    <span class="tag">silindi</span>
-                    break;
-                case FileChange.Renamed:
-                    <span class="tag">adı değişti</span>
-                    break;
-            }
-            <span class="file-counts"><span class="plus">+@file.Added</span> <span class="minus">−@file.Removed</span></span>
-        </summary>
-        @if (file.Lines.Count > 0)
-        {
-            <div class="diff-scroll" tabindex="0" role="region" aria-label="@file.Path değişiklikleri">
-                <table class="diff">
-                    @foreach (var line in file.Lines)
-                    {
-                        @if (line.Kind == DiffLineKind.Note)
-                        {
-                            <tr class="note"><td colspan="3"></td><td>@line.Text</td></tr>
-                        }
-                        else
-                        {
-                            <tr class="@(line.Kind switch { DiffLineKind.Added => "added", DiffLineKind.Removed => "removed", _ => null })"><td class="number">@line.Old</td><td class="number">@line.New</td><td class="sign">@(line.Kind switch { DiffLineKind.Added => "+", DiffLineKind.Removed => "−", _ => "" })</td><td>@line.Text</td></tr>
-                        }
-                    }
-                </table>
-            </div>
-        }
-        else
-        {
-            <p class="file-note muted">@(file.IsBinary ? "Metin değil ya da gösterilemeyecek kadar büyük." : "Satır değişikliği yok.")</p>
-        }
-        @if (file.IsCut && file.Lines.Count > 0)
-        {
-            <p class="file-note muted">Uzun olduğu için yalnızca başı gösteriliyor.</p>
-        }
-    </details>
-}
+<partial name="_Files" model="Model.Diff.Files" />
 @if (Model.Diff.IsCut)
 {
     <div class="message">

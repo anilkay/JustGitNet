@@ -27,7 +27,13 @@ else
                 {
                     <span class="tag accent" title="Bu branch'e yalnızca kuralda seçilen kullanıcılar, repo sahibi ve yöneticiler push yapabilir.">kurallı</span>
                 }
-                <span class="row-end muted"><partial name="_Time" model="branch.CommittedAt" /></span>
+                <span class="row-end muted">
+                    @if (!branch.IsDefault)
+                    {
+                        <a href="@Model.Path/merge-preview?branch=@Uri.EscapeDataString(branch.Name)" aria-label="@branch.Name merge edilse ne değişir?">Merge önizle</a>
+                    }
+                    <partial name="_Time" model="branch.CommittedAt" />
+                </span>
                 <span class="row-detail muted">@(branch.Subject.Length > 0 ? branch.Subject : "(mesaj yok)")</span>
             </li>
         }

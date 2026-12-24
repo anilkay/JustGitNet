@@ -27,13 +27,15 @@ public sealed record DiffLine(DiffLineKind Kind, int? Old, int? New, string Text
 public sealed record FileDiff(
     string Path, string? OldPath, FileChange Change, bool IsBinary, int Added, int Removed, IReadOnlyList<DiffLine> Lines, bool IsCut);
 
-/// <summary>What a commit changed. The totals cover every file; IsCut tells that some are missing from Files.</summary>
+/// <summary>What a commit changed, or a merge would change. The totals cover every file; IsCut tells that some are missing from Files.</summary>
 public sealed record CommitDiff(int FileCount, long Added, long Removed, IReadOnlyList<FileDiff> Files, bool IsCut)
 {
     // A page with more than this is of no use to anyone and slow to open.
     public const int MaxFiles = 300;
     public const int MaxLines = 5000;
     public const int MaxFileLines = 1000;
+
+    public static readonly CommitDiff None = new(0, 0, 0, [], IsCut: false);
 
     /// <summary>
     /// Reads what "git diff-tree --numstat -p" prints: a line with counts for each file, then the changes.

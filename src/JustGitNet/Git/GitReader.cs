@@ -13,8 +13,11 @@ public sealed record CommitDetail(CommitInfo Info, IReadOnlyList<string> Parents
 public sealed record CommitPage(IReadOnlyList<CommitInfo> Items, bool HasNext, IReadOnlyList<GraphRow> Graph);
 
 /// <summary>Reads what the pages show from a repository.</summary>
-public sealed class GitReader(GitRunner git)
+public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
 {
+    /// <summary>Start of the names of the folders a preview uses; they are in the system's temporary folder.</summary>
+    public const string TemporaryPrefix = "justgitnet-merge-";
+
     private const string BranchPrefix = "refs/heads/";
 
     // Commits carry whatever time their author's clock or tools claim.
@@ -132,16 +135,78 @@ public sealed class GitReader(GitRunner git)
     /// <summary>What a commit changed. For a merge, what it brought to the branch it was made on.</summary>
     public async Task<CommitDiff> ReadDiffAsync(string repoPath, CommitDetail commit, CancellationToken ct = default)
     {
-        // Comparing very large files takes long, so git is told to treat them as binary.
         string[] range = commit.Parents.Count == 0 ? ["--root", commit.Info.Id] : [commit.Parents[0], commit.Info.Id];
+        var result = await CompareAsync(repoPath, range, objectFolder: null, ct);
+        return CommitDiff.Parse(result.Output, result.IsCut);
+    }
+
+    /// <summary>
+    /// What merging one branch into another would do. Nothing is merged, and the repository is not written to.
+    /// </summary>
+    public async Task<MergePreview> PreviewMergeAsync(
+        string repoPath, BranchInfo branch, BranchInfo into, CancellationToken ct = default)
+    {
+        var counts = (await RunAsync(repoPath, ct, "rev-list", "--count", "--left-right", $"{into.Tip}...{branch.Tip}", "--")).Split('\t');
+        var preview = new MergePreview(
+            Ahead: int.Parse(counts[1], CultureInfo.InvariantCulture), Behind: int.Parse(counts[0], CultureInfo.InvariantCulture),
+            IsRelated: true, [], CommitDiff.None);
+        if (preview.Ahead == 0)
+        {
+            return preview;
+        }
+
+        // Prints nothing if the two have no common commit. "git merge" refuses to join such branches.
+        var common = await git.RunAsync(["--git-dir", repoPath, "merge-base", into.Tip, branch.Tip], ct);
+        if (common.Output.Length == 0)
+        {
+            return common.ExitCode == 1
+                ? preview with { IsRelated = false }
+                : throw new InvalidOperationException($"git merge-base failed: {common.Error.Trim()}");
+        }
+
+        // Git has to write the merged files somewhere to compare them.
+        var objects = Directory.CreateTempSubdirectory(TemporaryPrefix).FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(objects, "info"));
+            var original = Path.GetFullPath(Path.Combine(repoPath, "objects")).Replace('\\', '/');
+            await File.WriteAllTextAsync(Path.Combine(objects, "info", "alternates"), original + "\n", ct);
+
+            var merge = await git.RunAsync(
+                ["--git-dir", repoPath, "merge-tree", "--write-tree", "-z", "--name-only", "--messages", into.Tip, branch.Tip],
+                ct, MaxFieldLength, MaxDiffLength, objects);
+            if (!merge.IsCut && merge.ExitCode is not (0 or 1))
+            {
+                throw new InvalidOperationException($"git merge-tree failed: {merge.Error.Trim()}");
+            }
+
+            var (tree, conflicts) = MergePreview.ParseMergeTree(merge.Output);
+            var result = await CompareAsync(repoPath, [into.Tip, tree], objects, ct);
+
+            // Git was given ids, and marks the two sides of a conflict with them.
+            var output = conflicts.Count == 0
+                ? result.Output
+                : result.Output.Replace("\n+<<<<<<< " + into.Tip, "\n+<<<<<<< " + into.Name, StringComparison.Ordinal)
+                    .Replace("\n+>>>>>>> " + branch.Tip, "\n+>>>>>>> " + branch.Name, StringComparison.Ordinal);
+            return preview with { Conflicts = conflicts, Diff = CommitDiff.Parse(output, result.IsCut) };
+        }
+        finally
+        {
+            await GitFolder.DeleteAsync(objects, logger);
+        }
+    }
+
+    private async Task<GitResult> CompareAsync(string repoPath, string[] range, string? objectFolder, CancellationToken ct)
+    {
+        // Comparing very large files takes long, so git is told to treat them as binary.
         var result = await git.RunAsync(
             [
                 "-c", "core.bigFileThreshold=1m", "-c", "core.quotePath=false", "--git-dir", repoPath,
                 "diff-tree", "--no-commit-id", "--numstat", "-p", "-M", "--no-color", "--no-ext-diff", "--no-textconv", .. range, "--",
             ],
-            ct, MaxFieldLength, MaxDiffLength);
+            ct, MaxFieldLength, MaxDiffLength, objectFolder);
         return result.IsCut || result.ExitCode == 0
-            ? CommitDiff.Parse(result.Output, result.IsCut)
+            ? result
             : throw new InvalidOperationException($"git diff-tree failed: {result.Error.Trim()}");
     }
 
