@@ -14,7 +14,7 @@ A git-only hosting application that lets a small team keep its code on its own s
 - Login and user accounts
 - Authorization per repository and per branch
 - `clone`, `fetch` and `push` over HTTP(S)
-- A small web interface showing commit history, what a commit changed, branches, and what merging one would change
+- A small web interface showing commit history, what a commit changed, branches, and what a merge or a cherry-pick would change
 - Help for those new to git: short lessons on the pages and a personal line of first steps
 - Running as a single container with no external dependencies
 
@@ -176,6 +176,8 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/commit/{id}` | One commit and what it changed |
 | `/{owner}/{repo}/branches` | Branch list |
 | `/{owner}/{repo}/merge-preview` | What merging one branch into another would change |
+| `/{owner}/{repo}/cherry` | Commits of one branch that another lacks |
+| `/{owner}/{repo}/cherry-pick/{id}` | What taking one commit into a branch would change |
 | `/{owner}/{repo}/settings` | Access, branch rules, force permissions (only an admin can change them) and deleting the repository |
 | `/account` | Change password, access tokens, turning the git line on or off |
 | `/journey` | The user's own git line |
@@ -214,7 +216,19 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 - The result is git's own (`git merge-tree`), not a plain comparison of the two branches: what the receiving branch did meanwhile does not appear as undone.
 - With conflicts, the changes contain both sides between git's conflict markers.
 - It says so when there is nothing to merge, and when the branches have no common commit, which git refuses to merge.
-- Looking at the page does not write to the repository. Git puts the merged files into a temporary folder that is deleted afterwards. This needs git 2.38 or newer; without a container that is up to the server.
+- Looking at the page does not write to the repository. Git puts the merged files into a temporary folder that is deleted afterwards. This and the cherry-pick preview need git 2.40 or newer; without a container that is up to the server.
+
+**Missing commits:** For the same two branches, the commits of one that the other lacks, newest first, as `git cherry` finds them. The merge preview and this page link to each other.
+
+- A commit whose change the other branch already has under another id is marked "zaten alınmış". Merges are left out, because `git cherry` does not compare them.
+- **[Decision]** At most 200 commits are listed. The page says when there are more.
+
+**Cherry-pick preview:** For one commit and a branch (`?into=`, by default the first branch that lacks the commit), the page says whether there would be conflicts and in which files, shows the changes, and gives the git commands for it. It opens from the missing commits and from a commit's page.
+
+- The result is git's own, and the repository is not written to, as for the merge preview.
+- For a merge it shows what `git cherry-pick -m 1` does: everything the merged branch brought, as one commit.
+- It says so when the branch already contains the commit, and when the commit would change nothing there.
+- Nothing can be picked here.
 
 **Teaching mode:** A button in the header shows one short lesson on each page: what the page shows, the idea behind it and the matching git command. The lessons are part of every page and hidden until asked for; the browser remembers the choice.
 
@@ -242,7 +256,7 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 | Repository management | Creation, deletion, access |
 | Git runner | Starting `git` safely, streaming, cancellation |
 | Git HTTP endpoints | Section 6 |
-| Git reader | Producing commit and branch lists, the graph and changes from `git log` / `git for-each-ref` / `git diff-tree` output, and merge previews from `git merge-tree` |
+| Git reader | Producing commit and branch lists, the graph and changes from `git log` / `git for-each-ref` / `git diff-tree` output, missing commits from `git log --cherry-mark`, and previews of merges and cherry-picks from `git merge-tree` |
 | Learning | Which stations of the git line a user has reached |
 | Pages | Section 7 |
 
@@ -357,6 +371,7 @@ Tests connect a real `git` client to the running application.
 25. The merge preview shows the same files, line counts and conflicts as a real `git merge`, and leaves the repository's folder unchanged.
 26. Each station of the git line is reached by doing its step with a real git client or on the pages. A refused push reaches none, and neither does anything done while the user has it turned off.
 27. Every page of a logged-in user has a lesson, except the git line itself, which is one.
+28. The missing commits are those `git cherry` names, with the same marks. The cherry-pick preview shows the same files, line counts and conflicts as a real `git cherry-pick`, and leaves the repository's folder unchanged.
 
 ## 11. Left to the developer
 

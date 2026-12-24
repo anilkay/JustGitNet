@@ -1,0 +1,78 @@
+@page "/{owner}/{repo}/cherry"
+@model CherryModel
+@{
+    ViewData["Title"] = $"Eksik commit'ler · {Model.FullName}";
+    ViewData["Tab"] = "branches";
+}
+<partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>Hangi commit'ler eksik?</h2>
+    <p><strong>Cherry-pick</strong>, bir branch'in tamamını değil, seçtiğiniz tek bir commit'i alır. Alınan commit'in değişikliği aynı kalır, kimliği değişir.</p>
+    <p>Git bu yüzden kimliklere değil değişikliklere bakar: <code>+</code> eksik olan, <code>-</code> başka bir kimlikle zaten alınmış olandır.</p>
+    <pre><code>git cherry -v main yeni-is</code></pre>
+</aside>
+@if (Model.Branches.Count < 2)
+{
+    <div class="card empty">
+        <h2>Karşılaştıracak branch yok</h2>
+        <p class="muted">Eksik commit'leri görmek için repoda en az iki branch olmalı.</p>
+    </div>
+    return;
+}
+<partial name="_BranchPair" model="Model" view-data='@(new ViewDataDictionary(ViewData) { ["Page"] = "cherry", ["Question"] = "Şununla karşılaştır" })' />
+@if (Model.Missing is not { } missing)
+{
+    <div class="message"><p>İki tarafta da aynı branch seçili. Farkı görmek için birini değiştirin.</p></div>
+    return;
+}
+@{
+    var taken = missing.Items.Count(item => item.IsTaken);
+    var lacking = missing.Items.Count - taken;
+}
+@if (missing.Items.Count == 0)
+{
+    <div class="message success"><p><strong>Eksik commit yok.</strong> @Model.Branch!.Name içindeki bütün commit'ler @Model.Into!.Name içinde de var.</p></div>
+    return;
+}
+<div>
+    @if (missing.HasMore)
+    {
+        <p><strong>En yeni @missing.Items.Count commit gösteriliyor</strong></p>
+        <p class="hint">Bunların @(lacking) tanesi @Model.Into!.Name içinde eksik. Hepsi için: <code>git cherry -v @Model.Into.Name @Model.Branch!.Name</code></p>
+    }
+    else
+    {
+        <p><strong>@(lacking == 0 ? "Eksik commit yok" : $"{lacking} commit eksik")</strong></p>
+        <p class="hint">
+            @Model.Branch!.Name branch'inde olup @Model.Into!.Name içinde olmayanlar.
+            @if (taken > 0)
+            {
+                <text>@taken commit zaten alınmış: aynı değişiklik orada başka bir kimlikle var.</text>
+            }
+        </p>
+    }
+</div>
+<ol class="card rows picks">
+    @foreach (var item in missing.Items)
+    {
+        var commit = item.Info;
+        <li class="@(item.IsTaken ? "taken" : null)">
+            <a class="subject" href="@Model.Path/commit/@commit.Id">@(commit.Subject.Length > 0 ? commit.Subject : "(mesaj yok)")</a>
+            <span class="row-end">
+                @if (item.IsTaken)
+                {
+                    <span class="tag">zaten alınmış</span>
+                }
+                else
+                {
+                    <a href="@Model.Path/cherry-pick/@commit.Id?into=@Uri.EscapeDataString(Model.Into!.Name)" aria-label="@commit.Id[..7] alınsa ne değişir?">Cherry-pick önizle</a>
+                }
+            </span>
+            <span class="meta muted">
+                <button type="button" class="hash" data-copy="@commit.Id" title="@commit.Id" aria-label="@commit.Id[..7], tam kimliği kopyala">@commit.Id[..7]</button>
+                <span class="author">@commit.Author</span>
+                <partial name="_Time" model="commit.CommittedAt" />
+            </span>
+        </li>
+    }
+</ol>

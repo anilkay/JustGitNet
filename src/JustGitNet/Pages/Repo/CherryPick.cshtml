@@ -1,0 +1,85 @@
+@page "/{owner}/{repo}/cherry-pick/{id}"
+@model CherryPickModel
+@{
+    var info = Model.Commit.Info;
+    ViewData["Title"] = $"Cherry-pick önizleme · {Model.FullName}";
+    ViewData["Tab"] = "commits";
+}
+<partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>Cherry-pick</h2>
+    <p>Bir commit'in değişikliğini bulunduğunuz branch'e yeni bir commit olarak ekler. Örneğin bir hata düzeltmesini, branch'in geri kalanını beklemeden <code>main</code>'e almak için kullanılır.</p>
+    <p>Conflict çıkarsa dosyaları düzeltip devam edin ya da vazgeçin:</p>
+    <pre><code>git add dosya
+git cherry-pick --continue
+
+git cherry-pick --abort</code></pre>
+</aside>
+<section class="card commit-head">
+    <h2><a href="@Model.Path/commit/@info.Id">@(info.Subject.Length > 0 ? info.Subject : "(mesaj yok)")</a></h2>
+    <p class="meta muted">
+        <button type="button" class="hash" data-copy="@info.Id" title="@info.Id" aria-label="@info.Id[..7], tam kimliği kopyala">@info.Id[..7]</button>
+        <span class="author">@info.Author</span>
+        <partial name="_Time" model="info.CommittedAt" />
+    </p>
+    @if (Model.Into is not null)
+    {
+        <form class="branch-picker" method="get" action="@Model.Path/cherry-pick/@info.Id">
+            <label for="into">Şu branch'e alınsa</label>
+            <select id="into" name="into" data-submit>
+                @foreach (var item in Model.Branches)
+                {
+                    <option value="@item.Name" selected="@(item == Model.Into)">@item.Name</option>
+                }
+            </select>
+            <button type="submit" class="secondary no-js-only">Göster</button>
+        </form>
+    }
+</section>
+@if (Model.Into is not { } into)
+{
+    <div class="message"><p>Repoda commit'in alınabileceği bir branch yok.</p></div>
+}
+else if (Model.Preview is not { } preview)
+{
+    <div class="message"><p><strong>Alınacak bir şey yok.</strong> Bu commit zaten @into.Name içinde.</p></div>
+}
+else if (preview.Conflicts.Count == 0 && preview.Diff.FileCount == 0)
+{
+    <div class="message"><p><strong>Değişecek bir şey yok.</strong> Bu commit'in değişikliği @into.Name içinde zaten var.</p></div>
+}
+else
+{
+    @if (preview.Conflicts.Count > 0)
+    {
+        <div class="message error">
+            <p><strong>Conflict var: @preview.Conflicts.Count dosya.</strong> Cherry-pick kendiliğinden tamamlanmaz, şu dosyaları elle çözmek gerekir:</p>
+            <partial name="_Conflicts" model="preview.Conflicts" />
+        </div>
+    }
+    else
+    {
+        <div class="message success"><p><strong>Conflict yok.</strong> Cherry-pick kendiliğinden tamamlanır.</p></div>
+    }
+    <section class="card">
+        <h2>Almak için</h2>
+        <pre><code>git fetch
+git switch @into.Name
+git pull
+git cherry-pick @(Model.Commit.Parents.Count > 1 ? "-m 1 " : "")@info.Id
+@if (preview.Conflicts.Count > 0) {<text># Yukarıdaki dosyaları düzeltin, sonra:
+git add .
+git cherry-pick --continue
+</text>}git push</code></pre>
+        @if (Model.Commit.Parents.Count > 1)
+        {
+            <p class="hint">Bu bir merge commit'i. <code>-m 1</code>, birleşen branch'in getirdiği değişikliklerin hepsini tek commit olarak alır.</p>
+        }
+    </section>
+    <p class="diff-total"><strong>@preview.Diff.FileCount dosya değişir</strong> <span class="plus">+@preview.Diff.Added</span> <span class="minus">−@preview.Diff.Removed</span></p>
+    <partial name="_Files" model="preview.Diff.Files" />
+    @if (preview.Diff.IsCut)
+    {
+        <div class="message"><p>Değişiklik çok büyük olduğu için tamamı gösterilmiyor. Hepsini görmek için yukarıdaki komutları kendi bilgisayarınızda deneyin.</p></div>
+    }
+}

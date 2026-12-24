@@ -160,7 +160,7 @@ public class MergePreviewTests(MergeApp app) : IClassFixture<MergeApp>
         await PreviewAsync("çakışan/iş");
         await PreviewAsync("temiz");
         Assert.Equal(app.FilesAtStart, app.Files());
-        Assert.Empty(Directory.GetDirectories(Path.GetTempPath(), GitReader.TemporaryPrefix + "*"));
+        await TestFiles.AssertNoPreviewFoldersAsync();
     }
 
     [Fact]

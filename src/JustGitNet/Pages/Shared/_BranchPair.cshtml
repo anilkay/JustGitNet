@@ -1,0 +1,34 @@
+@model JustGitNet.Pages.Repo.BranchPairModel
+@{
+    // The page the choice belongs to, and what it asks about the second branch.
+    var view = (string)ViewData["Page"]!;
+    var question = (string)ViewData["Question"]!;
+}
+<form class="card merge-picker" method="get" action="@Model.Path/@view">
+    <div>
+        <label for="branch">Bu branch</label>
+        <select id="branch" name="branch" data-submit>
+            @foreach (var item in Model.Branches)
+            {
+                <option value="@item.Name" selected="@(item == Model.Branch)">@item.Name</option>
+            }
+        </select>
+    </div>
+    <div>
+        <label for="into">@question</label>
+        <select id="into" name="into" data-submit>
+            @foreach (var item in Model.Branches)
+            {
+                <option value="@item.Name" selected="@(item == Model.Into)">@item.Name</option>
+            }
+        </select>
+    </div>
+    <button type="submit" class="secondary no-js-only">Göster</button>
+</form>
+@if (Model.Branch is not null && Model.Into is not null && Model.Branch != Model.Into)
+{
+    <nav class="views" aria-label="Karşılaştırma">
+        <a href="@Model.LinkTo("merge-preview")" aria-current="@(view == "merge-preview" ? "page" : null)">Merge önizleme</a>
+        <a href="@Model.LinkTo("cherry")" aria-current="@(view == "cherry" ? "page" : null)">Eksik commit'ler</a>
+    </nav>
+}

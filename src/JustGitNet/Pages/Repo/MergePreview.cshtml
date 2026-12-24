@@ -20,27 +20,7 @@ git commit</code></pre>
     </div>
     return;
 }
-<form class="card merge-picker" method="get" action="@Model.Path/merge-preview">
-    <div>
-        <label for="branch">Bu branch</label>
-        <select id="branch" name="branch" data-submit>
-            @foreach (var item in Model.Branches)
-            {
-                <option value="@item.Name" selected="@(item == Model.Branch)">@item.Name</option>
-            }
-        </select>
-    </div>
-    <div>
-        <label for="into">Şuna merge edilse</label>
-        <select id="into" name="into" data-submit>
-            @foreach (var item in Model.Branches)
-            {
-                <option value="@item.Name" selected="@(item == Model.Into)">@item.Name</option>
-            }
-        </select>
-    </div>
-    <button type="submit" class="secondary no-js-only">Göster</button>
-</form>
+<partial name="_BranchPair" model="Model" view-data='@(new ViewDataDictionary(ViewData) { ["Page"] = "merge-preview", ["Question"] = "Şuna merge edilse" })' />
 @if (Model.Preview is not { } preview)
 {
     <div class="message"><p>İki tarafta da aynı branch seçili. Farkı görmek için birini değiştirin.</p></div>
@@ -57,33 +37,9 @@ else
 {
     @if (preview.Conflicts.Count > 0)
     {
-        const int shown = 100;
         <div class="message error">
             <p><strong>Conflict var: @preview.Conflicts.Count dosya.</strong> Merge kendiliğinden tamamlanmaz, şu dosyaları elle çözmek gerekir:</p>
-            <ul class="conflicts">
-                @foreach (var conflict in preview.Conflicts.Take(shown))
-                {
-                    <li>
-                        <code>@conflict.Path</code>
-                        @switch (conflict.Kind)
-                        {
-                            case ConflictKind.Content:
-                                <span>aynı yer iki branch'te farklı değişmiş</span>
-                                break;
-                            case ConflictKind.Binary:
-                                <span>metin olmayan dosya iki branch'te farklı değişmiş</span>
-                                break;
-                            case ConflictKind.DeletedAndChanged:
-                                <span>bir branch'te silinmiş, diğerinde değişmiş</span>
-                                break;
-                        }
-                    </li>
-                }
-            </ul>
-            @if (preview.Conflicts.Count > shown)
-            {
-                <p>ve @(preview.Conflicts.Count - shown) dosya daha</p>
-            }
+            <partial name="_Conflicts" model="preview.Conflicts" />
         </div>
     }
     else

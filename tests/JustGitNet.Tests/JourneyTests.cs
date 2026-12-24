@@ -199,7 +199,8 @@ public class JourneyTests(AppFixture app) : IClassFixture<AppFixture>
         foreach (var page in new[]
                  {
                      "/", "/repos/new", "/account", "/admin/users", "/ogretmen/bos", "/ogretmen/ders", "/ogretmen/ders/branches",
-                     $"/ogretmen/ders/commit/{id}", "/ogretmen/ders/merge-preview", "/ogretmen/ders/settings",
+                     $"/ogretmen/ders/commit/{id}", "/ogretmen/ders/merge-preview", "/ogretmen/ders/cherry",
+                     $"/ogretmen/ders/cherry-pick/{id}", "/ogretmen/ders/settings",
                  })
         {
             var html = await browser.GetTextAsync(page);

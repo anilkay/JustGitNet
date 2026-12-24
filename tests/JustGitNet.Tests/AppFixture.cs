@@ -136,6 +136,19 @@ public class AppFixture : IAsyncLifetime
 
 public static class TestFiles
 {
+    /// <summary>Tests that run at the same time make previews too, so their folders get a moment to disappear.</summary>
+    public static async Task AssertNoPreviewFoldersAsync()
+    {
+        static string[] Find() => Directory.GetDirectories(Path.GetTempPath(), JustGitNet.Git.GitReader.TemporaryPrefix + "*");
+        var seen = Find();
+        for (var i = 0; i < 100 && seen.Any(Directory.Exists); i++)
+        {
+            await Task.Delay(100);
+        }
+
+        Assert.DoesNotContain(seen, Directory.Exists);
+    }
+
     /// <summary>Deletes a folder including git's read-only object files.</summary>
     public static void DeleteFolder(string path)
     {

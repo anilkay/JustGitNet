@@ -164,6 +164,51 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
                 : throw new InvalidOperationException($"git merge-base failed: {common.Error.Trim()}");
         }
 
+        var (conflicts, diff) = await CombineAsync(repoPath, into, branch.Tip, branch.Name, commit: null, ct);
+        return preview with { Conflicts = conflicts, Diff = diff };
+    }
+
+    /// <summary>
+    /// The newest commits of a branch that another one lacks, as "git cherry" finds them: without merges, and with a
+    /// mark on those whose change the other branch already has under another id.
+    /// </summary>
+    public async Task<MissingCommits> ListMissingAsync(
+        string repoPath, BranchInfo branch, BranchInfo into, int limit = 200, CancellationToken ct = default)
+    {
+        const int fields = 5;
+        var output = await RunAsync(
+            repoPath, ct, "log", "-z", "--cherry-mark", "--right-only", "--no-merges", "--format=%m%x00%H%x00%an%x00%ct%x00%s",
+            Invariant($"-n{limit + 1}"), $"{into.Tip}...{branch.Tip}", "--");
+        var rows = output.Split('\0').Chunk(fields).Where(f => f.Length == fields).ToList();
+        return new MissingCommits(
+            rows.Take(limit).Select(f => new MissingCommit(new CommitInfo(f[1], Shorten(f[2]), ParseTime(f[3]), Shorten(f[4])), IsTaken: f[0] == "=")).ToList(),
+            HasMore: rows.Count > limit);
+    }
+
+    /// <summary>The names of the branches that do not contain a commit. The id must be one FindCommitAsync has found.</summary>
+    public async Task<IReadOnlySet<string>> ListBranchesWithoutAsync(string repoPath, string id, CancellationToken ct = default) =>
+        (await RunAsync(repoPath, ct, "for-each-ref", $"--no-contains={id}", "--format=%(refname)", BranchPrefix))
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(name => name[BranchPrefix.Length..])
+            .ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// What "git cherry-pick" of a commit would do to a branch; for a merge, with "-m 1". Nothing is picked, and the
+    /// repository is not written to.
+    /// </summary>
+    public async Task<PickPreview> PreviewPickAsync(string repoPath, CommitDetail commit, BranchInfo into, CancellationToken ct = default)
+    {
+        var (conflicts, diff) = await CombineAsync(repoPath, into, commit.Info.Id, commit.Info.Id[..7], commit, ct);
+        return new PickPreview(conflicts, diff);
+    }
+
+    /// <summary>
+    /// Merges something into a branch, outside the repository, and compares the result with the branch. Given a commit,
+    /// only what that one changed is merged; otherwise everything since the two sides parted.
+    /// </summary>
+    private async Task<(IReadOnlyList<MergeConflict> Conflicts, CommitDiff Diff)> CombineAsync(
+        string repoPath, BranchInfo into, string theirs, string theirName, CommitDetail? commit, CancellationToken ct)
+    {
         // Git has to write the merged files somewhere to compare them.
         var objects = Directory.CreateTempSubdirectory(TemporaryPrefix).FullName;
         try
@@ -172,8 +217,14 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
             var original = Path.GetFullPath(Path.Combine(repoPath, "objects")).Replace('\\', '/');
             await File.WriteAllTextAsync(Path.Combine(objects, "info", "alternates"), original + "\n", ct);
 
+            string[] start = commit switch
+            {
+                null => [],
+                { Parents: [var parent, ..] } => [$"--merge-base={parent}"],
+                _ => [$"--merge-base={await CreateEmptyCommitAsync(repoPath, objects, ct)}"],
+            };
             var merge = await git.RunAsync(
-                ["--git-dir", repoPath, "merge-tree", "--write-tree", "-z", "--name-only", "--messages", into.Tip, branch.Tip],
+                ["--git-dir", repoPath, "merge-tree", "--write-tree", "-z", "--name-only", "--messages", .. start, into.Tip, theirs],
                 ct, MaxFieldLength, MaxDiffLength, objects);
             if (!merge.IsCut && merge.ExitCode is not (0 or 1))
             {
@@ -187,13 +238,30 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
             var output = conflicts.Count == 0
                 ? result.Output
                 : result.Output.Replace("\n+<<<<<<< " + into.Tip, "\n+<<<<<<< " + into.Name, StringComparison.Ordinal)
-                    .Replace("\n+>>>>>>> " + branch.Tip, "\n+>>>>>>> " + branch.Name, StringComparison.Ordinal);
-            return preview with { Conflicts = conflicts, Diff = CommitDiff.Parse(output, result.IsCut) };
+                    .Replace("\n+>>>>>>> " + theirs, "\n+>>>>>>> " + theirName, StringComparison.Ordinal);
+            return (conflicts, CommitDiff.Parse(output, result.IsCut));
         }
         finally
         {
             await GitFolder.DeleteAsync(objects, logger);
         }
+    }
+
+    /// <summary>What came before a first commit. Git before 2.45 compares with commits only, not with an empty tree.</summary>
+    private async Task<string> CreateEmptyCommitAsync(string repoPath, string objectFolder, CancellationToken ct)
+    {
+        async Task<string> WriteAsync(params string[] args)
+        {
+            var result = await git.RunAsync(
+                ["-c", "user.name=JustGitNet", "-c", "user.email=justgitnet@localhost", "--git-dir", repoPath, .. args], ct, objectFolder: objectFolder);
+            return result.ExitCode == 0
+                ? result.Output.Trim()
+                : throw new InvalidOperationException($"git {args[0]} failed: {result.Error.Trim()}");
+        }
+
+        // It reads the list of files from its input, which is empty.
+        var tree = await WriteAsync("mktree");
+        return await WriteAsync("commit-tree", "-m", "empty", tree);
     }
 
     private async Task<GitResult> CompareAsync(string repoPath, string[] range, string? objectFolder, CancellationToken ct)

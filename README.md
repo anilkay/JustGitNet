@@ -1,8 +1,8 @@
 # JustGitNet
 
 A git server that only hosts git. It offers login, permissions, repositories, and a few pages to look at branches, the
-commit graph, what each commit changed and what merging a branch would change. There are no issues, pull requests, wikis, file browser or CI, and none are
-planned.
+commit graph, what each commit changed and what a merge or a cherry-pick would change. There are no issues, pull
+requests, wikis, file browser or CI, and none are planned.
 
 It is meant for a small team that wants its code on its own server:
 
@@ -22,6 +22,7 @@ The web interface is in Turkish. It follows the light or dark setting of the dev
 
 More: [a commit](docs/screenshots/commit.png), [branches](docs/screenshots/branches.png),
 [a merge preview with a conflict](docs/screenshots/merge-preview.png),
+[commits another branch lacks](docs/screenshots/cherry.png), [a cherry-pick preview](docs/screenshots/cherry-pick.png),
 [permissions and branch rules](docs/screenshots/settings.png).
 
 ## Try it
@@ -117,10 +118,16 @@ lost: run `git pull --rebase` and push again.
 Only a force push can remove someone else's commits, and only those an admin allows can do one. For them,
 `--force-with-lease` is the safer choice: it stops when the branch has commits they have not seen yet.
 
-## Before a merge
+## Before a merge or a cherry-pick
 
 "Merge önizle" in the branch list shows what merging a branch would change, and which files would conflict. Any two
-branches can be compared this way. The page only looks: merge with git on your own machine and push the result.
+branches can be compared this way.
+
+"Eksik commit'ler" next to it lists the commits of one branch that the other lacks, like `git cherry`. Those whose change
+was already taken over, under another id, are marked. "Cherry-pick önizle" there, or on a commit's page, shows what taking
+that one commit into a branch would change, with the commands for it.
+
+These pages only look: merge or cherry-pick with git on your own machine and push the result.
 
 ## Learning git
 
@@ -154,7 +161,7 @@ the server itself.
 
 ## Run from source
 
-You need the [.NET 11 SDK](https://dotnet.microsoft.com/download) and git 2.38 or newer, on Windows or Linux.
+You need the [.NET 11 SDK](https://dotnet.microsoft.com/download) and git 2.40 or newer, on Windows or Linux.
 
 ```
 dotnet run --project src/JustGitNet -- admin create alice

@@ -32,6 +32,10 @@
                 }
             </span>
         }
+        @if (Model.Branches.Count > 1)
+        {
+            <a class="pick" href="@Model.Path/cherry-pick/@info.Id">Cherry-pick önizle</a>
+        }
     </p>
 </section>
 <div>

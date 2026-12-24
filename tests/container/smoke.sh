@@ -97,6 +97,8 @@ git -C "$WORK/first" commit -q -a -m "Dev"
 git -C "$WORK/first" push -q origin dev
 git -C "$WORK/first" switch -q main
 browse "$URL/ali/proje/merge-preview?branch=dev" | grep -q "Conflict yok" || fail "the merge preview does not work"
+browse "$URL/ali/proje/cherry?branch=dev" | grep -q "1 commit eksik" || fail "the list of missing commits does not work"
+browse "$URL/ali/proje/cherry-pick/$(git -C "$WORK/first" rev-parse dev)" | grep -q "Conflict yok" || fail "the cherry-pick preview does not work"
 
 step "keeps everything when the container is replaced"
 "$ENGINE" rm -f "$NAME" >/dev/null

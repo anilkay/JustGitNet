@@ -1,0 +1,26 @@
+@model IReadOnlyList<MergeConflict>
+@{ const int shown = 100; }
+<ul class="conflicts">
+    @foreach (var conflict in Model.Take(shown))
+    {
+        <li>
+            <code>@conflict.Path</code>
+            @switch (conflict.Kind)
+            {
+                case ConflictKind.Content:
+                    <span>aynı yer iki tarafta farklı değişmiş</span>
+                    break;
+                case ConflictKind.Binary:
+                    <span>metin olmayan dosya iki tarafta farklı değişmiş</span>
+                    break;
+                case ConflictKind.DeletedAndChanged:
+                    <span>bir tarafta silinmiş, diğerinde değişmiş</span>
+                    break;
+            }
+        </li>
+    }
+</ul>
+@if (Model.Count > shown)
+{
+    <p>ve @(Model.Count - shown) dosya daha</p>
+}

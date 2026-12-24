@@ -162,6 +162,15 @@ button.small { min-height: 2.25rem; padding: .25rem .75rem; font-size: .875rem; 
 .merge-picker { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem 1rem; }
 .merge-picker > div { flex: 1 1 14rem; min-width: 0; }
 .merge-picker label { margin-top: 0; }
+.views { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; }
+.views a { padding: .25rem 0; color: var(--muted); text-decoration: none; }
+.views a:hover { text-decoration: underline; }
+.views a[aria-current] { color: var(--text); font-weight: 600; box-shadow: 0 3px var(--sign-mark); }
+.picks > li { justify-content: space-between; }
+.picks .subject { flex: 1 1 14rem; min-width: 0; }
+.picks .meta { flex-basis: 100%; }
+.picks .taken .subject { color: var(--muted); }
+.picks .row-end a:last-child { margin-right: 0; }
 .conflicts { margin: .5rem 0 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
 .conflicts code { font-weight: 600; }
 .conflicts span { margin-left: .375rem; color: var(--text); }
@@ -189,6 +198,7 @@ button.hash:hover { background: var(--border); }
 .commit-head { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); }
 .commit-head > h2 { margin: 0; }
 .commit-body { white-space: pre-wrap; max-height: 24rem; overflow-y: auto; }
+.pick { margin-left: auto; }
 .parent { font: .8125rem var(--mono); margin-left: .25rem; }
 .plus { color: var(--success); font-weight: 550; }
 .minus { color: var(--danger); font-weight: 550; }
@@ -213,6 +223,7 @@ button.hash:hover { background: var(--border); }
 .pager .next { margin-left: auto; }
 .card > pre { margin: .5rem 0 1rem; }
 .card > pre + .hint { margin-top: 0; }
+.card > pre:last-child { margin-bottom: 0; }
 
 /* Learning */
 .lesson { display: none; }
@@ -309,4 +320,7 @@ summary { width: fit-content; padding: .25rem 0; color: var(--accent); cursor: p
     .topbar .brand span { position: absolute; left: -999px; }
     .topbar nav { gap: .875rem; }
     .rows .row-actions { flex-basis: 100%; margin-left: 0; }
+    .picks .subject { flex-basis: 100%; }
+    .picks .meta { flex: 1 1 0; }
+    .picks .row-end { order: 1; }
 }
