@@ -49,7 +49,7 @@ h1 { font-size: 1.875rem; line-height: 1.2; }
 h2 { font-size: 1.25rem; line-height: 1.3; }
 a { color: var(--accent); text-underline-offset: .18em; }
 code, pre { font-family: var(--mono); font-size: .875em; }
-code, pre, .diff { font-variant-ligatures: none; } /* Code is shown as it was typed. */
+code, pre { font-variant-ligatures: none; } /* Code is shown as it was typed. */
 pre { margin: 0; padding: .75rem .875rem; overflow-x: auto; background: var(--surface-2); border-radius: 6px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 
@@ -213,7 +213,7 @@ button.hash:hover { background: var(--border); }
 .file-counts { margin-left: auto; font-size: .875rem; white-space: nowrap; }
 .file-note { padding: .75rem 1rem; font-size: .9375rem; }
 .diff-scroll { overflow-x: auto; border-top: 1px solid var(--border); }
-.diff { width: 100%; border-collapse: collapse; font: .8125rem/1.6 var(--mono); }
+.diff { width: 100%; border-collapse: collapse; font: .8125rem/1.6 var(--mono); font-variant-ligatures: none; }
 .diff td { padding: 0 .75rem 0 .25rem; white-space: pre; tab-size: 4; }
 .diff td.number, .diff td.sign { width: 1%; padding: 0 .5rem; color: var(--muted); text-align: right; user-select: none; }
 .diff .added { background: var(--added-bg); }

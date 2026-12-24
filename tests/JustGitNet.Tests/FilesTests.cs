@@ -338,7 +338,7 @@ public partial class FilesTests(FilesApp app) : IClassFixture<FilesApp>
         Assert.Contains($"{Address("docs/kılavuz.md")}&source=true", html);
 
         var source = await app.Browser.GetTextAsync(Address("docs/kılavuz.md") + "&source=true");
-        Assert.Equal("## Kurulum", LinesOf(source)[0]);
+        Assert.Equal("<span class=\"hl-k\">## Kurulum</span>", LinesOf(source)[0]);
         Assert.DoesNotContain("class=\"markdown\"", source);
     }
 
@@ -346,7 +346,7 @@ public partial class FilesTests(FilesApp app) : IClassFixture<FilesApp>
     public async Task Code_is_shown_as_text()
     {
         var response = await app.Browser.GetAsync(Address("html.html"));
-        Assert.Contains("&lt;script&gt;alert(1)&lt;/script&gt;", await response.Content.ReadAsStringAsync());
+        Assert.Contains("&lt;script&gt;alert(1)&lt;/script&gt;", ColourPattern().Replace(await response.Content.ReadAsStringAsync(), "$1"));
         Assert.Contains("Metin dosyası değil", await app.Browser.GetTextAsync(Address("docs/logo.png")));
         Assert.Contains("Dosya boş", await app.Browser.GetTextAsync(Address("bos.txt")));
         Assert.Contains("yalnızca başı gösteriliyor", await app.Browser.GetTextAsync(Address("uzun.txt")));
@@ -385,6 +385,24 @@ public partial class FilesTests(FilesApp app) : IClassFixture<FilesApp>
         }
 
         Assert.True(seen.Count > 10, $"{seen.Count}");
+    }
+
+    [Fact]
+    public async Task Code_is_shown_in_its_language()
+    {
+        var html = await app.Browser.GetAsync(Address("src/Uygulama/Program.cs"));
+        var page = await html.Content.ReadAsStringAsync();
+        Assert.Contains("C# · 1 satır", WebUtility.HtmlDecode(page));
+        Assert.Contains("<td><span class=\"hl-k\">class</span> <span class=\"hl-t\">P</span>;</td>", page);
+
+        // Its tags are text, coloured or not.
+        page = await (await app.Browser.GetAsync(Address("html.html"))).Content.ReadAsStringAsync();
+        Assert.Contains("HTML · 1 satır", page);
+        Assert.Contains("&lt;<span class=\"hl-t\">script</span>&gt;", page);
+        Assert.DoesNotContain("<script>alert", page);
+
+        Assert.DoesNotContain("hl-", await (await app.Browser.GetAsync(Address("kod.txt"))).Content.ReadAsStringAsync());
+        Assert.Contains("Markdown · ", await app.Browser.GetTextAsync(Address("README.md")));
     }
 
     [Fact]
@@ -507,6 +525,9 @@ public partial class FilesTests(FilesApp app) : IClassFixture<FilesApp>
 
     [GeneratedRegex("<td class=\"number\">.*?</td><td>(.*?)</td></tr>", RegexOptions.Singleline)]
     private static partial Regex LinePattern();
+
+    [GeneratedRegex("<span class=\"hl-[a-z]\">([^<>]*)</span>")]
+    private static partial Regex ColourPattern();
 
     [GeneratedRegex("(?:href|src)=\"([^\"]*)\"")]
     private static partial Regex LinkPattern();

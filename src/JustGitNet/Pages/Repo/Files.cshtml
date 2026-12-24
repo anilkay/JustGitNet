@@ -146,7 +146,7 @@ else
     <section class="card file" aria-label="@file.Name">
         <div class="file-head">
             <span class="file-name">@file.Name</span>
-            <span class="muted">@(content.IsBinary || content.IsCut ? "" : $"{content.Lines.Count} satır · ")@FileSize.Format(file.Size)</span>
+            <span class="muted">@(Model.Language is null ? "" : $"{Model.Language.Name} · ")@(content.IsBinary || content.IsCut ? "" : $"{content.Lines.Count} satır · ")@FileSize.Format(file.Size)</span>
             <span class="file-links">
                 @if (Model.IsMarkdown && !content.IsBinary)
                 {
@@ -186,7 +186,7 @@ else
                     {
                         var station = Model.Line?.StationOf(i);
                         var isFirst = i == 0 || Model.Line?.Origins[i] != Model.Line?.Origins[i - 1];
-                        <tr id="L@(i + 1)" class="@(station is { } s ? $"s{s} lane-{s % 6}" : "older")@(station is not null && Model.Commit is not null && station == Model.Line!.Current && Model.Line.NewLines < content.Lines.Count ? " new" : "")">@if (Model.Line is not null) {<td class="track">@if (isFirst && Model.Line.Origins[i] is { } origin) {var info = station is { } at ? Model.Line.Stations[at] : null;<a href="@(info is null ? $"{Model.Path}/commit/{origin}" : Model.LinkToStation(info))" title="@(info is null ? "Daha eski bir durak" : info.Subject)" aria-label="@(i + 1). satırın durağı: @(info?.Subject ?? origin[..7])"></a>}</td>}<td class="number"><a href="#L@(i + 1)">@(i + 1)</a></td><td>@content.Lines[i]</td></tr>
+                        <tr id="L@(i + 1)" class="@(station is { } s ? $"s{s} lane-{s % 6}" : "older")@(station is not null && Model.Commit is not null && station == Model.Line!.Current && Model.Line.NewLines < content.Lines.Count ? " new" : "")">@if (Model.Line is not null) {<td class="track">@if (isFirst && Model.Line.Origins[i] is { } origin) {var info = station is { } at ? Model.Line.Stations[at] : null;<a href="@(info is null ? $"{Model.Path}/commit/{origin}" : Model.LinkToStation(info))" title="@(info is null ? "Daha eski bir durak" : info.Subject)" aria-label="@(i + 1). satırın durağı: @(info?.Subject ?? origin[..7])"></a>}</td>}<td class="number"><a href="#L@(i + 1)">@(i + 1)</a></td><td>@if (Model.Coloured is { } coloured) {@Html.Raw(coloured[i])} else {@content.Lines[i]}</td></tr>
                     }
                 </table>
             </div>

@@ -27,6 +27,8 @@ public class MarkdownTests
     [InlineData("---", "<hr>")]
     [InlineData("> a\n> b\nc\n\nd", "<blockquote><p>abc</p></blockquote><p>d</p>")]
     [InlineData("```cs\n<b>\n\n  x\n```\nson", "<pre tabindex=\"0\"><code>&lt;b&gt;  x</code></pre><p>son</p>")]
+    [InlineData("```java title=x\nint a; // <b>\n```", "<pre tabindex=\"0\"><code><span class=\"hl-k\">int</span> a; <span class=\"hl-c\">// &lt;b&gt;</span></code></pre>")]
+    [InlineData("``` {.js}\n1\n```\n\n~~~ bilinmeyen\nint\n~~~", "<pre tabindex=\"0\"><code><span class=\"hl-n\">1</span></code></pre><pre tabindex=\"0\"><code>int</code></pre>")]
     [InlineData("```\nkapanmayan", "<pre tabindex=\"0\"><code>kapanmayan</code></pre>")]
     [InlineData("    girintili\n\nson", "<pre tabindex=\"0\"><code>girintili</code></pre><p>son</p>")]
     [InlineData("- a\n- b\n  - c\n- d", "<ul><li>a</li><li>b<ul><li>c</li></ul></li><li>d</li></ul>")]
@@ -75,6 +77,7 @@ public class MarkdownTests
     [InlineData("&amp;lt;script&amp;gt;")]
     [InlineData("`<script>`")]
     [InlineData("```\n</code></pre><script>\n```")]
+    [InlineData("```html\n</code></pre><script>\"</span>\" onclick=\"x\n```")]
     [InlineData("<scr<script>ipt>alert(1)</script>")]
     [InlineData("<\nscript>x")]
     [InlineData("[r]: \"onclick=alert(1)\n\n[r]")]
@@ -84,7 +87,7 @@ public class MarkdownTests
         // Every tag that comes out has to be one that this renderer writes, with nothing else in it.
         const string value = "\"[^\"<>]*\"";
         var known = new System.Text.RegularExpressions.Regex(
-            $"</?(p|h[2-6]|code|em|strong|del|table|thead|tbody|tr|th|td|div|a|ul|li)>|<br>|<h[2-6] id={value}>|<a href={value}>|<pre tabindex=\"0\">|</pre>"
+            $"</?(p|h[2-6]|code|em|strong|del|table|thead|tbody|tr|th|td|div|a|ul|li)>|<br>|<h[2-6] id={value}>|<a href={value}>|<pre tabindex=\"0\">|</pre>|<span class=\"hl-[a-z]\">|</span>"
             + $"|<div class=\"table\" tabindex=\"0\">|<img src={value} alt={value} loading=\"lazy\">");
         var html = Render(text);
         Assert.DoesNotContain("<", known.Replace(html, ""));

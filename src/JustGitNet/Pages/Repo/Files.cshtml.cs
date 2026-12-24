@@ -1,4 +1,5 @@
 using JustGitNet.Access;
+using JustGitNet.Code;
 using JustGitNet.Git;
 using JustGitNet.Repos;
 using JustGitNet.Web;
@@ -27,6 +28,12 @@ public sealed class FilesModel(
 
     /// <summary>The file as a formatted text, if it is one and its source was not asked for.</summary>
     public string? Html { get; private set; }
+
+    /// <summary>The language the file is written in, if it is a known one.</summary>
+    public Language? Language { get; private set; }
+
+    /// <summary>The file's lines as coloured HTML, if there are colours for it.</summary>
+    public IReadOnlyList<string>? Coloured { get; private set; }
 
     public bool IsMarkdown => Shown is not null && IsMarkdownName(Shown.Name);
 
@@ -65,6 +72,10 @@ public sealed class FilesModel(
             {
                 Html = Markdown.ToHtml(string.Join('\n', Text.Lines), LinkFrom, PictureFrom);
             }
+
+            // What a link holds is a path, whatever its own name is.
+            Language = Text.IsBinary || Shown.Kind != EntryKind.File ? null : Language.Of(Shown.Name, Text.Lines.FirstOrDefault() ?? "");
+            Coloured = Html is null && Language is not null ? Highlighter.ToHtml(Text.Lines, Language) : null;
         }
 
         if (Folder is null && Text is not null)

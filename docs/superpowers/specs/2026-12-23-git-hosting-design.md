@@ -218,7 +218,9 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 - Markdown files are shown formatted, with a link to their source, up to 256 KB. **[Decision]** The application formats them itself and covers what README files use (headings, lists, tables, code, quotes, links, pictures). HTML in them is left out, and whatever is not understood stays as typed. Links and pictures within the repository keep the branch or commit. Pictures from other sites become links.
 - Symbolic links show where they lead, submodules which commit they mean. Neither is followed.
 - A download is always sent as an attachment, never as a page of this site.
-- **[Decision]** There is no syntax highlighting. Colours beside code mean stations.
+- Code is coloured in the language that the file's name tells, or else its first line; the language is named above the file. Code blocks in Markdown that name a language are coloured too. The track beside the code keeps the colours of the stations.
+- **[Decision]** The server colours the code itself, without a library or a script in the page. It recognises comments, texts, keywords, values, types and names, not what the code means. Unknown languages, and files with a line over 5,000 characters, stay plain. The time it takes grows with the length of the text and no faster, whatever the text is.
+- Every colour has a contrast of at least 4.5:1 on every background a line can have, in both themes.
 
 **A file's line:** Above a file, a line whose stations are the commits that changed it, oldest on the left. The train stands at the station whose file is shown. **[Decision]**
 

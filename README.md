@@ -26,6 +26,7 @@ was that day:
 <img src="docs/screenshots/file-line.gif" alt="A train riding between the stations of a file, while the code below changes to what it was at each of them">
 
 More: [files and README](docs/screenshots/files.png), [a file's line](docs/screenshots/file-line.png),
+[colours in code](docs/screenshots/colours.png),
 [a commit](docs/screenshots/commit.png), [branches](docs/screenshots/branches.png),
 [a merge preview with a conflict](docs/screenshots/merge-preview.png),
 [commits another branch lacks](docs/screenshots/cherry.png), [a cherry-pick preview](docs/screenshots/cherry-pick.png),
@@ -136,7 +137,9 @@ at a line to see its station. In git's words this is `git log` and `git blame` o
 
 - A file starts a new line when it is renamed.
 - If finding the history takes longer than 4 seconds, the file is shown without it.
-- There are no syntax colours. Colours mean stations.
+- Code is coloured in about 45 languages, from Java, C#, Python and TypeScript to YAML, SQL and Dockerfiles, and so are the
+  code blocks of a README. The language is recognised by the file's name, or by its first line (`#!/usr/bin/env python3`).
+  The colours follow words, not meaning, and lines over 5,000 characters stay plain.
 - Pictures in a README are shown if they are in the repository. Those from other sites are links, so that no other server
   learns who reads the page. HTML in a README is left out.
 

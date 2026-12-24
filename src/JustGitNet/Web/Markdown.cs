@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
 using System.Text.Unicode;
+using JustGitNet.Code;
 
 namespace JustGitNet.Web;
 
@@ -116,7 +117,7 @@ public sealed partial class Markdown
                     end++;
                 }
 
-                WriteCode(lines.Skip(at + 1).Take(end - at - 1).Select(l => l[Math.Min(indent, IndentOf(l))..]));
+                WriteCode(lines.Skip(at + 1).Take(end - at - 1).Select(l => l[Math.Min(indent, IndentOf(l))..]), LanguageOf(line));
                 at = end + 1;
             }
             else if (line.TrimStart().StartsWith("<!--", StringComparison.Ordinal))
@@ -215,8 +216,17 @@ public sealed partial class Markdown
         _html.Append(CultureInfo.InvariantCulture, $"<h{tag} id=\"{Encode(id)}\">{content}</h{tag}>\n");
     }
 
-    private void WriteCode(IEnumerable<string> lines) =>
-        _html.Append("<pre tabindex=\"0\"><code>").Append(Encode(string.Join('\n', lines).TrimEnd('\n'))).Append("</code></pre>\n");
+    private void WriteCode(IEnumerable<string> lines, Language? language = null)
+    {
+        var code = string.Join('\n', lines).TrimEnd('\n');
+        var html = language is not null && Highlighter.ToHtml(code.Split('\n'), language) is { } coloured ? string.Join('\n', coloured) : Encode(code);
+        _html.Append("<pre tabindex=\"0\"><code>").Append(html).Append("</code></pre>\n");
+    }
+
+    /// <summary>The first word after the marks: "```java", "``` {.java}" or "```java title=...".</summary>
+    private static Language? LanguageOf(string fence) =>
+        fence.Trim().TrimStart('`', '~').Split([' ', ',', '{', '}'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() is { } name
+            ? Language.Named(name.TrimStart('.')) : null;
 
     private int WriteList(IReadOnlyList<string> lines, int at, ListItem first, int depth)
     {

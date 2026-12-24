@@ -19,6 +19,14 @@
 .code td.number a:hover { color: var(--accent); }
 .code tr.new { background: var(--added-bg); }
 
+/* The words of the code. Each is readable on every background a line can have; the stations keep the colours of the lines. */
+.hl-c { color: light-dark(#50586f, #a9b0c9); font-style: italic; }
+.hl-s { color: light-dark(#14602f, #9be3a9); }
+.hl-k { color: light-dark(#8a1c7c, #f3a6e4); }
+.hl-n { color: light-dark(#8a3b00, #ffbd85); }
+.hl-t { color: light-dark(#0b5a75, #86dcf2); }
+.hl-f { color: light-dark(#2a3fb0, #b5c1ff); }
+
 /* The colour beside a line of code is the one of the station where it got on. */
 .code td.track { position: relative; width: 22px; min-width: 22px; padding: 0; user-select: none; }
 .code td.track::before { content: ""; position: absolute; top: 0; bottom: 0; left: 9px; width: 4px; background: var(--lane); }
