@@ -42,6 +42,8 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             (tools, call) => tools.ListRepositoriesAsync(call)),
         new("list_branches", "List branches", "Lists the branches of a repository with their last commit, the default branch first.",
             (tools, call) => tools.ListBranchesAsync(call), Repository),
+        new("list_tags", "List tags", "Lists the tags of a repository, newest first, with the commit each marks and its message. Tags often mark releases. Use the commit id as ref.",
+            (tools, call) => tools.ListTagsAsync(call), Repository),
         new("list_files", "List files", "Lists one folder of a repository: folders end with a slash, files have their size in bytes. It does not go into subfolders.",
             (tools, call) => tools.ListFilesAsync(call), Repository, new("path", "The folder. The top folder if left out."), Ref),
         new("read_file", "Read a file", "Reads a text file with line numbers. Long files come in parts.",
@@ -232,6 +234,22 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         }
 
         return answer.End("the branches that changed longest ago are not listed");
+    }
+
+    private async Task<string> ListTagsAsync(Call call)
+    {
+        var (path, _) = await OpenAsync(call);
+        var (tags, isCut) = await reader.ListTagsAsync(path, call.Ct);
+        var answer = new Answer();
+        foreach (var tag in tags)
+        {
+            if (!answer.Add($"{tag.Name}  {tag.Commit ?? "(marks no commit)"}  {Time(tag.CreatedAt)}  {tag.Subject}"))
+            {
+                break;
+            }
+        }
+
+        return tags.Count == 0 ? "This repository has no tags." : answer.End("older tags are not listed", isCut);
     }
 
     private async Task<string> ListFilesAsync(Call call)

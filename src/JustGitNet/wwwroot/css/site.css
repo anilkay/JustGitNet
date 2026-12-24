@@ -173,6 +173,7 @@ button.small { min-height: 2.25rem; padding: .25rem .75rem; font-size: .875rem; 
 .picks .meta { flex-basis: 100%; }
 .picks .taken .subject { color: var(--muted); }
 .picks .row-end a:last-child { margin-right: 0; }
+.tags .row-detail { white-space: pre-line; overflow-wrap: anywhere; }
 .conflicts { margin: .5rem 0 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
 .conflicts code { font-weight: 600; }
 .conflicts span { margin-left: .375rem; color: var(--text); }
@@ -220,6 +221,13 @@ button.hash:hover { background: var(--border); }
 .diff td.number, .diff td.sign { width: 1%; padding: 0 .5rem; color: var(--muted); text-align: right; user-select: none; }
 .diff .added { background: var(--added-bg); }
 .diff .removed { background: var(--removed-bg); }
+/* The words of the code. Each is readable on every background a line can have; the stations keep the colours of the lines. */
+.hl-c { color: light-dark(#50586f, #a9b0c9); font-style: italic; }
+.hl-s { color: light-dark(#14602f, #9be3a9); }
+.hl-k { color: light-dark(#8a1c7c, #f3a6e4); }
+.hl-n { color: light-dark(#8a3b00, #ffbd85); }
+.hl-t { color: light-dark(#0b5a75, #86dcf2); }
+.hl-f { color: light-dark(#2a3fb0, #b5c1ff); }
 .diff .note td { padding-block: .25rem; color: var(--muted); background: var(--surface-2); user-select: none; }
 .pager { display: flex; justify-content: space-between; gap: 1rem; }
 .pager .next { margin-left: auto; }

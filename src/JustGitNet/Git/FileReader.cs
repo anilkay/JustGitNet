@@ -87,6 +87,14 @@ public sealed class FileReader(GitRunner git)
         return process;
     }
 
+    /// <summary>Starts a git process that prints all files of a commit as a zip file, in a folder with this name. As for Open.</summary>
+    public Process OpenArchive(string repoPath, string commit, string folder)
+    {
+        var process = git.Start(["--git-dir", repoPath, "archive", "--format=zip", $"--prefix={folder}/", commit, "--"]);
+        process.StandardInput.Close();
+        return process;
+    }
+
     /// <summary>"100644 blob {id}    123\tname"; what has no size has "-" for it.</summary>
     private static TreeEntry Parse(string line, string folder)
     {

@@ -61,6 +61,10 @@ else
                     <div class="commit">
                         <a class="subject" href="@Model.Path/commit/@commit.Id">@(commit.Subject.Length > 0 ? commit.Subject : "(mesaj yok)")</a>
                         <span class="meta muted">
+                            @foreach (var tag in Model.Tags[commit.Id].Take(3))
+                            {
+                                <a class="tag accent" href="@Model.Path/tags" title="Tag">@tag</a>
+                            }
                             <button type="button" class="hash" data-copy="@commit.Id" title="@commit.Id" aria-label="@commit.Id[..7], tam kimliği kopyala">@commit.Id[..7]</button>
                             <span class="author">@commit.Author</span>
                             <partial name="_Time" model="commit.CommittedAt" />

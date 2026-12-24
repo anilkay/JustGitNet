@@ -10,6 +10,7 @@ It is meant for a small team that wants its code on its own server:
 - every repository is private; its owner gives others read or write access
 - rules for who may push to which branch, including branches that do not exist yet
 - force pushes and branch deletion only for those an admin allows
+- a list of tags with their messages, and a zip file of any branch, tag or commit
 - a search in the code and file names of one branch or of all of them
 - a record of who pushed what and when, with a button that undoes a force push or a deletion for 90 days
 - read access for agents over MCP, limited to what their token opens
@@ -142,7 +143,7 @@ at a line to see its station. In git's words this is `git log` and `git blame` o
 - A file starts a new line when it is renamed.
 - If finding the history takes longer than 4 seconds, the file is shown without it.
 - Code is coloured in about 45 languages, from Java, C#, Python and TypeScript to YAML, SQL and Dockerfiles, and so are the
-  code blocks of a README. The language is recognised by the file's name, or by its first line (`#!/usr/bin/env python3`).
+  changes on a commit's page and the code blocks of a README. The language is recognised by the file's name, or by its first line (`#!/usr/bin/env python3`).
   The colours follow words, not meaning, and lines over 5,000 characters stay plain.
 - Pictures in a README are shown if they are in the repository. Those from other sites are links, so that no other server
   learns who reads the page. HTML in a README is left out.

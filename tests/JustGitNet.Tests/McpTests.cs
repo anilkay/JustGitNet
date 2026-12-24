@@ -88,7 +88,7 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
         await git.CommitAsync(work, "src/a.cs", "class A\n{\n}\n", "İlk commit\n\nUzun açıklama.");
         await git.CommitAsync(work, "OKU.md", "# Merhaba\n", "Belge");
         await git.CommitAsync(work, "src/a.cs", "class A\n{\n    int x;\n}\n", "Alan ekle");
-        await git.DoAsync(work, "push", "-q", "origin", "main", "main~1:refs/heads/eski");
+        await git.DoAsync(work, "push", "-q", "origin", "main", "main~1:refs/heads/eski", "main~1:refs/tags/v1");
         return (repo, (await git.DoAsync(work, "log", "--format=%H", "--reverse")).Split('\n'));
     }
 
@@ -140,7 +140,7 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
 
         var list = (await JsonAsync(await SendAsync(token, Request("tools/list", modern: true), Headers("tools/list"))))["result"]!;
         Assert.Equal("public", (string?)list["cacheScope"]);
-        Assert.Equal(8, list["tools"]!.AsArray().Count);
+        Assert.Equal(9, list["tools"]!.AsArray().Count);
 
         var call = Request("tools/call", new JsonObject { ["name"] = "list_repositories" }, modern: true);
         foreach (var name in new[] { "list_repositories", "=?base64?bGlzdF9yZXBvc2l0b3JpZXM=?=" })
@@ -253,7 +253,7 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
     {
         await app.AddUserAsync("tanim");
         var tools = (await JsonAsync(await SendAsync(app.TokenOf("tanim"), Request("tools/list"))))["result"]!["tools"]!.AsArray();
-        Assert.Equal(["list_repositories", "list_branches", "list_files", "read_file", "search_code", "list_commits", "show_commit", "find_line_origins"], tools.Select(t => (string?)t!["name"]));
+        Assert.Equal(["list_repositories", "list_branches", "list_tags", "list_files", "read_file", "search_code", "list_commits", "show_commit", "find_line_origins"], tools.Select(t => (string?)t!["name"]));
         foreach (var tool in tools)
         {
             Assert.True((bool)tool!["annotations"]!["readOnlyHint"]!);
@@ -277,6 +277,7 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
         Assert.Contains($"main  (default)  {ids[2]}  ", branches);
         Assert.Contains($"eski  {ids[1]}  ", branches);
 
+        Assert.StartsWith($"v1  {ids[1]}  ", await AskAsync("gezgin", "list_tags", new { repository }));
         Assert.Equal("Top folder on main, 2 entries:\nsrc/\nOKU.md  10", await AskAsync("gezgin", "list_files", new { repository }));
         Assert.Equal("src/ on eski, 1 entries:\nsrc/a.cs  12", await AskAsync("gezgin", "list_files", new { repository, path = "/src/", @ref = "eski" }));
 
@@ -329,7 +330,7 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
         (string, object)[] calls =
         [
             ("list_branches", new { repository }), ("list_files", new { repository }), ("read_file", new { repository, path = "OKU.md" }), ("list_commits", new { repository }),
-            ("show_commit", new { repository, commit = ids[0] }), ("find_line_origins", new { repository, path = "OKU.md" }), ("search_code", new { repository, query = "class" }),
+            ("show_commit", new { repository, commit = ids[0] }), ("find_line_origins", new { repository, path = "OKU.md" }), ("search_code", new { repository, query = "class" }), ("list_tags", new { repository }),
         ];
         var missing = await RefusedAsync("yabancimcp", "list_files", new { repository = "sahipmcp/yok" });
         foreach (var (tool, arguments) in calls)

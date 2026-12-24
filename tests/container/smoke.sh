@@ -105,6 +105,13 @@ browse "$URL/ali/proje/merge-preview?branch=dev" | grep -q "Conflict yok" || fai
 browse "$URL/ali/proje/cherry?branch=dev" | grep -q "1 commit eksik" || fail "the list of missing commits does not work"
 browse "$URL/ali/proje/cherry-pick/$(git -C "$WORK/first" rev-parse dev)" | grep -q "Conflict yok" || fail "the cherry-pick preview does not work"
 
+step "lists a tag and packs its files"
+git -C "$WORK/first" tag -a v1.0 -m "İlk sürüm" main
+git -C "$WORK/first" push -q origin v1.0
+browse "$URL/ali/proje/tags" | grep -q "İlk sürüm" || fail "the tag is not listed"
+browse -o "$WORK/v1.0.zip" "$URL/ali/proje/archive?tag=v1.0"
+[ "$(head -c 2 "$WORK/v1.0.zip")" = PK ] || fail "the archive is not a zip file"
+
 step "searches all branches"
 browse "$URL/ali/proje/search?branch=*&q=D%C3%9CNYA" | grep -q "<mark>dünya</mark>" || fail "the search does not find a word in other letters"
 

@@ -28,7 +28,7 @@ A git-only hosting application that lets a small team keep its code on its own s
 - Renaming a repository or transferring its ownership
 - A general-purpose REST API; writing over MCP
 
-Tags can be pushed and are stored, but the interface does not show them.
+Releases with files or notes of their own are out of scope too; the interface lists the tags that git has.
 
 ## 2. Approaches
 
@@ -181,7 +181,7 @@ Git's "smart HTTP" protocol:
 
 - Served are revision 2026-07-28, where every request says its version, and 2025-11-25 and 2025-06-18, which begin with `initialize`. For 2026-07-28 the headers must say the same as the body.
 - The client sends an access token as `Authorization: Bearer`. It opens the same repositories as in git; others look like missing ones. The web session is not accepted. A request with an `Origin` other than the server's own gets `403`.
-- **[Decision]** Reading only. The tools are `list_repositories`, `list_branches`, `list_files`, `read_file`, `search_code`, `list_commits`, `show_commit` and `find_line_origins`. Changes go through git, where the branch rules, the force check and the record of pushes are.
+- **[Decision]** Reading only. The tools are `list_repositories`, `list_branches`, `list_tags`, `list_files`, `read_file`, `search_code`, `list_commits`, `show_commit` and `find_line_origins`. Changes go through git, where the branch rules, the force check and the record of pushes are.
 - A branch must be one from the list and a commit must be a full id that a branch or tag leads to, as on the pages. No text from an agent reaches git as an option, pattern or revision.
 - Answers are plain text of at most about 60,000 characters. A longer one ends with how to get the rest. A wrong argument gets an answer that says what to do instead.
 - A user gets at most 300 requests a minute and 4 at the same time over all tokens; beyond that the answer is `429`.
@@ -203,6 +203,8 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/raw/{path}` | Downloads a file |
 | `/{owner}/{repo}/branches` | Branch list |
 | `/{owner}/{repo}/pushes` | Who pushed what and when, with buttons to undo |
+| `/{owner}/{repo}/tags` | Tags with their messages, newest first |
+| `/{owner}/{repo}/archive` | All files of a branch, tag or commit as one zip file |
 | `/{owner}/{repo}/search` | Finds a text in the files and file names of one branch or all |
 | `/{owner}/{repo}/merge-preview` | What merging one branch into another would change |
 | `/{owner}/{repo}/cherry` | Commits of one branch that another lacks |
@@ -247,6 +249,7 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 - A download is always sent as an attachment, never as a page of this site.
 - Code is coloured in the language that the file's name tells, or else its first line; the language is named above the file. Code blocks in Markdown that name a language are coloured too. The track beside the code keeps the colours of the stations.
 - **[Decision]** The server colours the code itself, without a library or a script in the page. It recognises comments, texts, keywords, values, types and names, not what the code means. Unknown languages, and files with a line over 5,000 characters, stay plain. The time it takes grows with the length of the text and no faster, whatever the text is.
+- Changes are coloured too, on the pages of a commit, a merge preview and a cherry-pick preview. The text before and the text after are read separately. Only the shown part of a file is known there, so whether it begins inside a comment is concluded from its lines.
 - Every colour has a contrast of at least 4.5:1 on every background a line can have, in both themes.
 
 **A file's line:** Above a file, a line whose stations are the commits that changed it, oldest on the left. The train stands at the station whose file is shown. **[Decision]**
@@ -291,6 +294,11 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 - Nothing depends on it. If a station cannot be recorded, the push or page still succeeds.
 
 **Empty repository:** Clone and first-push commands are shown instead of the commit list, with a link to the page for access tokens.
+
+**Tags:** The newest 500 tags with name, commit, message and time, each with links to the commit, the files and a zip file. A tag that marks no commit is listed without links. The commit list shows the names of up to three tags at a commit.
+
+- The zip file is made by git when asked and never stored. Its files are in a folder named after the repository and the branch, tag or commit.
+- Tags are made, moved and deleted with git only.
 
 ### 7.1 Search
 
@@ -448,6 +456,7 @@ Tests connect a real `git` client to the running application.
 32. After a force push that removed commits, a deleted branch or a moved tag, and after `git gc --prune=now`, one click brings the old commits back. Without the permission for such a push there is no button, and a hand-crafted request gets `403`.
 33. A client with an access token lists over MCP exactly the repositories the token opens in git, and reads files, commits, changes and line origins there. The official C# client connects in each served revision.
 34. A search in all branches finds a text that only another branch has, names each branch that has it, and finds texts with signs that are special in patterns or options.
+35. Tags with and without a message, inside each other and on things other than commits are listed correctly, and the zip file of a tag has exactly the files of its commit.
 
 ## 11. Left to the developer
 

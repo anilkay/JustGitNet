@@ -1,0 +1,53 @@
+@page "/{owner}/{repo}/tags"
+@model TagsModel
+@{
+    ViewData["Title"] = $"Tag'ler · {Model.FullName}";
+    ViewData["Tab"] = "tags";
+}
+<partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>Tag nedir?</h2>
+    <p>Tag, bir commit'e takılan kalıcı addır. Branch ilerler, tag yerinde kalır; bu yüzden sürümler çoğunlukla tag ile işaretlenir.</p>
+    <p><code>-a</code> ile açılan tag'in kendi mesajı, tarihi ve sahibi olur. Tag'ler kendiliğinden push'lanmaz; adıyla göndermeniz gerekir.</p>
+    <pre><code>git tag -a v1.0 -m "İlk sürüm"
+git push origin v1.0</code></pre>
+</aside>
+@if (Model.Tags.Count == 0)
+{
+    <div class="card empty">
+        <h2>Henüz tag yok</h2>
+        <p class="muted">Bir sürümü işaretlemek için tag açıp push'layın:</p>
+        <pre><code>git tag -a v1.0 -m "İlk sürüm"
+git push origin v1.0</code></pre>
+    </div>
+    return;
+}
+<ul class="card rows tags">
+    @foreach (var tag in Model.Tags)
+    {
+        <li>
+            @if (tag.Commit is { } commit)
+            {
+                <a class="row-title" href="@Model.Path/commit/@commit">@tag.Name</a>
+                <button type="button" class="hash" data-copy="@commit" title="@commit" aria-label="@commit[..7], tam kimliği kopyala">@commit[..7]</button>
+            }
+            else
+            {
+                <span class="row-title">@tag.Name</span>
+            }
+            <span class="row-end muted">
+                @if (tag.Commit is not null)
+                {
+                    <a href="@Model.Path/files?commit=@tag.Commit" aria-label="@tag.Name dosyaları">Dosyalar</a>
+                    <a href="@Model.Path/archive?tag=@Uri.EscapeDataString(tag.Name)" aria-label="@tag.Name zip olarak indir" download>Zip</a>
+                }
+                <partial name="_Time" model="tag.CreatedAt" />
+            </span>
+            <span class="row-detail muted">@(tag.Subject.Length > 0 ? tag.Subject : "(mesaj yok)")@(tag.Message.Length > 0 ? "\n" + tag.Message : "")</span>
+        </li>
+    }
+</ul>
+@if (Model.IsCut)
+{
+    <p class="hint">Yalnızca en yeni @Model.Tags.Count tag gösteriliyor.</p>
+}

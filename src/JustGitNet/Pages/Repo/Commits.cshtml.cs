@@ -15,6 +15,9 @@ public sealed class CommitsModel(AccessService access, RepoService repos, GitRea
 
     public CommitPage Commits { get; private set; } = new([], HasNext: false, []);
 
+    /// <summary>The names of the tags on each commit.</summary>
+    public ILookup<string, string> Tags { get; private set; } = Array.Empty<TagInfo>().ToLookup(_ => "", _ => "");
+
     public int PageNumber { get; private set; } = 1;
 
     public async Task<IActionResult> OnGetAsync(string owner, string repo, string? branch, CancellationToken ct)
@@ -38,6 +41,7 @@ public sealed class CommitsModel(AccessService access, RepoService repos, GitRea
         }
 
         Commits = await Reader.ListCommitsAsync(DiskPath, Branch.Tip, PageNumber, ct: ct);
+        Tags = (await Reader.ListTagsAsync(DiskPath, ct)).Tags.Where(tag => tag.Commit is not null).ToLookup(tag => tag.Commit!, tag => tag.Name);
         return Page();
     }
 

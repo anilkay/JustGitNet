@@ -6,6 +6,12 @@ public sealed record BranchInfo(string Name, string Tip, string Subject, DateTim
 
 public sealed record CommitInfo(string Id, string Author, DateTimeOffset CommittedAt, string Subject);
 
+/// <summary>
+/// Commit is null if the tag marks something else. Message is what was written when it was made, and empty for a tag that
+/// is only a name. The time is the tag's own, or else its commit's.
+/// </summary>
+public sealed record TagInfo(string Name, string? Commit, string Subject, string Message, DateTimeOffset CreatedAt);
+
 /// <summary>One commit with the rest of its message and the commits it was made from.</summary>
 public sealed record CommitDetail(CommitInfo Info, IReadOnlyList<string> Parents, string Body);
 
@@ -30,6 +36,11 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     private const int MaxMessageLength = 64 * 1024;
     private const int MaxDiffLength = 4 * 1024 * 1024;
 
+    /// <summary>The newest are listed. More are of no use on a page.</summary>
+    public const int MaxTags = 500;
+
+    private const int MaxTagsLength = 1024 * 1024;
+
     // As long as the longest ref name a push may contain.
     private const int MaxFieldLength = 1024;
 
@@ -46,6 +57,36 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
             .ThenByDescending(branch => branch.CommittedAt)
             .ThenBy(branch => branch.Name, StringComparer.Ordinal)
             .ToList();
+    }
+
+    /// <summary>The newest first; IsCut tells that there are older ones.</summary>
+    public async Task<(IReadOnlyList<TagInfo> Tags, bool IsCut)> ListTagsAsync(string repoPath, CancellationToken ct = default)
+    {
+        const string prefix = "refs/tags/";
+        const int fields = 8;
+        var result = await git.RunAsync(
+            [
+                "--git-dir", repoPath, "for-each-ref", "--sort=-version:refname", "--sort=-creatordate", Invariant($"--count={MaxTags + 1}"),
+                "--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(creatordate:unix)%00%(contents:subject)%00%(contents:body)%00",
+                prefix,
+            ],
+            ct, MaxFieldLength, MaxTagsLength);
+        if (!result.IsCut && result.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"git for-each-ref failed: {result.Error.Trim()}");
+        }
+
+        var tags = new List<TagInfo>();
+        foreach (var f in result.Output.Split('\0').Chunk(fields).Where(f => f.Length == fields))
+        {
+            // Each line ends after its last field, so the next one begins with a line break.
+            var name = f[0].TrimStart('\n')[prefix.Length..];
+            var isAnnotated = f[1] == "tag";
+            var commit = isAnnotated ? (f[3] == "commit" ? f[4] : null) : f[1] == "commit" ? f[2] : null;
+            tags.Add(new TagInfo(name, commit, Shorten(f[6]), isAnnotated ? f[7].Trim() : "", ParseTime(f[5])));
+        }
+
+        return ([.. tags.Take(MaxTags)], result.IsCut || tags.Count > MaxTags);
     }
 
     /// <summary>

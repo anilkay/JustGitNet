@@ -57,6 +57,7 @@ else
         </select>
         <button type="submit" class="secondary no-js-only">Git</button>
     </form>
+    <a class="download" href="@Model.Path/archive?branch=@Uri.EscapeDataString(Model.Branch!.Name)" download>Zip indir</a>
     <form class="search" method="get" action="@Model.Path/search" role="search">
         <input type="search" name="q" aria-label="Bu branch'te ara" placeholder="Bu branch'te ara" required minlength="@CodeSearch.MinQueryLength" maxlength="@CodeSearch.MaxQueryLength">
         <input type="hidden" name="branch" value="@Model.Branch!.Name">
