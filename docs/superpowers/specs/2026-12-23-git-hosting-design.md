@@ -328,6 +328,7 @@ Tests connect a real `git` client to the running application.
 21. The graph shows where a branch left and where it was merged, also when the two are on different pages.
 22. A commit's page shows the same files and line counts as git. A commit removed by a force push gets `404`.
 23. Git works with an access token and refuses the password. The token does not open the web pages, and once revoked it is refused on the next git request. A token for one repository opens no other.
+24. Several people clone and push at the same time. Pushes to different branches all succeed. Of several pushes to the same branch one wins, and the others succeed after a pull; no commit is lost.
 
 ## 11. Left to the developer
 

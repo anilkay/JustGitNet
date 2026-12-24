@@ -106,6 +106,15 @@ nothing goes through. Force is the
 exception: when it is missing for any branch in the push, no branch in that push is rewritten. Push the permitted branch
 on its own.
 
+## Working at the same time
+
+Any number of people may clone, fetch and push at once. Pushes to different branches do not get in each other's way.
+When two people push to the same branch, the first one wins and the other is refused, as on any git server. Nothing is
+lost: run `git pull --rebase` and push again.
+
+Only a force push can remove someone else's commits, and only those an admin allows can do one. For them,
+`--force-with-lease` is the safer choice: it stops when the branch has commits they have not seen yet.
+
 ## Access tokens
 
 Git accepts access tokens only; the password works on the web pages only. Create a token for each device or CI job on

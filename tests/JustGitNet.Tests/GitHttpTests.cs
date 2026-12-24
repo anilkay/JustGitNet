@@ -254,6 +254,53 @@ public class GitHttpTests(AppFixture app) : IClassFixture<AppFixture>, IDisposab
     }
 
     [Fact]
+    public async Task Many_people_can_work_at_the_same_time()
+    {
+        var (owner, repo) = await NewRepoAsync();
+        var ownerGit = Client(owner);
+        var start = await ownerGit.CloneAsync(owner.Username, "proje");
+        await ownerGit.CommitAsync(start, "a.txt", "a", "ortak");
+        await ownerGit.DoAsync(start, "push", "--quiet", "origin", "main");
+        var names = new List<string>();
+        for (var i = 0; i < 6; i++)
+        {
+            var user = await app.AddUserAsync(NewName("e"));
+            await app.GrantAsync(repo, user, AccessLevel.Write);
+            Client(user);
+            names.Add(user.Username);
+        }
+
+        var people = names.Zip(_clients.Skip(1), (name, git) => (Name: name, Git: git)).ToList();
+        var folders = await Task.WhenAll(people.Select(async person =>
+        {
+            var work = await person.Git.CloneAsync(owner.Username, "proje");
+            await person.Git.CommitAsync(work, person.Name + ".txt", person.Name, person.Name);
+            return work;
+        }));
+
+        // Everybody has a branch of their own, while others are cloning.
+        await Task.WhenAll(people.Select((person, i) => person.Git.DoAsync(folders[i], "push", "--quiet", "origin", "HEAD:" + person.Name))
+            .Concat(people.Select(person => person.Git.CloneAsync(owner.Username, "proje"))));
+
+        // Everybody wants the same branch. Whoever is refused pulls and pushes again, as git tells them to.
+        await Task.WhenAll(people.Select(async (person, i) =>
+        {
+            for (var attempt = 1; (await person.Git.RunAsync(folders[i], "push", "--quiet", "origin", "HEAD:main")).ExitCode != 0; attempt++)
+            {
+                Assert.True(attempt < 30, person.Name + " could not push.");
+                await person.Git.DoAsync(folders[i], "pull", "--quiet", "--rebase", "origin", "main");
+            }
+        }));
+
+        var result = await ownerGit.CloneAsync(owner.Username, "proje");
+        var subjects = (await ownerGit.DoAsync(result, "log", "--format=%s")).Split('\n');
+        Assert.Equal(names.Append("ortak").Order(StringComparer.Ordinal), subjects.Order(StringComparer.Ordinal));
+        var branches = await ownerGit.DoAsync(result, "ls-remote", "--heads", "origin");
+        Assert.All(names, name => Assert.Contains("refs/heads/" + name, branches));
+        await app.AssertIntactAsync(repo);
+    }
+
+    [Fact]
     public async Task One_of_two_simultaneous_pushes_wins()
     {
         var (owner, repo) = await NewRepoAsync();
