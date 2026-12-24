@@ -299,7 +299,7 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 
 **Tags:** The newest 500 tags with name, commit, message and time, each with links to the commit, the files and a zip file. A tag that marks no commit is listed without links. The commit list shows the names of up to three tags at a commit.
 
-- The zip file is made by git when asked and never stored. Its files are in a folder named after the repository and the branch, tag or commit.
+- The zip file is made by git when asked and never stored. Its files are in a folder named after the repository and the branch, tag or commit. Files marked `export-ignore` in `.gitattributes` are left out, as git does.
 - Tags are made, moved and deleted with git only.
 
 ### 7.1 Search
@@ -459,7 +459,7 @@ Tests connect a real `git` client to the running application.
 32. After a force push that removed commits, a deleted branch or a moved tag, and after `git gc --prune=now`, one click brings the old commits back. Without the permission for such a push there is no button, and a hand-crafted request gets `403`.
 33. A client with an access token lists over MCP exactly the repositories the token opens in git, and reads files, commits, changes and line origins there. The official C# client connects in each served revision.
 34. A search in all branches finds a text that only another branch has, names each branch that has it, and finds texts with signs that are special in patterns or options. Commits are found by their messages and ids, but not those that were taken back.
-35. Tags with and without a message, inside each other and on things other than commits are listed correctly, and the zip file of a tag has exactly the files of its commit.
+35. Tags with and without a message, inside each other and on things other than commits are listed correctly, and the zip file of a tag has exactly the files of its commit, without those marked `export-ignore`.
 
 ## 11. Left to the developer
 
