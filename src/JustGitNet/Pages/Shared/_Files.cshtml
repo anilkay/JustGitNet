@@ -1,3 +1,4 @@
+@using JustGitNet.Code
 @model IReadOnlyList<FileDiff>
 @foreach (var file in Model)
 {
@@ -20,9 +21,10 @@
         </summary>
         @if (file.Lines.Count > 0)
         {
+            var coloured = DiffHighlighter.ToHtml(file);
             <div class="diff-scroll" tabindex="0" role="region" aria-label="@file.Path değişiklikleri">
                 <table class="diff">
-                    @foreach (var line in file.Lines)
+                    @foreach (var (index, line) in file.Lines.Index())
                     {
                         @if (line.Kind == DiffLineKind.Note)
                         {
@@ -30,7 +32,7 @@
                         }
                         else
                         {
-                            <tr class="@(line.Kind switch { DiffLineKind.Added => "added", DiffLineKind.Removed => "removed", _ => null })"><td class="number">@line.Old</td><td class="number">@line.New</td><td class="sign">@(line.Kind switch { DiffLineKind.Added => "+", DiffLineKind.Removed => "−", _ => "" })</td><td>@line.Text</td></tr>
+                            <tr class="@(line.Kind switch { DiffLineKind.Added => "added", DiffLineKind.Removed => "removed", _ => null })"><td class="number">@line.Old</td><td class="number">@line.New</td><td class="sign">@(line.Kind switch { DiffLineKind.Added => "+", DiffLineKind.Removed => "−", _ => "" })</td><td>@if (coloured is not null) {@Html.Raw(coloured[index])} else {@line.Text}</td></tr>
                         }
                     }
                 </table>
