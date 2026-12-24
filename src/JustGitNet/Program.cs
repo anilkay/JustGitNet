@@ -4,6 +4,7 @@ using System.Text.Unicode;
 using JustGitNet;
 using JustGitNet.Access;
 using JustGitNet.Accounts;
+using JustGitNet.Backup;
 using JustGitNet.Data;
 using JustGitNet.Git;
 using JustGitNet.Learning;
@@ -55,6 +56,7 @@ services.AddSingleton(TimeProvider.System);
 services.AddSingleton<GitRunner>();
 services.AddSingleton<GitReader>();
 services.AddSingleton<FileReader>();
+services.AddSingleton<BackupService>();
 services.AddSingleton<LoginThrottle>();
 services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 services.AddScoped<AccountService>();
@@ -79,6 +81,14 @@ services.AddRazorPages(pages =>
 services.Configure<WebEncoderOptions>(encoder => encoder.TextEncoderSettings = new TextEncoderSettings(UnicodeRanges.All));
 
 var app = builder.Build();
+if (BackupCommands.Handles(args))
+{
+    // Before the data folder is prepared: a restore needs it empty, and a backup must not make a new one in the wrong place.
+    Console.OutputEncoding = Encoding.UTF8;
+    return await BackupCommands.RunAsync(
+        args, app.Services, Console.OpenStandardInput, () => Console.IsOutputRedirected ? Console.OpenStandardOutput() : null, Console.Error);
+}
+
 await Startup.InitializeAsync(app.Services);
 
 if (isAdminCommand)

@@ -17,7 +17,7 @@ public class AppFixture : IAsyncLifetime
     private readonly ConcurrentDictionary<string, string> _tokens = [];
     private Factory? _factory;
 
-    public string DataPath { get; } = Path.Combine(Path.GetTempPath(), "justgitnet-tests", Guid.NewGuid().ToString("N"));
+    public string DataPath { get; init; } = Path.Combine(Path.GetTempPath(), "justgitnet-tests", Guid.NewGuid().ToString("N"));
 
     public Uri BaseAddress => _factory!.ClientOptions.BaseAddress;
 

@@ -180,9 +180,27 @@ Git asks every time unless a credential helper remembers the token, for example
 
 ## Backup
 
-Stop the application, copy the data folder (`/data`) and start it again. A copy made while it is running may be
-inconsistent. The folder contains password hashes, hashes of access tokens and session keys, so keep copies as safe as
-the server itself.
+One command writes users, permissions and all repositories into one file. The application goes on working meanwhile:
+
+```
+podman exec justgitnet JustGitNet admin backup - > justgitnet-backup.tar.gz
+```
+
+Leave out `-t`, which would damage the file. The exit code is 0 only if everything is in it, so a scheduled job can tell. If
+git cannot read a repository, the others are still saved and the command names the broken one.
+
+To restore, begin with a new, empty volume. Data that is already there is never overwritten:
+
+```
+podman run --rm -i -v justgitnet-new:/data ghcr.io/anilkay/justgitnet admin restore - < justgitnet-backup.tar.gz
+```
+
+Then start the application with that volume. Passwords and access tokens work as before; everyone logs in again, because the
+backup leaves out the session keys. A token revoked or a user disabled after the backup was made is valid again.
+
+The file holds the code, password hashes and hashes of access tokens, so keep it as safe as the server itself. It is an
+ordinary `tar.gz` with a [git bundle](https://git-scm.com/docs/git-bundle) of each repository: `git clone 1.bundle` opens
+one without JustGitNet. Try a restore now and then; a backup that was never restored is only a hope.
 
 ## Run from source
 

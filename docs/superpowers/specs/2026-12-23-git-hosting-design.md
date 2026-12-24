@@ -301,7 +301,14 @@ justgitnet-data/
 - `BranchRule`: Id, RepositoryId, Pattern; (RepositoryId, Pattern) unique
 - `BranchRuleUser`: BranchRuleId, UserId, CanForce; (BranchRuleId, UserId) unique
 
-**Backup:** Stop the application and copy the data folder (the `/data` volume in the container). A copy taken while it is running may be inconsistent.
+**Backup:** `JustGitNet admin backup <file>` writes one `tar.gz` while the application is running; `-` means the standard output. `JustGitNet admin restore <file>` fills an empty data folder from it.
+
+- The file holds a consistent copy of the database (`app.db`), a git bundle of each repository with all its refs (`repos/{id}.bundle`) and, last, `manifest.json`: format, time, and each repository's default branch, number of refs and state. Without the manifest a backup is incomplete.
+- The database is copied first. Repositories created later are not in the backup; those deleted meanwhile are taken out of the copy.
+- **[Decision]** The session keys are left out. Whoever finds a backup could make a session of an admin with them. After a restore everyone logs in again.
+- A repository git cannot read does not stop the backup. It is reported, the exit code is 1, and a restore makes an empty repository in its place.
+- A restore refuses a data folder that holds anything, a damaged or incomplete file, and a file from a newer version. It takes only the names listed above from the file, and moves nothing into place before everything has been checked. An older backup gets the current tables.
+- A file written by the application itself is readable only by its owner, never replaces another one, and gets its name when it is complete.
 
 **Settings:** Data folder, git path, maximum push size, public address, trusted proxy networks.
 
@@ -398,6 +405,7 @@ Tests connect a real `git` client to the running application.
 28. The missing commits are those `git cherry` names, with the same marks. The cherry-pick preview shows the same files, line counts and conflicts as a real `git cherry-pick`, and leaves the repository's folder unchanged.
 29. Folders, file contents, stations and the origin of each line match `git ls-tree`, `git show`, `git log` and `git blame`, also for file names that look like options, patterns or HTML.
 30. A pushed file cannot put a tag or a script into any page, and a download of it never opens as a page.
+31. A backup made during pushes restores to a server with the same refs, default branches, users, tokens, permissions and rules, and every repository passes `git fsck`. A damaged file restores nothing.
 
 ## 11. Left to the developer
 

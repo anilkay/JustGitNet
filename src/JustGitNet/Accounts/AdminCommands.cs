@@ -5,13 +5,16 @@ using Microsoft.Extensions.Options;
 
 namespace JustGitNet.Accounts;
 
-/// <summary>Commands run on the server itself: creating the first admin and recovering a lost password.</summary>
+/// <summary>Commands run on the server itself: creating the first admin and recovering a lost password. Backups have their own.</summary>
 public static class AdminCommands
 {
     private const string Usage = """
         Kullanım:
           JustGitNet admin create <kullanıcı adı>          Yönetici oluşturur.
           JustGitNet admin reset-password <kullanıcı adı>  Kullanıcının şifresini değiştirir.
+          JustGitNet admin backup <dosya>                  Kullanıcıları ve repoları tek dosyaya yedekler.
+          JustGitNet admin restore <dosya>                 Yedeği boş bir veri klasörüne geri yükler.
+        Dosya yerine - yazılırsa yedek standart çıkışa yazılır ya da standart girişten okunur.
         """;
 
     public static async Task<int> RunAsync(

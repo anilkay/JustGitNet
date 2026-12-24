@@ -112,4 +112,14 @@ start
 git clone -q "$REMOTE" "$WORK/second"
 [ "$(git -C "$WORK/first" rev-parse HEAD)" = "$(git -C "$WORK/second" rev-parse HEAD)" ] || fail "the commit was lost"
 
+step "restores a backup made while running"
+"$ENGINE" exec "$NAME" JustGitNet admin backup - > "$WORK/backup.tar.gz"
+"$ENGINE" rm -f "$NAME" >/dev/null
+"$ENGINE" volume rm "$NAME" >/dev/null
+"$ENGINE" run --rm -i -v "$NAME:/data" "$IMAGE" admin restore - < "$WORK/backup.tar.gz"
+if "$ENGINE" run --rm -i -v "$NAME:/data" "$IMAGE" admin restore - < "$WORK/backup.tar.gz" 2>/dev/null; then fail "a restore overwrote data"; fi
+start
+git clone -q "$REMOTE" "$WORK/third"
+[ "$(git -C "$WORK/first" rev-parse HEAD)" = "$(git -C "$WORK/third" rev-parse HEAD)" ] || fail "the backup lost the commit"
+
 step "OK"
