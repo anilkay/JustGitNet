@@ -11,6 +11,7 @@ It is meant for a small team that wants its code on its own server:
 - rules for who may push to which branch, including branches that do not exist yet
 - force pushes and branch deletion only for those an admin allows
 - a record of who pushed what and when, with a button that undoes a force push or a deletion for 90 days
+- read access for agents over MCP, limited to what their token opens
 - a teaching mode that explains each page, for those new to git
 - one container and one data folder; no database server, no internet access needed
 
@@ -179,6 +180,22 @@ else has to reset it, the tokens are deleted.
 
 Git asks every time unless a credential helper remembers the token, for example
 `git config --global credential.helper cache` on Linux or Git Credential Manager on Windows.
+
+## Agents
+
+Agents such as Claude Code can read the repositories over the [Model Context Protocol](https://modelcontextprotocol.io) at
+`/mcp`, with the same access tokens as git:
+
+```
+claude mcp add --transport http justgitnet https://git.example.com/mcp --header "Authorization: Bearer jgn_..."
+```
+
+They can list repositories, branches, folders and commits, read files, see what a commit changed, and find which commit a
+line came from. Nothing can be changed there. But the token works in git as well, so an agent that can run git could push
+with it. If it must not, create the token as a user who has only read access.
+
+What an agent reads was written by whoever may push. A file can contain text that tries to give it orders; the server says
+so to the agent, but cannot prevent it from listening.
 
 ## When someone pushes the wrong thing
 

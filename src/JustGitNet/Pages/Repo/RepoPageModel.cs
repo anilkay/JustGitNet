@@ -19,8 +19,7 @@ public abstract class RepoPageModel(AccessService access, RepoService repos, Git
 
     public string FullName => $"{Access.Repo.Owner.Username}/{Access.Repo.Name}";
 
-    public string CloneUrl =>
-        $"{(string.IsNullOrWhiteSpace(options.Value.PublicUrl) ? $"{Request.Scheme}://{Request.Host}" : options.Value.PublicUrl.Trim().TrimEnd('/'))}{Path}.git";
+    public string CloneUrl => $"{options.Value.AddressFor(Request)}{Path}.git";
 
     protected GitReader Reader => reader;
 

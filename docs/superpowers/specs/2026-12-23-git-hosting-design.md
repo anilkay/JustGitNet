@@ -15,6 +15,7 @@ A git-only hosting application that lets a small team keep its code on its own s
 - Authorization per repository and per branch
 - `clone`, `fetch` and `push` over HTTP(S)
 - A small web interface showing commit history, what a commit changed, files with their history, branches, and what a merge or a cherry-pick would change
+- Read access for agents over MCP
 - Help for those new to git: short lessons on the pages and a personal line of first steps
 - Running as a single container with no external dependencies
 
@@ -25,7 +26,7 @@ A git-only hosting application that lets a small team keep its code on its own s
 - SSH, Git LFS, two-factor authentication, external login (OAuth/LDAP)
 - Open registration, sending email, publicly readable hosted repositories
 - Renaming a repository or transferring its ownership
-- A general-purpose REST API
+- A general-purpose REST API; writing over MCP
 
 Tags can be pushed and are stored, but the interface does not show them.
 
@@ -62,7 +63,7 @@ Tags can be pushed and are stored, but the interface does not show them.
 
 ### Access tokens
 
-Git uses HTTP Basic with the username and an **access token**. The password works on the web pages only, and tokens work in git only.
+Git uses HTTP Basic with the username and an **access token**. The password works on the web pages only, and tokens work in git and for agents (section 6.1) only.
 
 - Users create and revoke their own tokens on `/account`. Each has a name, such as the device it is for. Nobody else sees them, admins included.
 - A token is `jgn_` followed by 40 random letters and digits. It is shown once, right after its creation; only its SHA-256 hash is stored.
@@ -173,6 +174,19 @@ Git's "smart HTTP" protocol:
 - ASP.NET Core's default 30 MB limit is raised for `git-receive-pack`. **[Decision]** The limit is configurable and defaults to 2 GB. It also applies to the size after decompression.
 - `git` is started without a shell, with an argument list. If the client disconnects, the process is terminated.
 - No hooks run in hosted repositories.
+
+### 6.1 Agents (MCP)
+
+`POST /mcp` speaks the Model Context Protocol over Streamable HTTP. There are no sessions and no streams: each request gets one JSON answer.
+
+- Served are revision 2026-07-28, where every request says its version, and 2025-11-25 and 2025-06-18, which begin with `initialize`. For 2026-07-28 the headers must say the same as the body.
+- The client sends an access token as `Authorization: Bearer`. It opens the same repositories as in git; others look like missing ones. The web session is not accepted. A request with an `Origin` other than the server's own gets `403`.
+- **[Decision]** Reading only. The tools are `list_repositories`, `list_branches`, `list_files`, `read_file`, `list_commits`, `show_commit` and `find_line_origins`. Changes go through git, where the branch rules, the force check and the record of pushes are.
+- A branch must be one from the list and a commit must be a full id that a branch or tag leads to, as on the pages. No text from an agent reaches git as an option, pattern or revision.
+- Answers are plain text of at most about 60,000 characters. A longer one ends with how to get the rest. A wrong argument gets an answer that says what to do instead.
+- A user gets at most 300 requests a minute and 4 at the same time over all tokens; beyond that the answer is `429`.
+- **[Decision]** Tool names, descriptions and answers are English, unlike the pages, because models read them. The server tells the agent to treat contents as data and not as instructions.
+- **[Decision]** The protocol is implemented here and not with a library. The part needed is small.
 
 ## 7. Interface
 
@@ -289,6 +303,7 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 | Repository management | Creation, deletion, access |
 | Git runner | Starting `git` safely, streaming, cancellation |
 | Git HTTP endpoints | Section 6 |
+| MCP | Section 6.1; asks the same readers as the pages |
 | Git reader | Producing commit and branch lists, the graph and changes from `git log` / `git for-each-ref` / `git diff-tree` output, missing commits from `git log --cherry-mark`, previews of merges and cherry-picks from `git merge-tree`, and a file's line from `git log` and `git blame` |
 | File reader | Folders and files from `git ls-tree` / `git cat-file` |
 | Push log | The record of pushes, keeping old commits, undoing |
@@ -422,6 +437,7 @@ Tests connect a real `git` client to the running application.
 30. A pushed file cannot put a tag or a script into any page, and a download of it never opens as a page.
 31. A backup made during pushes restores to a server with the same refs, default branches, users, tokens, permissions and rules, and every repository passes `git fsck`. A damaged file restores nothing.
 32. After a force push that removed commits, a deleted branch or a moved tag, and after `git gc --prune=now`, one click brings the old commits back. Without the permission for such a push there is no button, and a hand-crafted request gets `403`.
+33. A client with an access token lists over MCP exactly the repositories the token opens in git, and reads files, commits, changes and line origins there. The official C# client connects in each served revision.
 
 ## 11. Left to the developer
 

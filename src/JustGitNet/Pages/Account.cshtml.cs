@@ -3,15 +3,19 @@ using JustGitNet.Access;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
 using JustGitNet.Learning;
+using JustGitNet.Mcp;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace JustGitNet.Pages;
 
 public sealed class AccountModel(
-    AccountService accounts, AccessTokenService tokens, AccessService access, AppDbContext db, Journey journey) : PageModel
+    AccountService accounts, AccessTokenService tokens, AccessService access, AppDbContext db, Journey journey, IOptions<AppOptions> options) : PageModel
 {
+    public string McpUrl => options.Value.AddressFor(Request) + McpEndpoints.Path;
+
     [BindProperty]
     public string? Current { get; set; }
 

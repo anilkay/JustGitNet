@@ -156,6 +156,23 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
             .ToList();
     }
 
+    /// <summary>What there is to say about commits whose ids were taken from git.</summary>
+    public async Task<IReadOnlyDictionary<string, CommitInfo>> DescribeAsync(string repoPath, IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        const int fields = 4;
+        if (ids.Count == 0)
+        {
+            return new Dictionary<string, CommitInfo>();
+        }
+
+        var result = await git.RunAsync(
+            ["--git-dir", repoPath, "log", "-z", "--no-walk=unsorted", "--format=%H%x00%an%x00%ct%x00%s", "--stdin"], ct, MaxFieldLength, input: string.Concat(ids.Select(id => id + "\n")));
+        return result.ExitCode != 0
+            ? throw new InvalidOperationException($"git log failed: {result.Error.Trim()}")
+            : result.Output.Split('\0').Chunk(fields).Where(f => f.Length == fields)
+                .ToDictionary(f => f[0], f => new CommitInfo(f[0], Shorten(f[1]), ParseTime(f[2]), Shorten(f[3])));
+    }
+
     /// <summary>
     /// For each of the first lines of a file, the id of the commit it came with, as "git blame" finds it. The commit must be
     /// an id taken from git, and have the file.

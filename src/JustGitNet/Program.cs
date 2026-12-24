@@ -8,6 +8,7 @@ using JustGitNet.Backup;
 using JustGitNet.Data;
 using JustGitNet.Git;
 using JustGitNet.Learning;
+using JustGitNet.Mcp;
 using JustGitNet.Repos;
 using JustGitNet.Web;
 using Microsoft.AspNetCore.DataProtection;
@@ -67,6 +68,9 @@ services.AddScoped<RepoService>();
 services.AddScoped<PushLog>();
 services.AddScoped<Journey>();
 services.AddScoped<GitHttpHandler>();
+services.AddSingleton<McpLimiter>();
+services.AddScoped<McpTools>();
+services.AddScoped<McpHandler>();
 
 services.AddSessions();
 services.AddAntiforgery(antiforgery => antiforgery.Cookie.Name = "justgitnet-form");
@@ -110,8 +114,8 @@ app.UseExceptionHandler("/error/500");
 app.UseStatusCodePagesWithReExecute("/error/{0}");
 app.Use((context, next) =>
 {
-    // git shows the status code itself; an HTML page would only get in its way.
-    if (context.Request.Path.Value!.Contains(".git/", StringComparison.OrdinalIgnoreCase)
+    // git and agents read the status code itself; an HTML page would only get in their way.
+    if ((context.Request.Path.Value!.Contains(".git/", StringComparison.OrdinalIgnoreCase) || context.Request.Path.StartsWithSegments(McpEndpoints.Path))
         && context.Features.Get<IStatusCodePagesFeature>() is { } statusPages)
     {
         statusPages.Enabled = false;
@@ -134,6 +138,7 @@ app.UseAuthorization();
 app.MapGet("/health", async (AppDbContext db, CancellationToken ct) =>
     await db.Database.CanConnectAsync(ct) ? Results.Ok() : Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
 app.MapGitHttp();
+app.MapMcp();
 app.MapRazorPages();
 
 app.Run();

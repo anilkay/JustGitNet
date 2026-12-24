@@ -18,6 +18,10 @@ public sealed class AppOptions
     /// <summary>Base of the clone addresses shown to users. When empty, it is taken from the request.</summary>
     public string? PublicUrl { get; set; }
 
+    /// <summary>The address users see, without a slash at the end.</summary>
+    public string AddressFor(HttpRequest request) =>
+        string.IsNullOrWhiteSpace(PublicUrl) ? $"{request.Scheme}://{request.Host}" : PublicUrl.Trim().TrimEnd('/');
+
     /// <summary>Networks whose forwarded headers are believed. Empty means loopback and private networks.</summary>
     public string[] TrustedProxyNetworks { get; set; } = [];
 

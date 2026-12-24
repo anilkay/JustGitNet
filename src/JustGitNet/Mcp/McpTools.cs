@@ -1,0 +1,468 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using JustGitNet.Access;
+using JustGitNet.Accounts;
+using JustGitNet.Code;
+using JustGitNet.Git;
+using JustGitNet.Repos;
+
+namespace JustGitNet.Mcp;
+
+/// <summary>
+/// What agents can ask. Every answer comes from the same places as the pages, and none of them changes anything. All of them
+/// are limited in length: an agent pays for each word, and can ask for the next part.
+/// </summary>
+public sealed class McpTools(AccessService access, RepoService repos, GitReader reader, FileReader files)
+{
+    /// <summary>About what clients accept in one answer.</summary>
+    public const int MaxLength = 60_000;
+
+    private const int MaxLineLength = 2000;
+    private const int DefaultLines = 500;
+    private const int CommitsPerPage = 50;
+
+    private sealed record Argument(string Name, string Description, bool IsNumber = false, bool IsRequired = false);
+
+    private sealed record Tool(string Name, string Title, string Description, Func<McpTools, Call, Task<string>> Run, params Argument[] Arguments);
+
+    /// <summary>Tells the agent what to do differently. It is an answer, not a failure of the server.</summary>
+    private sealed class Refusal(string message) : Exception(message);
+
+    private static readonly Argument Repository = new("repository", "\"owner/name\", as list_repositories prints it.", IsRequired: true);
+    private static readonly Argument Ref = new("ref", "A branch name or a full 40-character commit id. The default branch if left out.");
+    private static readonly Argument FilePath = new("path", "Path of the file from the top of the repository, such as src/app.cs.", IsRequired: true);
+    private static readonly Argument StartLine = new("start_line", "First line, counted from 1. 1 if left out.", IsNumber: true);
+    private static readonly Argument LineCount = new("line_count", "How many lines. 500 if left out.", IsNumber: true);
+
+    private static readonly Tool[] All =
+    [
+        new("list_repositories", "List repositories", "Lists the repositories this token may read, with your access and the time of the last push. Start here.",
+            (tools, call) => tools.ListRepositoriesAsync(call)),
+        new("list_branches", "List branches", "Lists the branches of a repository with their last commit, the default branch first.",
+            (tools, call) => tools.ListBranchesAsync(call), Repository),
+        new("list_files", "List files", "Lists one folder of a repository: folders end with a slash, files have their size in bytes. It does not go into subfolders.",
+            (tools, call) => tools.ListFilesAsync(call), Repository, new("path", "The folder. The top folder if left out."), Ref),
+        new("read_file", "Read a file", "Reads a text file with line numbers. Long files come in parts.",
+            (tools, call) => tools.ReadFileAsync(call), Repository, FilePath, Ref, StartLine, LineCount),
+        new("list_commits", "List commits", "Lists commits, newest first: id, date, author and first line of the message. With a path, only those that changed that file or folder.",
+            (tools, call) => tools.ListCommitsAsync(call), Repository, Ref,
+            new("path", "Only commits that changed this file or folder. The newest 50 are listed."),
+            new("page", "Page of 50 commits, counted from 1. Not together with path.", IsNumber: true)),
+        new("show_commit", "Show a commit", "Shows a commit's whole message and what it changed. A merge is compared with its first parent.",
+            (tools, call) => tools.ShowCommitAsync(call), Repository,
+            new("commit", "Full 40-character id, or a branch name for its last commit.", IsRequired: true),
+            new("path", "Show the changes of this file only.")),
+        new("find_line_origins", "Find where lines came from", "Tells for the lines of a file which commit each came with, like git blame. Use show_commit on an id to see why.",
+            (tools, call) => tools.FindLineOriginsAsync(call), Repository, FilePath, Ref, StartLine, LineCount),
+    ];
+
+    public static JsonArray Describe() => new([.. All.Select(tool => new JsonObject
+    {
+        ["name"] = tool.Name,
+        ["title"] = tool.Title,
+        ["description"] = tool.Description,
+        ["inputSchema"] = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject(tool.Arguments.Select(a => KeyValuePair.Create<string, JsonNode?>(a.Name, a.IsNumber
+                ? new JsonObject { ["type"] = "integer", ["minimum"] = 1, ["description"] = a.Description }
+                : new JsonObject { ["type"] = "string", ["description"] = a.Description }))),
+            ["required"] = new JsonArray([.. tool.Arguments.Where(a => a.IsRequired).Select(a => JsonValue.Create(a.Name))]),
+            ["additionalProperties"] = false,
+        },
+        ["annotations"] = new JsonObject { ["readOnlyHint"] = true, ["destructiveHint"] = false, ["idempotentHint"] = true, ["openWorldHint"] = false },
+    })]);
+
+    public async Task<(string Text, bool IsError)> CallAsync(TokenLogin login, string name, JsonElement arguments, CancellationToken ct)
+    {
+        var tool = All.FirstOrDefault(t => t.Name == name) ?? throw new McpException($"Unknown tool. There are: {string.Join(", ", All.Select(t => t.Name))}.");
+        try
+        {
+            return (await tool.Run(this, new Call(login, ReadArguments(tool, arguments), ct)), IsError: false);
+        }
+        catch (Refusal refusal)
+        {
+            return (refusal.Message, IsError: true);
+        }
+    }
+
+    // ---- Arguments ----
+
+    private sealed record Call(TokenLogin Login, IReadOnlyDictionary<string, object> Arguments, CancellationToken Ct)
+    {
+        public string? Text(string name) => Arguments.GetValueOrDefault(name) as string;
+
+        public int Number(string name, int ifMissing) => Arguments.GetValueOrDefault(name) as int? ?? ifMissing;
+    }
+
+    private static Dictionary<string, object> ReadArguments(Tool tool, JsonElement given)
+    {
+        var values = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (given.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null or JsonValueKind.Object))
+        {
+            throw new Refusal("The arguments must be an object.");
+        }
+
+        foreach (var property in given.ValueKind == JsonValueKind.Object ? given.EnumerateObject().ToList() : [])
+        {
+            if (tool.Arguments.FirstOrDefault(a => a.Name == property.Name) is not { } argument)
+            {
+                throw new Refusal($"{tool.Name} has no such argument. It takes: {string.Join(", ", tool.Arguments.Select(a => a.Name))}.");
+            }
+
+            if (property.Value.ValueKind == JsonValueKind.Null)
+            {
+                continue;
+            }
+
+            if (argument.IsNumber)
+            {
+                // Some models write 5 as 5.0 or "5".
+                var text = property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : property.Value.GetRawText();
+                values[argument.Name] = decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number)
+                    && number >= 1 && number <= int.MaxValue && number == decimal.Truncate(number)
+                        ? (int)number
+                        : throw new Refusal($"{argument.Name} must be a whole number from 1.");
+            }
+            else if (property.Value.ValueKind != JsonValueKind.String)
+            {
+                throw new Refusal($"{argument.Name} must be a text.");
+            }
+            else if (property.Value.GetString() is { Length: > 0 } text)
+            {
+                values[argument.Name] = text.Contains('\0') ? throw new Refusal($"{argument.Name} has a character that is not allowed.") : text;
+            }
+        }
+
+        return tool.Arguments.FirstOrDefault(a => a.IsRequired && !values.ContainsKey(a.Name)) is { } missing
+            ? throw new Refusal($"{missing.Name} is required. {missing.Description}")
+            : values;
+    }
+
+    /// <summary>The repository, which is not found either if the user or this token may not open it.</summary>
+    private async Task<(string Path, RepoAccess Access)> OpenAsync(Call call)
+    {
+        var parts = call.Text("repository")!.Split('/');
+        if (parts.Length == 2 && await access.FindAsync(call.Login.User, parts[0], parts[1], call.Ct) is { } found && call.Login.Covers(found.Repo))
+        {
+            return (repos.PathOf(found.Repo.Id), found);
+        }
+
+        throw new Refusal("There is no such repository, or this token may not open it. list_repositories prints those it may.");
+    }
+
+    /// <summary>Only a branch from the list and a commit that is found are accepted, so no text from an agent becomes one.</summary>
+    private async Task<(string Id, string Name)> FindCommitAsync(string path, string? name, CancellationToken ct)
+    {
+        var branches = await reader.ListBranchesAsync(path, ct);
+        if (branches.Count == 0)
+        {
+            throw new Refusal("This repository is still empty.");
+        }
+
+        if (name is null)
+        {
+            return (branches[0].Tip, branches[0].Name);
+        }
+
+        return branches.FirstOrDefault(b => b.Name == name) is { } branch ? (branch.Tip, branch.Name)
+            : await reader.FindCommitAsync(path, name, ct) is { } commit ? (commit.Info.Id, commit.Info.Id)
+            : throw new Refusal("There is no such branch, and no commit with this full id on any branch. list_branches and list_commits print them.");
+    }
+
+    private async Task<(TreeEntry Entry, string Commit, string Name, string Path)> FindFileAsync(Call call)
+    {
+        var (path, _) = await OpenAsync(call);
+        var (commit, name) = await FindCommitAsync(path, call.Text("ref"), call.Ct);
+        return await files.FindAsync(path, commit, call.Text("path")!.Trim('/'), call.Ct) switch
+        {
+            null => throw new Refusal($"There is no such file on {name}. list_files prints what is in a folder; names are case-sensitive."),
+            { Kind: EntryKind.Folder } => throw new Refusal("This is a folder. Use list_files for it."),
+            { Kind: EntryKind.Module } => throw new Refusal("This is a submodule: a commit of another repository, whose files are not here."),
+            var entry => (entry, commit, name, path),
+        };
+    }
+
+    // ---- The tools ----
+
+    private async Task<string> ListRepositoriesAsync(Call call)
+    {
+        var list = (await access.ListAsync(call.Login.User, call.Ct)).Where(a => call.Login.Covers(a.Repo)).ToList();
+        if (list.Count == 0)
+        {
+            return "This token opens no repository.";
+        }
+
+        var answer = new Answer();
+        foreach (var item in list)
+        {
+            var level = item.Level switch { RepoLevel.Full => "full access", RepoLevel.Write => "read and write", _ => "read only" };
+            if (!answer.Add($"{item.Repo.Owner.Username}/{item.Repo.Name}  ({level}, {(item.Repo.LastPushAt is { } pushed ? $"last push {Time(pushed)}" : "nothing pushed yet")})"))
+            {
+                break;
+            }
+        }
+
+        return answer.End("the rest is not listed");
+    }
+
+    private async Task<string> ListBranchesAsync(Call call)
+    {
+        var (path, _) = await OpenAsync(call);
+        var branches = await reader.ListBranchesAsync(path, call.Ct);
+        if (branches.Count == 0)
+        {
+            return "This repository is still empty.";
+        }
+
+        var answer = new Answer();
+        foreach (var branch in branches)
+        {
+            if (!answer.Add($"{branch.Name}{(branch.IsDefault ? "  (default)" : "")}  {branch.Tip}  {Time(branch.CommittedAt)}  {branch.Subject}"))
+            {
+                break;
+            }
+        }
+
+        return answer.End("the branches that changed longest ago are not listed");
+    }
+
+    private async Task<string> ListFilesAsync(Call call)
+    {
+        var (path, _) = await OpenAsync(call);
+        var (commit, name) = await FindCommitAsync(path, call.Text("ref"), call.Ct);
+        var wanted = call.Text("path")?.Trim('/') ?? "";
+        if (await files.FindAsync(path, commit, wanted is "." ? "" : wanted, call.Ct) is not { } folder)
+        {
+            throw new Refusal($"There is no such folder on {name}. Names are case-sensitive.");
+        }
+
+        if (folder.Kind != EntryKind.Folder)
+        {
+            throw new Refusal("This is not a folder. Use read_file for files.");
+        }
+
+        var content = await files.ListAsync(path, folder, call.Ct);
+        var answer = new Answer();
+        answer.Add($"{(folder.Path.Length == 0 ? "Top folder" : folder.Path + "/")} on {name}, {content.Items.Count} entries:");
+        foreach (var item in content.Items)
+        {
+            var line = item.Kind switch
+            {
+                EntryKind.Folder => $"{item.Path}/",
+                EntryKind.Module => $"{item.Path}  (submodule at {item.Id})",
+                EntryKind.Link => $"{item.Path}  (symbolic link)",
+                _ => string.Create(CultureInfo.InvariantCulture, $"{item.Path}  {item.Size}"),
+            };
+            if (!answer.Add(line))
+            {
+                break;
+            }
+        }
+
+        return answer.End($"a folder shows at most {FileReader.MaxEntries} entries; clone the repository for the rest", content.IsCut);
+    }
+
+    private async Task<string> ReadFileAsync(Call call)
+    {
+        var (entry, commit, name, path) = await FindFileAsync(call);
+        var content = await files.ReadAsync(path, entry, call.Ct);
+        if (content.IsBinary)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{entry.Path} is a binary file of {entry.Size} bytes.");
+        }
+
+        if (content.Lines.Count == 0)
+        {
+            return $"{entry.Path} is empty.";
+        }
+
+        var (start, end) = Range(call, content.Lines.Count);
+        var what = entry.Kind == EntryKind.Link ? "symbolic link, its content is where it leads" : Language.Of(entry.Name, content.Lines[0])?.Name ?? "text";
+        var answer = new Answer();
+        answer.Add($"{entry.Path} on {name} (commit {commit}), {what}, {(content.IsCut ? "more than " : "")}{content.Lines.Count} lines. Line number, tab, text:");
+        var next = start;
+        while (next <= end && answer.Add(string.Create(CultureInfo.InvariantCulture, $"{next}\t{content.Lines[next - 1]}")))
+        {
+            next++;
+        }
+
+        return next <= content.Lines.Count
+            ? answer.End($"continue with start_line {next}", isCut: true)
+            : answer.End($"only the first {FileReader.MaxLines} lines or 1 MB of a file can be read here; clone the repository for the rest", content.IsCut);
+    }
+
+    private async Task<string> ListCommitsAsync(Call call)
+    {
+        var (path, _) = await OpenAsync(call);
+        var (commit, name) = await FindCommitAsync(path, call.Text("ref"), call.Ct);
+        IReadOnlyList<CommitInfo> commits;
+        string? rest = null;
+        if (call.Text("path")?.Trim('/') is { Length: > 0 } file)
+        {
+            if (call.Arguments.ContainsKey("page"))
+            {
+                throw new Refusal("page and path do not go together.");
+            }
+
+            commits = await reader.ListChangesAsync(path, commit, file, CommitsPerPage + 1, call.Ct);
+            rest = commits.Count > CommitsPerPage ? "there are older ones; ask again with the last id as ref" : null;
+            commits = [.. commits.Take(CommitsPerPage)];
+        }
+        else
+        {
+            var page = call.Number("page", 1);
+            var found = await reader.ListCommitsAsync(path, commit, page, CommitsPerPage, call.Ct);
+            commits = found.Items;
+            rest = found.HasNext ? $"continue with page {page + 1}" : null;
+        }
+
+        if (commits.Count == 0)
+        {
+            return $"No commits found on {name}.";
+        }
+
+        var answer = new Answer();
+        foreach (var item in commits)
+        {
+            answer.Add(Line(item));
+        }
+
+        return answer.End(rest ?? "", rest is not null);
+    }
+
+    private async Task<string> ShowCommitAsync(Call call)
+    {
+        var (path, _) = await OpenAsync(call);
+        var (id, _) = await FindCommitAsync(path, call.Text("commit"), call.Ct);
+        var commit = (await reader.FindCommitAsync(path, id, call.Ct))!;
+        var diff = await reader.ReadDiffAsync(path, commit, call.Ct);
+        var shown = diff.Files;
+        if (call.Text("path")?.Trim('/') is { Length: > 0 } file)
+        {
+            shown = [.. diff.Files.Where(f => f.Path == file || f.OldPath == file)];
+            if (shown.Count == 0)
+            {
+                throw new Refusal(diff.IsCut ? "This commit changed too much to show all of it, and this file is not in the shown part." : "This commit did not change this file.");
+            }
+        }
+
+        var answer = new Answer();
+        answer.Add($"commit {commit.Info.Id}");
+        answer.Add($"parents {(commit.Parents.Count == 0 ? "none, this is a first commit" : string.Join(' ', commit.Parents))}");
+        answer.Add($"author {commit.Info.Author}, {Time(commit.Info.CommittedAt)}");
+        answer.Add("");
+        answer.Add(commit.Info.Subject);
+        if (commit.Body.Length > 0)
+        {
+            answer.Add("");
+            _ = commit.Body.Split('\n').All(answer.Add);
+        }
+
+        answer.Add("");
+        answer.Add(string.Create(CultureInfo.InvariantCulture, $"{diff.FileCount} files changed, {diff.Added} lines added, {diff.Removed} removed"));
+        foreach (var item in shown)
+        {
+            var from = item.OldPath is { } old && old != item.Path ? $" (from {old})" : "";
+            if (!answer.Add("") || !answer.Add($"=== {item.Path}{from}: {item.Change.ToString().ToLowerInvariant()}{(item.IsBinary ? ", binary" : $", +{item.Added} -{item.Removed}")}"))
+            {
+                break;
+            }
+
+            foreach (var line in item.Lines)
+            {
+                var mark = line.Kind switch { DiffLineKind.Added => "+", DiffLineKind.Removed => "-", DiffLineKind.Context => " ", _ => "" };
+                if (!answer.Add(mark + line.Text))
+                {
+                    break;
+                }
+            }
+
+            if (item.IsCut)
+            {
+                answer.Add("(more changes in this file are not shown)");
+            }
+        }
+
+        return answer.End("this is not everything; pass path to see one file", diff.IsCut && call.Text("path") is null);
+    }
+
+    private async Task<string> FindLineOriginsAsync(Call call)
+    {
+        var (entry, commit, name, path) = await FindFileAsync(call);
+        var content = await files.ReadAsync(path, entry, call.Ct);
+        if (content.IsBinary || content.Lines.Count == 0)
+        {
+            return $"{entry.Path} is {(content.IsBinary ? "a binary file" : "empty")}.";
+        }
+
+        var (start, end) = Range(call, content.Lines.Count);
+        var origins = await reader.FindOriginsAsync(path, commit, entry.Path, end, call.Ct);
+        var commits = await reader.DescribeAsync(path, [.. origins.Skip(start - 1).OfType<string>().Distinct()], call.Ct);
+        var answer = new Answer();
+        answer.Add($"{entry.Path} on {name}, lines {start}-{end} of {content.Lines.Count}. Lines, then the commit they came with:");
+        for (int from = start, to; from <= end; from = to + 1)
+        {
+            for (to = from; to < end && origins[to] == origins[from - 1]; to++)
+            {
+            }
+
+            if (!answer.Add($"{from}-{to}  {(origins[from - 1] is { } id && commits.TryGetValue(id, out var info) ? Line(info) : "unknown")}"))
+            {
+                return answer.End($"continue with start_line {from}");
+            }
+        }
+
+        return answer.End($"continue with start_line {end + 1}", isCut: end < content.Lines.Count);
+    }
+
+    // ---- Text ----
+
+    private static (int Start, int End) Range(Call call, int count)
+    {
+        var start = call.Number("start_line", 1);
+        return start <= count
+            ? (start, (int)Math.Min(start - 1L + call.Number("line_count", DefaultLines), count))
+            : throw new Refusal($"The file has only {count} lines{(count == FileReader.MaxLines ? " that can be read here" : "")}.");
+    }
+
+    private static string Line(CommitInfo commit) => $"{commit.Id}  {Time(commit.CommittedAt)}  {commit.Author}: {(commit.Subject.Length > 0 ? commit.Subject : "(no message)")}";
+
+    private static string Time(DateTimeOffset time) => time.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
+
+    /// <summary>Lines up to the greatest length. What does not fit is left out, and the end says so.</summary>
+    private sealed class Answer
+    {
+        private readonly StringBuilder _text = new();
+        private bool _isFull;
+
+        /// <summary>False if there is no more room.</summary>
+        public bool Add(string line)
+        {
+            if (line.Length > MaxLineLength)
+            {
+                line = line[..(char.IsHighSurrogate(line[MaxLineLength - 1]) ? MaxLineLength - 1 : MaxLineLength)] + "… (line cut)";
+            }
+
+            _isFull |= _text.Length + line.Length + 1 > MaxLength;
+            if (!_isFull)
+            {
+                _text.Append(line).Append('\n');
+            }
+
+            return !_isFull;
+        }
+
+        public string End(string rest, bool isCut = false)
+        {
+            if (_isFull || isCut)
+            {
+                _text.Append("\n(truncated: ").Append(rest).Append(")\n");
+            }
+
+            return _text.ToString().TrimEnd('\n');
+        }
+    }
+}

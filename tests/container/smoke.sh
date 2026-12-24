@@ -112,6 +112,12 @@ start
 git clone -q "$REMOTE" "$WORK/second"
 [ "$(git -C "$WORK/first" rev-parse HEAD)" = "$(git -C "$WORK/second" rev-parse HEAD)" ] || fail "the commit was lost"
 
+step "answers an agent"
+ask() { curl -sS --fail-with-body "$URL/mcp" -H "Authorization: Bearer $1" -H "Content-Type: application/json" -d "$2"; }
+READ='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_file","arguments":{"repository":"ali/proje","path":"oku.txt"}}}'
+ask "$ACCESS" "$READ" | grep -q 'merhaba' || fail "an agent cannot read a file"
+if ask "jgn_wrong" "$READ" >/dev/null 2>&1; then fail "an agent got in without a token"; fi
+
 step "undoes a force push"
 LOST=$(git -C "$WORK/first" rev-parse main)
 git -C "$WORK/first" push -q --force origin "$(git -C "$WORK/first" commit-tree -m "Yanlış" "main^{tree}"):refs/heads/main"

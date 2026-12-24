@@ -74,6 +74,17 @@
     </form>
     <p id="token-hint" class="hint">Token, yetkilerinizden fazlasını vermez. "Tüm repolar" sonradan erişeceğiniz repoları da kapsar.</p>
 </section>
+<section class="card" id="agents">
+    <h2>Agent bağla (MCP)</h2>
+    <p class="muted">Claude gibi bir agent repolarınızı buradan okuyabilir: dosyalar, commit'ler, değişiklikler ve bir satırın hangi commit'ten geldiği. Bu adresten hiçbir şey değiştiremez.</p>
+    <div class="clone">
+        <code>@Model.McpUrl</code>
+        <button type="button" class="secondary small js-only" data-copy="@Model.McpUrl" aria-label="MCP adresini kopyala">Kopyala</button>
+    </div>
+    <p>Claude Code için, <code>TOKEN</code> yerine yukarıda açtığınız token'ı yazın:</p>
+    <pre><code>claude mcp add --transport http justgitnet @Model.McpUrl --header "Authorization: Bearer TOKEN"</code></pre>
+    <p class="hint">Agent'a ayrı bir token açın ve onu tek bir repoyla sınırlayın. Aynı token git'te de geçerlidir: push yapamasın istiyorsanız token'ı, repoda yalnızca okuma yetkisi olan bir kullanıcıyla açın.</p>
+</section>
 <div class="card">
     <h2>Şifre değiştir</h2>
     <partial name="_Message" model="Model.Error" />

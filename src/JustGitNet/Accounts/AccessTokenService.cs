@@ -13,8 +13,7 @@ public sealed record TokenLogin(User User, int? RepositoryId)
 }
 
 /// <summary>
-/// Tokens that users create for themselves. They are the only thing git accepts, and git is the only thing
-/// they open. Attempts are not limited: a token cannot be guessed, and no password is checked here.
+/// Tokens that users create for themselves. They are the only thing git and agents may use, and open nothing else. Attempts are not limited: a token cannot be guessed, and no password is checked here.
 /// </summary>
 public sealed class AccessTokenService(AppDbContext db, AccessService access, TimeProvider time, ILogger<AccessTokenService> logger)
 {
@@ -75,13 +74,19 @@ public sealed class AccessTokenService(AppDbContext db, AccessService access, Ti
     }
 
     /// <summary>Null unless the token belongs to an active user with this name.</summary>
-    public async Task<TokenLogin?> LoginAsync(string username, string token, CancellationToken ct = default)
+    public Task<TokenLogin?> LoginAsync(string username, string token, CancellationToken ct = default) =>
+        LoginAsync(token, db.Users.Where(u => u.Username == username), ct);
+
+    /// <summary>Null unless the token belongs to an active user. For protocols that do not send a name.</summary>
+    public Task<TokenLogin?> LoginAsync(string token, CancellationToken ct = default) => LoginAsync(token, db.Users, ct);
+
+    private async Task<TokenLogin?> LoginAsync(string token, IQueryable<User> users, CancellationToken ct)
     {
         // A fast hash is enough: unlike a password, a token is too random to guess.
         var hash = HashOf(token);
         var found = await db.AccessTokens.AsNoTracking()
             .Where(t => t.Hash == hash)
-            .Join(db.Users.Where(u => u.Username == username && u.IsActive), t => t.UserId, u => u.Id, (Token, User) => new { Token, User })
+            .Join(users.Where(u => u.IsActive), t => t.UserId, u => u.Id, (Token, User) => new { Token, User })
             .SingleOrDefaultAsync(ct);
         if (found is null)
         {
