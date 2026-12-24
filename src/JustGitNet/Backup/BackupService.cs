@@ -195,13 +195,14 @@ public sealed partial class BackupService(IOptions<AppOptions> options, GitRunne
             await using var tar = new TarReader(gzip, leaveOpen: true);
             while (await tar.GetNextEntryAsync(cancellationToken: ct) is { } entry)
             {
-                // Only the names a backup has, so that no file can end up anywhere else.
-                if (entry.EntryType != TarEntryType.RegularFile || !EntryPattern().IsMatch(entry.Name))
+                // Only the names a backup has, each of them once, so that no file can end up anywhere else.
+                var path = Path.Combine(folder, Path.GetFileName(entry.Name));
+                if (entry.EntryType != TarEntryType.RegularFile || !EntryPattern().IsMatch(entry.Name) || File.Exists(path))
                 {
                     throw Broken();
                 }
 
-                await using var file = new FileStream(Path.Combine(folder, Path.GetFileName(entry.Name)), FileMode.CreateNew);
+                await using var file = new FileStream(path, FileMode.CreateNew);
                 if (entry.DataStream is { } data)
                 {
                     await data.CopyToAsync(file, ct);
@@ -216,8 +217,7 @@ public sealed partial class BackupService(IOptions<AppOptions> options, GitRunne
             // The checksum is at the very end.
             await gzip.CopyToAsync(Stream.Null, ct);
         }
-        catch (Exception error) when (error is InvalidDataException or EndOfStreamException or FormatException or ArgumentException
-            || (error is IOException && error.HResult == unchecked((int)0x80070050)))
+        catch (Exception error) when (error is InvalidDataException or EndOfStreamException or FormatException or ArgumentException)
         {
             throw Broken(error);
         }
