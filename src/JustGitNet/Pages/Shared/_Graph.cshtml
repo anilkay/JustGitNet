@@ -1,21 +1,33 @@
 @model (GraphRow Row, int Lanes)
 @{
+    // A map of lines and stations. Lanes change at 45 degrees next to the dot, however tall the row is:
+    // the inner drawings start in its middle, so what is in them can be measured from there.
     const int Step = 16;
     const int Colors = 6;
     int X(int lane) => lane * Step + Step / 2;
+    int Bend(GraphLine line) => Math.Min(Math.Abs(line.From - line.To) * Step, 24);
+    var dot = Model.Row.Lane;
 }
-@* Heights are percentages, so the lines meet between rows of any height. *@
 <span class="graph" aria-hidden="true"><svg width="@(Model.Lanes * Step)">
     @foreach (var line in Model.Row.Lines)
     {
-        if (line.Above)
+        var bend = Bend(line);
+        if (line.From == line.To)
         {
-            <line class="lane-@(line.From % Colors)" x1="@X(line.From)" y1="-1" x2="@X(line.To)" y2="50%"></line>
+            <line class="lane-@(line.From % Colors)" x1="@X(line.From)" y1="@(line.Above ? "-1" : "50%")" x2="@X(line.To)" y2="@(line.Above ? "50%" : "100%")"></line>
+        }
+        else if (line.Above)
+        {
+            <svg y="-@bend" height="50%"><line class="lane-@(line.From % Colors)" x1="@X(line.From)" y1="@(bend - 1)" x2="@X(line.From)" y2="100%"></line></svg>
+            <svg y="50%" height="50%"><line class="lane-@(line.From % Colors)" x1="@X(line.From)" y1="-@bend" x2="@X(line.To)" y2="0"></line></svg>
         }
         else
         {
-            <line class="lane-@(line.To % Colors)" x1="@X(line.From)" y1="50%" x2="@X(line.To)" y2="100%"></line>
+            <svg y="50%" height="50%">
+                <line class="lane-@(line.To % Colors)" x1="@X(line.From)" y1="0" x2="@X(line.To)" y2="@bend"></line>
+                <line class="lane-@(line.To % Colors)" x1="@X(line.To)" y1="@bend" x2="@X(line.To)" y2="100%"></line>
+            </svg>
         }
     }
-    <circle class="lane-@(Model.Row.Lane % Colors) @(Model.Row.IsMerge ? "merge" : null)" cx="@X(Model.Row.Lane)" cy="50%" r="@(Model.Row.IsMerge ? 5 : 6)"></circle>
+    <circle class="lane-@(dot % Colors) @(Model.Row.IsMerge ? "merge" : null)" cx="@X(dot)" cy="50%" r="@(Model.Row.IsMerge ? 6 : 5)"></circle>
 </svg></span>

@@ -152,7 +152,7 @@ Git's "smart HTTP" protocol:
 
 ## 7. Interface
 
-Plain, server-rendered pages. The interface language is Turkish. JavaScript is used only for the copy button, branch selection and the theme button. **[Decision]** The light/dark theme follows the device until the user switches it with the button in the header; the browser remembers the choice. Pages are readable on a phone.
+Plain, server-rendered pages. The interface language is Turkish. JavaScript is used only for the copy button, branch selection and the theme button. **[Decision]** The light/dark theme follows the device until the user switches it with the button in the header; the browser remembers the choice. **[Decision]** The look follows a transit map: branches are lines, commits are stations, the tabs of a repository are stops on a line. No fonts are loaded; headings use a road-sign typeface where the device has one. Pages are readable on a phone.
 
 | Page | Content |
 |---|---|
@@ -180,7 +180,7 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 
 - Commits of the selected branch, newest first, 50 per page.
 - Each row shows the short hash (the full hash can be copied), the first line of the message, the author name and the commit time.
-- Beside the rows, lines and dots show the graph: where branches left and where they were merged. A merge is a ring. The lines continue across pages. **[Decision]** At most 12 lines run side by side, and the graph is left out more than 10,000 commits down.
+- Beside the rows, lines and dots show the graph: where branches left and where they were merged. A merge is a larger, dark ring. The lines continue across pages. **[Decision]** At most 12 lines run side by side, and the graph is left out more than 10,000 commits down.
 - The first line of the message opens the commit.
 - The author name is shown as written in the commit. Git does not verify it, so it is not matched to accounts.
 - The branch comes from `?branch=` in the address. Only a branch that really exists in the repository is accepted; otherwise `404`.

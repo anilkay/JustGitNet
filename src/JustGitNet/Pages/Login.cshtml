@@ -5,7 +5,19 @@
     ViewData["MainClass"] = "narrow centered";
 }
 <div class="card">
-    <h1 class="brand large"><img src="~/favicon.svg" alt="" width="32" height="32">JustGitNet</h1>
+    <svg class="lines" viewBox="0 0 420 92" aria-hidden="true">
+        <path class="lane-2" d="M6 82H150L186 46"></path>
+        <path class="lane-1" d="M6 10H230L266 46"></path>
+        <path class="lane-0" d="M6 46H402"></path>
+        <circle class="lane-1" cx="96" cy="10" r="7"></circle>
+        <circle class="lane-1" cx="176" cy="10" r="7"></circle>
+        <circle class="lane-2" cx="62" cy="82" r="7"></circle>
+        <circle class="lane-2" cx="126" cy="82" r="7"></circle>
+        <circle class="lane-0" cx="96" cy="46" r="7"></circle>
+        <circle class="lane-0" cx="326" cy="46" r="7"></circle>
+        <circle class="end" cx="402" cy="46" r="11"></circle>
+    </svg>
+    <h1 class="brand large"><img src="~/favicon.svg" alt="" width="32" height="32"><span>JustGitNet</span></h1>
     @if (Model.NeedsFirstAdmin)
     {
         <div class="message">
