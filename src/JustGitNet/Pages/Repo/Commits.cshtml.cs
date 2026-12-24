@@ -13,7 +13,7 @@ public sealed class CommitsModel(AccessService access, RepoService repos, GitRea
     /// <summary>The branch shown, or null while the repository is empty.</summary>
     public BranchInfo? Branch { get; private set; }
 
-    public CommitPage Commits { get; private set; } = new([], HasNext: false);
+    public CommitPage Commits { get; private set; } = new([], HasNext: false, []);
 
     public int PageNumber { get; private set; } = 1;
 

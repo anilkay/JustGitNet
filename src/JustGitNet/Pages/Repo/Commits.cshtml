@@ -38,16 +38,23 @@ else
     }
     else
     {
+        var lanes = 1 + Model.Commits.Graph.SelectMany(row => row.Lines).Select(line => Math.Max(line.From, line.To)).DefaultIfEmpty().Max();
         <ol class="card rows commits">
-            @foreach (var commit in Model.Commits.Items)
+            @foreach (var (index, commit) in Model.Commits.Items.Index())
             {
                 <li>
-                    <span class="subject">@(commit.Subject.Length > 0 ? commit.Subject : "(mesaj yok)")</span>
-                    <span class="meta muted">
-                        <button type="button" class="hash" data-copy="@commit.Id" title="@commit.Id" aria-label="@commit.Id[..7], tam kimliği kopyala">@commit.Id[..7]</button>
-                        <span class="author">@commit.Author</span>
-                        <partial name="_Time" model="commit.CommittedAt" />
-                    </span>
+                    @if (index < Model.Commits.Graph.Count)
+                    {
+                        <partial name="_Graph" model="(Model.Commits.Graph[index], lanes)" />
+                    }
+                    <div class="commit">
+                        <span class="subject">@(commit.Subject.Length > 0 ? commit.Subject : "(mesaj yok)")</span>
+                        <span class="meta muted">
+                            <button type="button" class="hash" data-copy="@commit.Id" title="@commit.Id" aria-label="@commit.Id[..7], tam kimliği kopyala">@commit.Id[..7]</button>
+                            <span class="author">@commit.Author</span>
+                            <partial name="_Time" model="commit.CommittedAt" />
+                        </span>
+                    </div>
                 </li>
             }
         </ol>

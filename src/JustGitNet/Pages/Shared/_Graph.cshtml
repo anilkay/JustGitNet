@@ -1,0 +1,21 @@
+@model (GraphRow Row, int Lanes)
+@{
+    const int Step = 16;
+    const int Colors = 6;
+    int X(int lane) => lane * Step + Step / 2;
+}
+@* Heights are percentages, so the lines meet between rows of any height. *@
+<svg class="graph" width="@(Model.Lanes * Step)" aria-hidden="true">
+    @foreach (var line in Model.Row.Lines)
+    {
+        if (line.Above)
+        {
+            <line class="lane-@(line.From % Colors)" x1="@X(line.From)" y1="-1" x2="@X(line.To)" y2="50%"></line>
+        }
+        else
+        {
+            <line class="lane-@(line.To % Colors)" x1="@X(line.From)" y1="50%" x2="@X(line.To)" y2="100%"></line>
+        }
+    }
+    <circle class="lane-@(Model.Row.Lane % Colors) @(Model.Row.IsMerge ? "merge" : null)" cx="@X(Model.Row.Lane)" cy="50%" r="@(Model.Row.IsMerge ? 5 : 6)"></circle>
+</svg>

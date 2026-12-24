@@ -116,6 +116,8 @@ public class RepoPagesTests(HistoryApp app) : IClassFixture<HistoryApp>
         var first = await app.Browser.GetTextAsync("/ali/proje?branch=uzun");
         Assert.Contains("/ali/proje?branch=uzun&page=2", first);
         Assert.Contains("commit 11", first);
+        Assert.Equal(50, first.Split("<svg ").Length - 1);
+        Assert.DoesNotContain("style=", first); // The page's own security policy would ignore it.
         Assert.DoesNotContain("commit 10", first);
 
         var second = await app.Browser.GetTextAsync("/ali/proje?branch=uzun&page=2");

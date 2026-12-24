@@ -73,6 +73,41 @@ public class GitReaderTests(AppFixture app) : IClassFixture<AppFixture>, IDispos
     }
 
     [Fact]
+    public async Task Graph_goes_on_across_pages()
+    {
+        var work = await NewRepoAsync();
+        await ImportAsync(work,
+            Commit("main", 1_700_000_001, "a") + Commit("yan", 1_700_000_002, "b", "from refs/heads/main\n")
+            + Commit("main", 1_700_000_003, "c") + Commit("main", 1_700_000_004, "d", "merge refs/heads/yan\n"));
+        var path = Path.Combine(work, ".git");
+        var tip = await _git.DoAsync(work, "rev-parse", "main");
+
+        var whole = (await Reader.ListCommitsAsync(path, tip, 1)).Graph;
+        Assert.Equal([0, 0, 1, 0], whole.Select(row => row.Lane));
+        Assert.Equal([true, false, false, false], whole.Select(row => row.IsMerge));
+
+        // The second page knows that a line comes in from the first one.
+        var second = (await Reader.ListCommitsAsync(path, tip, 2, pageSize: 2)).Graph;
+        Assert.Equal(2, second.Count);
+        Assert.Equal(whole.Skip(2).SelectMany(row => row.Lines), second.SelectMany(row => row.Lines));
+    }
+
+    [Fact]
+    public async Task Graph_is_left_out_far_down_the_history()
+    {
+        var work = await NewRepoAsync();
+        var count = GitReader.MaxGraphDepth + 2;
+        await ImportAsync(work, string.Concat(Enumerable.Range(1, count).Select(i => Commit("main", 1_700_000_000 + i, "x"))));
+        var path = Path.Combine(work, ".git");
+        var tip = await _git.DoAsync(work, "rev-parse", "main");
+
+        Assert.Single((await Reader.ListCommitsAsync(path, tip, GitReader.MaxGraphDepth + 1, pageSize: 1)).Graph);
+        var beyond = await Reader.ListCommitsAsync(path, tip, GitReader.MaxGraphDepth + 2, pageSize: 1);
+        Assert.Single(beyond.Items);
+        Assert.Empty(beyond.Graph);
+    }
+
+    [Fact]
     public async Task Absurd_page_is_empty()
     {
         var work = await NewRepoAsync();

@@ -6,7 +6,8 @@ public sealed record BranchInfo(string Name, string Tip, string Subject, DateTim
 
 public sealed record CommitInfo(string Id, string Author, DateTimeOffset CommittedAt, string Subject);
 
-public sealed record CommitPage(IReadOnlyList<CommitInfo> Items, bool HasNext);
+/// <summary>Graph has a row for each item, or none when the page is too far down to draw it.</summary>
+public sealed record CommitPage(IReadOnlyList<CommitInfo> Items, bool HasNext, IReadOnlyList<GraphRow> Graph);
 
 /// <summary>Reads what the pages show from a repository.</summary>
 public sealed class GitReader(GitRunner git)
@@ -18,6 +19,9 @@ public sealed class GitReader(GitRunner git)
 
     // The first line of a message, or a name, can be as long as its author likes.
     private const int MaxTextLength = 200;
+
+    /// <summary>Drawing a page needs everything above it, so it stops at some depth.</summary>
+    public const int MaxGraphDepth = 10_000;
 
     // As long as the longest ref name a push may contain.
     private const int MaxFieldLength = 1024;
@@ -47,20 +51,42 @@ public sealed class GitReader(GitRunner git)
         var skip = (page - 1L) * pageSize;
         if (skip > int.MaxValue)
         {
-            return new CommitPage([], HasNext: false);
+            return new CommitPage([], HasNext: false, []);
         }
 
         // One more than needed tells whether another page follows.
-        const int fields = 4;
+        const int fields = 5;
         var output = await RunAsync(
-            repoPath, ct, "log", "-z", "--format=%H%x00%an%x00%ct%x00%s", Invariant($"--skip={skip}"), Invariant($"-n{pageSize + 1}"), tip, "--");
-        var commits = output.Split('\0')
-            .Chunk(fields)
-            .Where(f => f.Length == fields)
-            .Select(f => new CommitInfo(f[0], Shorten(f[1]), ParseTime(f[2]), Shorten(f[3])))
+            repoPath, ct, "log", "-z", "--format=%H%x00%P%x00%an%x00%ct%x00%s", Invariant($"--skip={skip}"), Invariant($"-n{pageSize + 1}"), tip, "--");
+        var rows = output.Split('\0').Chunk(fields).Where(f => f.Length == fields).ToList();
+        var commits = rows.Take(pageSize)
+            .Select(f => new CommitInfo(f[0], Shorten(f[2]), ParseTime(f[3]), Shorten(f[4])))
             .ToList();
-        return new CommitPage(commits.Take(pageSize).ToList(), HasNext: commits.Count > pageSize);
+        var links = rows.Take(pageSize).Select(f => ParseLink(f[0], f[1]));
+        return new CommitPage(commits, HasNext: rows.Count > pageSize, await DrawAsync(repoPath, tip, (int)skip, links, ct));
     }
+
+    private async Task<IReadOnlyList<GraphRow>> DrawAsync(
+        string repoPath, string tip, int skip, IEnumerable<CommitLink> page, CancellationToken ct)
+    {
+        if (skip > MaxGraphDepth)
+        {
+            return [];
+        }
+
+        // The lines that enter the page come from the commits above it.
+        var above = skip == 0
+            ? []
+            : (await RunAsync(repoPath, ct, "log", "--format=%H %P", Invariant($"-n{skip}"), tip, "--"))
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.Split(' ', 2))
+                .Select(f => ParseLink(f[0], f[1]));
+        return CommitGraph.Draw(above.Concat(page)).Skip(skip).ToList();
+    }
+
+    // Of a merge with very many parents the last id may be cut.
+    private static CommitLink ParseLink(string id, string parents) =>
+        new(id, parents.Split(' ').Where(parent => parent.Length == id.Length).ToList());
 
     /// <summary>
     /// Points HEAD at an existing branch if its own does not exist. Without this, a repository whose
