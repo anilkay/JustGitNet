@@ -1,0 +1,87 @@
+@page "/{owner}/{repo}/pulls"
+@using JustGitNet.Repos
+@model PullsModel
+@{
+    ViewData["Title"] = $"PR'lar · {Model.FullName}";
+    ViewData["Tab"] = "pulls";
+}
+<partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>PR nedir?</h2>
+    <p>PR (pull request), "şu branch'i şuna merge edelim mi?" sorusudur. Merge edilmeden önce herkes değişikliğe bakar, yorum yazar, onaylar ya da düzeltme ister. Başka yerlerde adı <strong>merge request</strong>'tir.</p>
+    <pre><code>git switch -c yeni-is
+git push -u origin yeni-is</code></pre>
+</aside>
+<div class="list-head">
+    <nav class="views" aria-label="PR'lar">
+        @foreach (var (state, _, name) in PullsModel.Lists)
+        {
+            <a href="@Model.LinkToList(state)" aria-current="@(state == Model.State ? "page" : null)">@name</a>
+        }
+    </nav>
+    @if (PullService.CanTalk(Model.Access) && Model.Branches.Count > 1)
+    {
+        <a class="button" href="@Model.Path/pulls/new">Yeni PR</a>
+    }
+</div>
+@if (Model.Items.Count == 0)
+{
+    <div class="card empty">
+        @if (Model.PageNumber > 1)
+        {
+            <h2>Bu sayfada PR yok</h2>
+            <p><a href="@Model.LinkToList(Model.State)">İlk sayfaya dön</a></p>
+        }
+        else if (Model.State == PullState.Open)
+        {
+            <h2>Açık PR yok</h2>
+            <p class="muted">@(Model.Branches.Count > 1 ? "Bir branch'i merge etmeden önce başkalarına göstermek için PR açın." : "PR açmak için repoda en az iki branch olmalı.")</p>
+        }
+        else
+        {
+            <h2>@(Model.State == PullState.Merged ? "Merge edilmiş PR yok" : "Kapatılmış PR yok")</h2>
+        }
+    </div>
+}
+else
+{
+    <ul class="card rows">
+        @foreach (var item in Model.Items)
+        {
+            var pull = item.Pull;
+            <li>
+                <partial name="_PullMark" model="pull.State" />
+                <a class="row-title" href="@Model.Path/pulls/@pull.Number">@pull.Title</a>
+                @if (item.Objections > 0)
+                {
+                    <span class="tag danger">değişiklik istendi</span>
+                }
+                else if (item.Approvals > 0)
+                {
+                    <span class="tag good">@item.Approvals onay</span>
+                }
+                @if (item.Comments > 0)
+                {
+                    <span class="tag">@item.Comments yorum</span>
+                }
+                <span class="row-end muted"><partial name="_Time" model="pull.EndedAt ?? pull.CreatedAt" /></span>
+                <span class="row-detail muted pull-line">
+                    <span>#@pull.Number</span>
+                    <partial name="_Avatar" model="pull.Author.Username" />
+                    <span>@pull.Author.Username</span>
+                    <partial name="_PullRoute" model="pull" />
+                </span>
+            </li>
+        }
+    </ul>
+    <nav class="pager" aria-label="Sayfalar">
+        @if (Model.PageNumber > 1)
+        {
+            <a class="button secondary" href="@Model.LinkToList(Model.State, Model.PageNumber - 1)" rel="prev">← Daha yeni</a>
+        }
+        @if (Model.HasNext)
+        {
+            <a class="button secondary next" href="@Model.LinkToList(Model.State, Model.PageNumber + 1)" rel="next">Daha eski →</a>
+        }
+    </nav>
+}

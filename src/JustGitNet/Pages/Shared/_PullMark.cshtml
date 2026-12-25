@@ -1,0 +1,20 @@
+@model PullState
+@{ var (name, text) = Model switch { PullState.Open => ("open", "Açık"), PullState.Merged => ("merged", "Merge edildi"), _ => ("closed", "Kapatıldı") }; }
+<svg class="pull-mark @name" viewBox="0 0 24 24" width="22" height="22" role="img" aria-label="@text">
+    <title>@text</title>
+    @switch (Model)
+    {
+        case PullState.Merged:
+            <path d="M7 3v18M17 5v3c0 5-10 3-10 9" />
+            <circle cx="17" cy="5" r="2.5" /><circle cx="7" cy="19" r="2.5" class="end" />
+            break;
+        case PullState.Open:
+            <path d="M7 3v18M17 21v-7c0-3-1-4-4-4" />
+            <circle cx="17" cy="19" r="2.5" /><circle cx="7" cy="5" r="2.5" />
+            break;
+        default:
+            <path d="M7 3v18M14 6l6 6M20 6l-6 6" />
+            <circle cx="7" cy="5" r="2.5" /><circle cx="7" cy="19" r="2.5" />
+            break;
+    }
+</svg>

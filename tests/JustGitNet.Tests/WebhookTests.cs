@@ -139,6 +139,23 @@ public partial class WebhookTests(OutsideFixture app) : IClassFixture<OutsideFix
     }
 
     [Fact]
+    public async Task What_happened_before_a_webhook_was_added_is_not_told()
+    {
+        // The server is busy, so the push waits in the queue until the webhook is there.
+        var free = new TaskCompletionSource();
+        app.Services.GetRequiredService<JobQueue>().Add($"push:{_repo.Id}", async (_, _) =>
+        {
+            await free.Task;
+            return null;
+        });
+        await _git.DoAsync(_work, "push", "--quiet", "origin", "main");
+        await AddAsync(_receiver.Url);
+        free.SetResult();
+        await _git.DoAsync(_work, "push", "--quiet", "origin", "main:dev");
+        Assert.Equal("refs/heads/dev", (await NextAsync()).GetProperty("ref").GetString());
+    }
+
+    [Fact]
     public async Task Failing_receiver_gets_new_attempts_in_order()
     {
         await AddAsync(_receiver.Url);

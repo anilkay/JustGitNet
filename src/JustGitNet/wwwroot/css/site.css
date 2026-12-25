@@ -88,11 +88,12 @@ main.centered { padding-top: min(14vh, 8rem); }
 /* Forms */
 label { display: block; font-size: .9375rem; font-weight: 550; margin: 1rem 0 .375rem; }
 form > label:first-of-type { margin-top: 0; }
-input, select {
+input, select, textarea {
     width: 100%; min-height: 2.75rem; padding: .5rem .75rem; font: inherit; color: inherit;
     background: var(--surface); border: 1px solid var(--control-border); border-radius: 6px;
 }
-input:focus-visible, select:focus-visible { outline-offset: 0; border-radius: 6px; }
+textarea { display: block; min-height: 6rem; resize: vertical; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: 0; border-radius: 6px; }
 
 button, .button {
     display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 2.75rem; padding: .5rem 1rem;
@@ -134,6 +135,8 @@ main > .message { margin-bottom: 0; }
 .tag { padding: .1rem .5rem; font-size: .8125rem; color: var(--muted); background: var(--surface-2); border-radius: 4px; white-space: nowrap; }
 .tag.accent { color: var(--accent); }
 .tag.danger { color: var(--danger); background: var(--danger-bg); }
+.tag.good { color: var(--success); background: var(--success-bg); }
+a.tag:hover { text-decoration: underline; }
 .row-detail { flex-basis: 100%; font-size: .9375rem; overflow-wrap: anywhere; }
 .disk { font-size: 1.125rem; margin: 0; }
 .disk.low strong { color: var(--danger); }
@@ -354,6 +357,57 @@ kbd { min-width: 1.75rem; padding: .125rem .5rem; text-align: center; font: .875
 .log > li { padding-block: .625rem; }
 .log .avatar { align-self: flex-start; }
 .log-text { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+
+/* Pull requests */
+.list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; }
+.pull-mark { flex: none; fill: none; stroke: var(--mark); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.pull-mark circle { fill: var(--surface); }
+.pull-mark .end { fill: var(--mark); }
+.pull-mark.open, .pull-state.open { --mark: var(--success); }
+.pull-mark.merged, .pull-state.merged { --mark: light-dark(#7a3ff2, #c3a1ff); }
+.pull-mark.closed, .pull-state.closed { --mark: var(--danger); }
+.pull-line { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .625rem; }
+.rows > li > .pull-mark ~ .pull-line { padding-left: 2.125rem; }
+.route { overflow-wrap: anywhere; }
+.route code { padding: .1rem .4rem; background: var(--surface-2); border-radius: 4px; }
+.pull-head { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); }
+.pull-head > h2 { margin: 0; font-size: 1.5rem; }
+.pull-head > h2 .muted { font-weight: 400; }
+.pull-state { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; }
+.pull-state > strong { margin-right: .5rem; color: var(--mark); }
+.pull-head > .markdown { padding: 1rem 0 0; }
+.edit > summary { width: fit-content; }
+.edit[open] > form { margin-top: 1rem; }
+.commits-of { padding: 0; }
+.commits-of > summary { padding: .875rem 1.25rem; }
+.commits-of > ul { border-top: 1px solid var(--border); }
+.commits-of li { padding-block: .625rem; }
+.commits-of .row-name { flex: 1 1 100%; font-weight: 550; color: inherit; text-decoration: none; }
+.commits-of a.row-name:hover { color: var(--accent); text-decoration: underline; }
+/* What was said is a line too: each entry is a stop on it. */
+.talk { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin: 0; padding: 0; list-style: none; }
+.talk::before { content: ""; position: absolute; top: .5rem; bottom: .5rem; left: 1.875rem; border-left: 4px solid var(--border); }
+.talk > li { position: relative; padding: 0 1.25rem; border: 1px solid transparent; }
+.talk > .card { padding: .75rem 1.25rem; border-color: var(--border); }
+.talk-head { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .625rem; font-size: .9375rem; }
+.talk-head form { margin-left: auto; }
+.talk .markdown { padding: .625rem 0 .25rem; border: 0; }
+.deed.good { color: var(--success); }
+.deed.danger { color: var(--danger); }
+.deed.accent { color: var(--accent); }
+.buttons { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+.merge-box { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); }
+.merge-box > * { margin: 0; }
+.merge-box pre { margin-top: .75rem; }
+.reviews { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; padding: 0; list-style: none; }
+.reviews li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.ways { margin: 0; padding: 0; border: 0; }
+.ways legend { padding: 0; font-weight: 550; }
+.ways label { display: flex; align-items: flex-start; gap: .625rem; margin: .625rem 0 0; font-weight: 400; }
+.ways input { flex: none; width: 1.25rem; height: 1.25rem; min-height: 0; margin: .15rem 0 0; accent-color: var(--accent-fill); }
+.ways .muted { display: block; font-size: .875rem; }
+.ways + .check { margin-top: 1rem; }
+.close-pull > button[type=submit] { margin-top: 0; }
 
 /* Numbers of a repository */
 .numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 1rem; margin: 0; }

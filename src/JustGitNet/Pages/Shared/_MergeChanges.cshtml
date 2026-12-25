@@ -1,0 +1,25 @@
+@model MergePreview
+@* The files a merge would change. Nothing if there is nothing to merge. *@
+@{ var to = (string)ViewData["To"]!; }
+@if (Model.Ahead > 0 && Model.IsRelated)
+{
+    <div>
+        <p class="diff-total"><strong>@Model.Diff.FileCount dosya değişir</strong> <span class="plus">+@Model.Diff.Added</span> <span class="minus">−@Model.Diff.Removed</span></p>
+        <p class="hint">
+            @to branch'ine @Model.Ahead commit gelir.
+            @if (Model.Behind > 0)
+            {
+                <text>@to, ayrıldıklarından beri @Model.Behind commit ilerlemiş; o değişiklikler burada görünmez.</text>
+            }
+            @if (Model.Diff.FileCount == 0)
+            {
+                <text>Dosyalar aynı kalır: bu değişiklikler orada zaten var.</text>
+            }
+        </p>
+    </div>
+    <partial name="_Files" model="Model.Diff.Files" />
+    @if (Model.Diff.IsCut)
+    {
+        <div class="message"><p>Değişiklik çok büyük olduğu için tamamı gösterilmiyor. Hepsini görmek için repoyu clone'layıp merge'i kendi bilgisayarınızda deneyin.</p></div>
+    }
+}

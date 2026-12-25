@@ -8,8 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace JustGitNet.Outside;
 
 /// <summary>
-/// Writes what a webhook receives. The names are those of GitHub's "push" event, because most programs that wait for a push
-/// already understand them.
+/// Writes what a webhook receives. The names are those of GitHub's "push" and "pull_request" events, because most programs
+/// that wait for them already understand those.
 /// </summary>
 public sealed class WebhookPayloads(AppDbContext db, GitRunner git, RepoService repos)
 {
@@ -52,6 +52,43 @@ public sealed class WebhookPayloads(AppDbContext db, GitRunner git, RepoService 
                 Compare = $"{url}/pushes",
                 Commits = commits,
                 HeadCommit = commits.Count > 0 ? commits[^1] : null,
+            },
+            Json);
+    }
+
+    /// <summary>Null if the pull request is gone together with its repository.</summary>
+    public async Task<string?> WritePullAsync(int repoId, string username, string address, int number, string action, CancellationToken ct)
+    {
+        if (await DescribeAsync(repoId, address, ct) is not var (repository, url, _)
+            || await db.PullRequests.AsNoTracking().Include(p => p.Author).SingleOrDefaultAsync(p => p.RepositoryId == repoId && p.Number == number, ct) is not { } pull)
+        {
+            return null;
+        }
+
+        async Task<string?> TipAsync(string branch) =>
+            await git.RunAsync(["--git-dir", repos.PathOf(repoId), "rev-parse", "--verify", "--quiet", "--end-of-options", $"refs/heads/{branch}"], ct) is { ExitCode: 0 } found
+                ? found.Output.Trim() : null;
+
+        return JsonSerializer.Serialize(
+            new
+            {
+                Action = action,
+                Number = number,
+                PullRequest = new
+                {
+                    pull.Number,
+                    pull.Title,
+                    Body = pull.Description,
+                    State = pull.State == PullState.Open ? "open" : "closed",
+                    Merged = pull.State == PullState.Merged,
+                    MergeCommitSha = pull.MergeId,
+                    HtmlUrl = $"{url}/pulls/{number}",
+                    User = new Person(pull.Author.Username, Login: pull.Author.Username),
+                    Head = new { Ref = pull.Source, Sha = pull.HeadId ?? await TipAsync(pull.Source) },
+                    Base = new { Ref = pull.Target, Sha = pull.BaseId ?? await TipAsync(pull.Target) },
+                },
+                Repository = repository,
+                Sender = new Person(username, Login: username),
             },
             Json);
     }

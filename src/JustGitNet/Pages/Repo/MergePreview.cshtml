@@ -1,4 +1,5 @@
 @page "/{owner}/{repo}/merge-preview"
+@using JustGitNet.Repos
 @model MergePreviewModel
 @{
     ViewData["Title"] = $"Merge önizleme · {Model.FullName}";
@@ -25,44 +26,18 @@ git commit</code></pre>
 {
     <div class="message"><p>İki tarafta da aynı branch seçili. Farkı görmek için birini değiştirin.</p></div>
 }
-else if (preview.Ahead == 0)
-{
-    <div class="message"><p><strong>Merge edilecek bir şey yok.</strong> @Model.Branch!.Name içindeki her şey zaten @Model.Into!.Name içinde.</p></div>
-}
-else if (!preview.IsRelated)
-{
-    <div class="message error"><p><strong>Bu iki branch merge edilemez.</strong> Geçmişlerinde ortak bir commit yok; git böyle bir merge'i reddeder.</p></div>
-}
 else
 {
-    @if (preview.Conflicts.Count > 0)
+    ViewData["From"] = Model.Branch!.Name;
+    ViewData["To"] = Model.Into!.Name;
+    <partial name="_MergeOutcome" model="preview" />
+    @if (Model.OpenPull is { } number)
     {
-        <div class="message error">
-            <p><strong>Conflict var: @preview.Conflicts.Count dosya.</strong> Merge kendiliğinden tamamlanmaz, şu dosyaları elle çözmek gerekir:</p>
-            <partial name="_Conflicts" model="preview.Conflicts" />
-        </div>
+        <p>Bu iki branch için açık bir PR var: <a href="@Model.Path/pulls/@number">#@number</a></p>
     }
-    else
+    else if (preview.Ahead > 0 && preview.IsRelated && PullService.CanTalk(Model.Access))
     {
-        <div class="message success"><p><strong>Conflict yok.</strong> Merge kendiliğinden tamamlanır.</p></div>
+        <p><a class="button" href="@Model.LinkTo("pulls/new")">PR aç</a></p>
     }
-    <div>
-        <p class="diff-total"><strong>@preview.Diff.FileCount dosya değişir</strong> <span class="plus">+@preview.Diff.Added</span> <span class="minus">−@preview.Diff.Removed</span></p>
-        <p class="hint">
-            @Model.Into!.Name branch'ine @preview.Ahead commit gelir.
-            @if (preview.Behind > 0)
-            {
-                <text>@Model.Into.Name, ayrıldıklarından beri @preview.Behind commit ilerlemiş; o değişiklikler burada görünmez.</text>
-            }
-            @if (preview.Diff.FileCount == 0)
-            {
-                <text>Dosyalar aynı kalır: bu değişiklikler orada zaten var.</text>
-            }
-        </p>
-    </div>
-    <partial name="_Files" model="preview.Diff.Files" />
-    @if (preview.Diff.IsCut)
-    {
-        <div class="message"><p>Değişiklik çok büyük olduğu için tamamı gösterilmiyor. Hepsini görmek için repoyu clone'layıp merge'i kendi bilgisayarınızda deneyin.</p></div>
-    }
+    <partial name="_MergeChanges" model="preview" />
 }

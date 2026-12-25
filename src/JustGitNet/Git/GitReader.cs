@@ -286,17 +286,71 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
             return preview;
         }
 
-        // Prints nothing if the two have no common commit. "git merge" refuses to join such branches.
-        var common = await git.RunAsync(["--git-dir", repoPath, "merge-base", into.Tip, branch.Tip], ct);
-        if (common.Output.Length == 0)
+        if (await FindCommonAsync(repoPath, into.Tip, branch.Tip, ct) is null)
         {
-            return common.ExitCode == 1
-                ? preview with { IsRelated = false }
-                : throw new InvalidOperationException($"git merge-base failed: {common.Error.Trim()}");
+            return preview with { IsRelated = false };
         }
 
         var (conflicts, diff) = await CombineAsync(repoPath, into, branch.Tip, branch.Name, commit: null, ct);
         return preview with { Conflicts = conflicts, Diff = diff };
+    }
+
+    /// <summary>
+    /// How many commits one side has that the other lacks; null if the two have no common commit, and git would refuse to
+    /// merge them. All ids must be taken from git.
+    /// </summary>
+    public async Task<int?> CountMissingAsync(string repoPath, string from, string into, CancellationToken ct = default)
+    {
+        var count = int.Parse(await RunAsync(repoPath, ct, "rev-list", "--count", from, "^" + into, "--"), CultureInfo.InvariantCulture);
+        return count == 0 || await FindCommonAsync(repoPath, into, from, ct) is not null ? count : null;
+    }
+
+    /// <summary>The commits, the newest first, that one id has and the other lacks, and whether there are more.</summary>
+    public async Task<(IReadOnlyList<CommitInfo> Commits, bool HasMore)> ListBetweenAsync(
+        string repoPath, string from, string into, int limit, CancellationToken ct = default)
+    {
+        const int fields = 4;
+        var output = await RunAsync(repoPath, ct, "log", "-z", "--format=%H%x00%an%x00%ct%x00%s", Invariant($"-n{limit + 1}"), from, "^" + into, "--");
+        var commits = output.Split('\0').Chunk(fields).Where(f => f.Length == fields)
+            .Select(f => new CommitInfo(f[0], Shorten(f[1]), ParseTime(f[2]), Shorten(f[3]))).ToList();
+        return ([.. commits.Take(limit)], commits.Count > limit);
+    }
+
+    /// <summary>What one side changed since the two parted, and where that was.</summary>
+    public async Task<(string Start, CommitDiff Diff)?> ReadChangesSinceAsync(string repoPath, string from, string into, CancellationToken ct = default)
+    {
+        if (await FindCommonAsync(repoPath, into, from, ct) is not { } start)
+        {
+            return null;
+        }
+
+        var result = await CompareAsync(repoPath, [start, from], objectFolder: null, ct);
+        return (start, CommitDiff.Parse(result.Output, result.IsCut));
+    }
+
+    /// <summary>Which of these commits a branch did not have before and has now.</summary>
+    public async Task<IReadOnlySet<string>> ListArrivedAsync(
+        string repoPath, string oldTip, string newTip, IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+        {
+            return new HashSet<string>();
+        }
+
+        var arrived = (await RunAsync(repoPath, ct, "rev-list", newTip, "^" + oldTip, "--")).Split('\n').ToHashSet(StringComparer.Ordinal);
+        return ids.Where(arrived.Contains).ToHashSet(StringComparer.Ordinal);
+    }
+
+    private async Task<string?> FindCommonAsync(string repoPath, string one, string other, CancellationToken ct)
+    {
+        // Prints nothing if the two have no common commit. "git merge" refuses to join such branches.
+        var common = await git.RunAsync(["--git-dir", repoPath, "merge-base", one, other], ct);
+        return common switch
+        {
+            { ExitCode: 0 } => common.Output.Trim(),
+            { ExitCode: 1, Output.Length: 0 } => null,
+            _ => throw new InvalidOperationException($"git merge-base failed: {common.Error.Trim()}"),
+        };
     }
 
     /// <summary>

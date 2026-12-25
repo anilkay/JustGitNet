@@ -99,6 +99,9 @@ public sealed class Push
     /// <summary>Made with a button of the page, not with git.</summary>
     public bool IsUndo { get; set; }
 
+    /// <summary>The number of the pull request whose button made it.</summary>
+    public int? PullNumber { get; set; }
+
     /// <summary>The user asked to skip the search for secrets.</summary>
     public bool IsUnchecked { get; set; }
 
@@ -133,6 +136,72 @@ public sealed class PushedRef
 
     /// <summary>The hidden ref that keeps the old commit; null if there is nothing to undo, or no longer.</summary>
     public string? KeptAs { get; set; }
+}
+
+/// <summary>The numbers are stored.</summary>
+public enum PullState
+{
+    Open = 1,
+    Merged = 2,
+    Closed = 3,
+}
+
+/// <summary>Somebody's request to merge one branch into another. The branches are known by name, so either can be gone.</summary>
+public sealed class PullRequest
+{
+    public int Id { get; set; }
+    public int RepositoryId { get; set; }
+
+    /// <summary>Counted from 1 in each repository.</summary>
+    public int Number { get; set; }
+
+    public required string Title { get; set; }
+    public required string Description { get; set; }
+    public required string Source { get; set; }
+    public required string Target { get; set; }
+    public int AuthorId { get; set; }
+    public User Author { get; set; } = null!;
+    public DateTimeOffset CreatedAt { get; set; }
+    public PullState State { get; set; } = PullState.Open;
+
+    /// <summary>When it was merged or closed; like the ids below, null as long as it is open.</summary>
+    public DateTimeOffset? EndedAt { get; set; }
+
+    /// <summary>Where the target and the source were just before. Hidden refs keep both.</summary>
+    public string? BaseId { get; set; }
+
+    public string? HeadId { get; set; }
+
+    /// <summary>The commit made by the button; null if it was merged with git.</summary>
+    public string? MergeId { get; set; }
+
+    public List<PullEvent> Events { get; set; } = [];
+}
+
+/// <summary>The numbers are stored.</summary>
+public enum PullEventKind
+{
+    Comment = 1,
+    Approved = 2,
+    ChangesRequested = 3,
+    Merged = 4,
+    Closed = 5,
+    Reopened = 6,
+}
+
+/// <summary>Something said or done about a pull request.</summary>
+public sealed class PullEvent
+{
+    public int Id { get; set; }
+    public int PullRequestId { get; set; }
+    public int UserId { get; set; }
+    public User User { get; set; } = null!;
+    public DateTimeOffset At { get; set; }
+    public PullEventKind Kind { get; set; }
+    public string Text { get; set; } = "";
+
+    /// <summary>The last commit of the source that a review is about.</summary>
+    public string? CommitId { get; set; }
 }
 
 /// <summary>A repository that is being filled from another server, or where that has failed. Gone when it is done.</summary>

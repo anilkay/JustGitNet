@@ -8,17 +8,21 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace JustGitNet.Pages;
 
-public sealed class IndexModel(AccessService access, Journey journey, PushLog pushes, StorageService storage) : PageModel
+public sealed class IndexModel(AccessService access, Journey journey, PushLog pushes, PullService pulls, StorageService storage) : PageModel
 {
     /// <summary>From here on there is a field to find one.</summary>
     public const int ManyRepos = 6;
 
     private const int MaxPushes = 8;
+    private const int MaxPulls = 5;
 
     public IReadOnlyList<RepoAccess> Repos { get; private set; } = [];
 
     /// <summary>With the full name of the repository.</summary>
     public IReadOnlyList<(RecentPush Push, string Repo)> Pushes { get; private set; } = [];
+
+    /// <summary>The newest open ones, with the full name of the repository.</summary>
+    public IReadOnlyList<(PullSummary Item, string Repo)> Pulls { get; private set; } = [];
 
     public IReadOnlySet<Station> Reached { get; private set; } = new HashSet<Station>();
 
@@ -32,6 +36,7 @@ public sealed class IndexModel(AccessService access, Journey journey, PushLog pu
         Repos = await access.ListAsync(user, ct);
         var names = Repos.ToDictionary(item => item.Repo.Id, item => $"{item.Repo.Owner.Username}/{item.Repo.Name}");
         Pushes = [.. (await pushes.ListRecentAsync(names.Keys, MaxPushes, ct)).Select(push => (push, names[push.RepositoryId]))];
+        Pulls = [.. (await pulls.ListOpenAsync([.. Repos.Where(item => !item.Repo.IsArchived).Select(item => item.Repo.Id)], MaxPulls, ct)).Select(item => (item, names[item.Pull.RepositoryId]))];
         Reached = (await journey.ListAsync(user.Id, ct)).Select(visit => visit.Station).ToHashSet();
     }
 

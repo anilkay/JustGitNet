@@ -14,6 +14,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<RepositoryAccess> RepositoryAccess => Set<RepositoryAccess>();
     public DbSet<Push> Pushes => Set<Push>();
     public DbSet<PushedRef> PushedRefs => Set<PushedRef>();
+    public DbSet<PullRequest> PullRequests => Set<PullRequest>();
+    public DbSet<PullEvent> PullEvents => Set<PullEvent>();
     public DbSet<RepoImport> RepoImports => Set<RepoImport>();
     public DbSet<Mirror> Mirrors => Set<Mirror>();
     public DbSet<Webhook> Webhooks => Set<Webhook>();
@@ -64,6 +66,19 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             push.HasOne(p => p.User).WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Restrict);
             push.HasMany(p => p.Refs).WithOne(r => r.Push).HasForeignKey(r => r.PushId).OnDelete(DeleteBehavior.Cascade);
         });
+
+        model.Entity<PullRequest>(pull =>
+        {
+            pull.HasIndex(p => new { p.RepositoryId, p.Number }).IsUnique();
+
+            // Two open ones for the same branches would be two talks about the same thing.
+            pull.HasIndex(p => new { p.RepositoryId, p.Source, p.Target }).IsUnique().HasFilter("State = 1");
+            pull.HasOne<Repository>().WithMany().HasForeignKey(p => p.RepositoryId).OnDelete(DeleteBehavior.Cascade);
+            pull.HasOne(p => p.Author).WithMany().HasForeignKey(p => p.AuthorId).OnDelete(DeleteBehavior.Restrict);
+            pull.HasMany(p => p.Events).WithOne().HasForeignKey(e => e.PullRequestId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<PullEvent>(entry => entry.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict));
 
         model.Entity<RepoImport>(import =>
         {

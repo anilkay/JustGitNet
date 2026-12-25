@@ -1,0 +1,22 @@
+@model MergePreview
+@* What a merge would do, in one message. ViewData has the names: "From" and "To". *@
+@{ var (from, to) = ((string)ViewData["From"]!, (string)ViewData["To"]!); }
+@if (Model.Ahead == 0)
+{
+    <div class="message"><p><strong>Merge edilecek bir şey yok.</strong> @from içindeki her şey zaten @to içinde.</p></div>
+}
+else if (!Model.IsRelated)
+{
+    <div class="message error"><p><strong>Bu iki branch merge edilemez.</strong> Geçmişlerinde ortak bir commit yok; git böyle bir merge'i reddeder.</p></div>
+}
+else if (Model.Conflicts.Count > 0)
+{
+    <div class="message error">
+        <p><strong>Conflict var: @Model.Conflicts.Count dosya.</strong> Merge kendiliğinden tamamlanmaz, şu dosyaları elle çözmek gerekir:</p>
+        <partial name="_Conflicts" model="Model.Conflicts" />
+    </div>
+}
+else
+{
+    <div class="message success"><p><strong>Conflict yok.</strong> Merge kendiliğinden tamamlanır.</p></div>
+}

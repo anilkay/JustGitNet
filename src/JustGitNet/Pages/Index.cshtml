@@ -59,6 +59,28 @@ else
         }
     </ul>
 }
+@if (Model.Pulls.Count > 0)
+{
+    <h2>Açık PR'lar</h2>
+    <ul class="card rows recent">
+        @foreach (var (item, repo) in Model.Pulls)
+        {
+            <li>
+                <partial name="_PullMark" model="item.Pull.State" />
+                <span class="recent-text"><a href="/@repo/pulls/@item.Pull.Number">@item.Pull.Title</a> <span class="muted">@repo #@item.Pull.Number, @item.Pull.Author.Username</span></span>
+                @if (item.Objections > 0)
+                {
+                    <span class="tag danger">değişiklik istendi</span>
+                }
+                else if (item.Approvals > 0)
+                {
+                    <span class="tag good">@item.Approvals onay</span>
+                }
+                <span class="row-end muted"><partial name="_Time" model="item.Pull.CreatedAt" /></span>
+            </li>
+        }
+    </ul>
+}
 @if (Model.Pushes.Count > 0)
 {
     <h2>Son push'lar</h2>

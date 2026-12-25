@@ -1,4 +1,5 @@
 @model JustGitNet.Pages.Repo.RepoPageModel
+@inject JustGitNet.Repos.PullService Pulls
 @{
     var active = (string?)ViewData["Tab"];
 
@@ -19,6 +20,7 @@
         <a href="@Model.Path@(query)" aria-current="@(active == "commits" ? "page" : null)">Commitler</a>
         <a href="@Model.Path/files@(query)" aria-current="@(active == "files" ? "page" : null)">Dosyalar</a>
         <a href="@Model.Path/branches" aria-current="@(active == "branches" ? "page" : null)">Branch'ler (@Model.Branches.Count)</a>
+        <a href="@Model.Path/pulls" aria-current="@(active == "pulls" ? "page" : null)">PR'lar (@await Pulls.CountOpenAsync(Model.Access.Repo.Id))</a>
         <a href="@Model.Path/tags" aria-current="@(active == "tags" ? "page" : null)">Tag'ler</a>
         <a href="@Model.Path/pushes" aria-current="@(active == "pushes" ? "page" : null)">Push'lar</a>
         <a href="@Model.Path/stats@(query)" aria-current="@(active == "stats" ? "page" : null)">İstatistik</a>

@@ -5,22 +5,23 @@ using Microsoft.Extensions.Options;
 
 namespace JustGitNet.Outside;
 
-/// <summary>Tells others about a push that has landed, after its user got the answer.</summary>
-public sealed class PushEvents(JobQueue jobs, IHttpContextAccessor http, IOptions<AppOptions> options, ILogger<PushEvents> logger)
+/// <summary>Tells others about a push that has landed, or about a pull request, after its user got the answer.</summary>
+public sealed class PushEvents(JobQueue jobs, IHttpContextAccessor http, IOptions<AppOptions> options, TimeProvider time, ILogger<PushEvents> logger)
 {
     /// <summary>One request is sent for each ref. A push of more, such as all old tags, would only flood the receiver.</summary>
     public const int MaxRefs = 20;
 
     public void Announce(User user, int repoId, IReadOnlyList<RefCommand> landed)
     {
-        // Later there is no request to take it from.
-        var address = http.HttpContext is { } context ? options.Value.AddressFor(context.Request) : options.Value.PublicUrl ?? "";
-        var username = user.Username;
+        var address = FindAddress();
+        var (username, now) = (user.Username, time.GetUtcNow());
         jobs.Add($"push:{repoId}", async (services, ct) =>
         {
             await services.GetRequiredService<MirrorService>().RequestAsync(repoId, ct);
             var db = services.GetRequiredService<AppDbContext>();
-            var hooks = await db.Webhooks.AsNoTracking().Where(h => h.RepositoryId == repoId).Select(h => h.Id).ToListAsync(ct);
+
+            // Not those added while this was waiting.
+            var hooks = await db.Webhooks.AsNoTracking().Where(h => h.RepositoryId == repoId && h.CreatedAt <= now).Select(h => h.Id).ToListAsync(ct);
             if (hooks.Count == 0)
             {
                 return null;
@@ -44,4 +45,24 @@ public sealed class PushEvents(JobQueue jobs, IHttpContextAccessor http, IOption
             return null;
         });
     }
+
+    /// <param name="action">"opened", "closed" or "reopened". A merged one is closed too.</param>
+    public void AnnouncePull(User user, int repoId, int number, string action)
+    {
+        var address = FindAddress();
+        var (username, now) = (user.Username, time.GetUtcNow());
+        jobs.Add($"push:{repoId}", async (services, ct) =>
+        {
+            var hooks = await services.GetRequiredService<AppDbContext>().Webhooks.AsNoTracking().Where(h => h.RepositoryId == repoId && h.CreatedAt <= now).Select(h => h.Id).ToListAsync(ct);
+            if (hooks.Count > 0 && await services.GetRequiredService<WebhookPayloads>().WritePullAsync(repoId, username, address, number, action, ct) is { } body)
+            {
+                hooks.ForEach(id => WebhookSender.Queue(jobs, id, "pull_request", body));
+            }
+
+            return null;
+        });
+    }
+
+    // Later there is no request to take it from.
+    private string FindAddress() => http.HttpContext is { } context ? options.Value.AddressFor(context.Request) : options.Value.PublicUrl ?? "";
 }

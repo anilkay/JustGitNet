@@ -199,7 +199,7 @@ public class JourneyTests(AppFixture app) : IClassFixture<AppFixture>
         foreach (var page in new[]
                  {
                      "/", "/repos/new", "/account", "/admin/users", "/admin/storage", "/admin/log", "/ogretmen/bos", "/ogretmen/ders", "/ogretmen/ders/branches",
-                     $"/ogretmen/ders/commit/{id}", "/ogretmen/ders/merge-preview", "/ogretmen/ders/cherry",
+                     $"/ogretmen/ders/commit/{id}", "/ogretmen/ders/merge-preview", "/ogretmen/ders/pulls", "/ogretmen/ders/pulls/new", "/ogretmen/ders/cherry",
                      $"/ogretmen/ders/cherry-pick/{id}", "/ogretmen/ders/settings",
                      "/ogretmen/bos/files", "/ogretmen/bos/stats", "/ogretmen/ders/stats", "/ogretmen/ders/files", "/ogretmen/ders/files/a.txt", $"/ogretmen/ders/files/a.txt?commit={id}",
                  })

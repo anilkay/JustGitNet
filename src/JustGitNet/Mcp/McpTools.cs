@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using JustGitNet.Access;
 using JustGitNet.Accounts;
 using JustGitNet.Code;
+using JustGitNet.Data;
 using JustGitNet.Git;
 using JustGitNet.Repos;
 
@@ -14,7 +15,7 @@ namespace JustGitNet.Mcp;
 /// What agents can ask. Every answer comes from the same places as the pages, and none of them changes anything. All of them
 /// are limited in length: an agent pays for each word, and can ask for the next part.
 /// </summary>
-public sealed class McpTools(AccessService access, RepoService repos, GitReader reader, FileReader files, CodeSearch search)
+public sealed class McpTools(AccessService access, RepoService repos, GitReader reader, FileReader files, CodeSearch search, PullService pulls)
 {
     /// <summary>About what clients accept in one answer.</summary>
     public const int MaxLength = 60_000;
@@ -64,6 +65,14 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             new("path", "Show the changes of this file only.")),
         new("find_line_origins", "Find where lines came from", "Tells for the lines of a file which commit each came with, like git blame. Use show_commit on an id to see why.",
             (tools, call) => tools.FindLineOriginsAsync(call), Repository, FilePath, Ref, StartLine, LineCount),
+        new("list_pull_requests", "List pull requests", "Lists the pull requests of a repository, newest first, with their branches and how they were reviewed.",
+            (tools, call) => tools.ListPullRequestsAsync(call), Repository,
+            new("state", "open, merged or closed. open if left out."),
+            new("page", "Page of 30, counted from 1.", IsNumber: true)),
+        new("read_pull_request", "Read a pull request", "Shows a pull request: its description, whether it can be merged, what was said about it, its commits and what it changes.",
+            (tools, call) => tools.ReadPullRequestAsync(call), Repository,
+            new("number", "The number, as list_pull_requests prints it.", IsNumber: true, IsRequired: true),
+            new("path", "Show the changes of this file only.")),
     ];
 
     public static JsonArray Describe() => new([.. All.Select(tool => new JsonObject
@@ -453,16 +462,7 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         var (id, _) = await FindCommitAsync(path, call.Text("commit"), call.Ct);
         var commit = (await reader.FindCommitAsync(path, id, call.Ct))!;
         var diff = await reader.ReadDiffAsync(path, commit, call.Ct);
-        var shown = diff.Files;
-        if (call.Text("path")?.Trim('/') is { Length: > 0 } file)
-        {
-            shown = [.. diff.Files.Where(f => f.Path == file || f.OldPath == file)];
-            if (shown.Count == 0)
-            {
-                throw new Refusal(diff.IsCut ? "This commit changed too much to show all of it, and this file is not in the shown part." : "This commit did not change this file.");
-            }
-        }
-
+        var shown = FindChanged(call, diff, "This commit");
         var answer = new Answer();
         answer.Add($"commit {commit.Info.Id}");
         answer.Add($"parents {(commit.Parents.Count == 0 ? "none, this is a first commit" : string.Join(' ', commit.Parents))}");
@@ -475,6 +475,25 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             _ = commit.Body.Split('\n').All(answer.Add);
         }
 
+        AddChanges(answer, diff, shown);
+        return answer.End("this is not everything; pass path to see one file", diff.IsCut && call.Text("path") is null);
+    }
+
+    /// <summary>All files of a change, or the one that was asked for.</summary>
+    private static IReadOnlyList<FileDiff> FindChanged(Call call, CommitDiff diff, string what)
+    {
+        if (call.Text("path")?.Trim('/') is not { Length: > 0 } file)
+        {
+            return diff.Files;
+        }
+
+        IReadOnlyList<FileDiff> shown = [.. diff.Files.Where(f => f.Path == file || f.OldPath == file)];
+        return shown.Count > 0 ? shown
+            : throw new Refusal(diff.IsCut ? $"{what} changed too much to show all of it, and this file is not in the shown part." : $"{what} did not change this file.");
+    }
+
+    private static void AddChanges(Answer answer, CommitDiff diff, IReadOnlyList<FileDiff> shown)
+    {
         answer.Add("");
         answer.Add(string.Create(CultureInfo.InvariantCulture, $"{diff.FileCount} files changed, {diff.Added} lines added, {diff.Removed} removed"));
         foreach (var item in shown)
@@ -499,8 +518,99 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
                 answer.Add("(more changes in this file are not shown)");
             }
         }
+    }
 
-        return answer.End("this is not everything; pass path to see one file", diff.IsCut && call.Text("path") is null);
+    private async Task<string> ListPullRequestsAsync(Call call)
+    {
+        var (_, access) = await OpenAsync(call);
+        var state = call.Text("state")?.ToLowerInvariant() switch
+        {
+            null or "" or "open" => PullState.Open,
+            "merged" => PullState.Merged,
+            "closed" => PullState.Closed,
+            _ => throw new Refusal("state must be open, merged or closed."),
+        };
+        var page = call.Number("page", 1);
+        var (items, hasNext) = await pulls.ListAsync(access.Repo.Id, state, page, call.Ct);
+        if (items.Count == 0)
+        {
+            return $"There are no {state.ToString().ToLowerInvariant()} pull requests{(page > 1 ? " on this page" : "")}.";
+        }
+
+        var answer = new Answer();
+        foreach (var (pull, comments, approvals, objections) in items)
+        {
+            answer.Add($"#{pull.Number}  {pull.Title}  ({pull.Source} into {pull.Target}, by {pull.Author.Username}, {Time(pull.CreatedAt)}; {approvals} approvals, {objections} want changes, {comments} comments)");
+        }
+
+        return answer.End($"continue with page {page + 1}", hasNext);
+    }
+
+    private async Task<string> ReadPullRequestAsync(Call call)
+    {
+        var (path, access) = await OpenAsync(call);
+        if (await pulls.FindAsync(access.Repo.Id, call.Number("number", 0), call.Ct) is not { } pull)
+        {
+            throw new Refusal("There is no such pull request. list_pull_requests prints the numbers.");
+        }
+
+        var branches = await reader.ListBranchesAsync(path, call.Ct);
+        var (source, target) = (branches.FirstOrDefault(b => b.Name == pull.Source), branches.FirstOrDefault(b => b.Name == pull.Target));
+        var isOpen = pull.State == PullState.Open;
+        var (from, into) = isOpen ? (source?.Tip, target?.Tip) : (pull.HeadId, pull.BaseId);
+        var preview = isOpen && source is not null && target is not null ? await reader.PreviewMergeAsync(path, source, target, call.Ct) : null;
+        var diff = preview?.Diff ?? (from is not null && into is not null && !isOpen ? (await reader.ReadChangesSinceAsync(path, from, into, call.Ct))?.Diff : null);
+        var shown = diff is null ? [] : FindChanged(call, diff, "This pull request");
+
+        var answer = new Answer();
+        answer.Add($"#{pull.Number} {pull.Title}");
+        answer.Add($"{pull.State.ToString().ToLowerInvariant()}, {pull.Source} into {pull.Target}, by {pull.Author.Username}, {Time(pull.CreatedAt)}");
+        if (isOpen)
+        {
+            answer.Add(preview switch
+            {
+                null => "cannot be merged: one of its branches is gone",
+                { Ahead: 0 } => "nothing to merge",
+                { IsRelated: false } => "cannot be merged: the branches have no common commit",
+                { Conflicts.Count: > 0 } => $"conflicts in: {string.Join(", ", preview.Conflicts.Select(c => c.Path))}",
+                _ => "no conflicts",
+            });
+        }
+
+        if (pull.Description.Length > 0)
+        {
+            answer.Add("");
+            _ = pull.Description.Split('\n').All(answer.Add);
+        }
+
+        foreach (var entry in pull.Events)
+        {
+            var deed = entry.Kind switch
+            {
+                PullEventKind.Comment => "wrote",
+                PullEventKind.Approved => "approved",
+                PullEventKind.ChangesRequested => "asked for changes",
+                _ => entry.Kind.ToString().ToLowerInvariant(),
+            };
+            answer.Add("");
+            answer.Add($"--- {entry.User.Username} {deed}, {Time(entry.At)}{(entry.CommitId is { } id ? $", at commit {id}" : "")}");
+            _ = entry.Text.Split('\n').Where(line => entry.Text.Length > 0).All(answer.Add);
+        }
+
+        if (from is not null && into is not null)
+        {
+            var (commits, hasMore) = await reader.ListBetweenAsync(path, from, into, CommitsPerPage, call.Ct);
+            answer.Add("");
+            answer.Add(hasMore ? $"the newest {commits.Count} commits:" : $"{commits.Count} commits:");
+            _ = commits.All(commit => answer.Add(Line(commit)));
+        }
+
+        if (diff is not null)
+        {
+            AddChanges(answer, diff, shown);
+        }
+
+        return answer.End("this is not everything; pass path to see the changes of one file", diff is { IsCut: true } && call.Text("path") is null);
     }
 
     private async Task<string> FindLineOriginsAsync(Call call)

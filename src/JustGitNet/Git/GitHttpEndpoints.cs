@@ -40,6 +40,7 @@ public sealed partial class GitHttpHandler(
     Journey journey,
     PushLog pushes,
     PushEvents events,
+    PullService pulls,
     ImportService imports,
     AppDbContext db,
     IOptions<AppOptions> options,
@@ -155,6 +156,10 @@ public sealed partial class GitHttpHandler(
         var messages = push.SideBand
             ? string.Concat(decision.Denied.Select(d => Packet($"\u0002JustGitNet: {d.Message}\n")))
             : "";
+        if (push.SideBand && await InviteAsync(context, current, path, push.Commands, refusedAny: decision.Denied.Count > 0) is { } invitation)
+        {
+            messages += invitation;
+        }
 
         context.Response.ContentType = $"application/x-{ReceivePack}-result";
         var refused = decision.Denied.Select(d => d.RefName).ToHashSet(StringComparer.Ordinal);
@@ -193,8 +198,24 @@ public sealed partial class GitHttpHandler(
                 .ExecuteUpdateAsync(set => set.SetProperty(r => r.LastPushAt, now), CancellationToken.None);
             logger.LogInformation("{User} pushed to {Owner}/{Repo}", user.Username, found.Repo.Owner.Username, found.Repo.Name);
             events.Announce(user, found.Repo.Id, landed);
+            await pulls.SettleAsync(user, found.Repo.Id, path, landed);
             await journey.ReachByPushAsync(user, path, landed);
         }
+    }
+
+    /// <summary>For the first push of a branch: where to ask for its merge.</summary>
+    private async Task<string?> InviteAsync(HttpContext context, RepoAccess found, string path, IReadOnlyList<RefCommand> commands, bool refusedAny)
+    {
+        const string prefix = "refs/heads/";
+        if (refusedAny || commands is not [{ IsCreate: true, IsDelete: false } command] || !command.RefName.StartsWith(prefix, StringComparison.Ordinal)
+            || !(await reader.ListBranchesAsync(path, context.RequestAborted)).Any(b => b.IsDefault))
+        {
+            return null;
+        }
+
+        var name = command.RefName[prefix.Length..];
+        var address = $"{options.Value.AddressFor(context.Request)}/{found.Repo.Owner.Username}/{found.Repo.Name}/pulls/new?branch={Uri.EscapeDataString(name)}";
+        return Packet($"\u0002PR açmak için: {address}\n");
     }
 
     private async Task<(User User, RepoAccess Access)?> RefreshAsync(User user, RepoAccess found, CancellationToken ct) =>

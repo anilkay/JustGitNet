@@ -70,6 +70,8 @@ services.AddScoped<AccessService>();
 services.AddScoped<PermissionService>();
 services.AddScoped<RepoService>();
 services.AddScoped<PushLog>();
+services.AddSingleton<Merger>();
+services.AddScoped<PullService>();
 services.AddScoped<Journey>();
 services.AddScoped<GitHttpHandler>();
 services.AddSingleton<McpLimiter>();

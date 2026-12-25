@@ -6,7 +6,7 @@
     const repo = head?.dataset.repo;
     const query = head?.dataset.branch ? `?branch=${encodeURIComponent(head.dataset.branch)}` : "";
     const places = {
-        c: ["Commitler", ""], f: ["Dosyalar", "/files"], b: ["Branch'ler", "/branches"], t: ["Tag'ler", "/tags"], p: ["Push'lar", "/pushes"], i: ["İstatistik", "/stats"],
+        c: ["Commitler", ""], f: ["Dosyalar", "/files"], b: ["Branch'ler", "/branches"], m: ["PR'lar", "/pulls"], t: ["Tag'ler", "/tags"], p: ["Push'lar", "/pushes"], i: ["İstatistik", "/stats"],
     };
     let isGoing = false;
 

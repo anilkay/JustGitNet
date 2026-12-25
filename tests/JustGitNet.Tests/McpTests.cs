@@ -92,6 +92,32 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
         return (repo, (await git.DoAsync(work, "log", "--format=%H", "--reverse")).Split('\n'));
     }
 
+    [Fact]
+    public async Task Pull_requests_can_be_read()
+    {
+        var (_, ids) = await PrepareAsync("mcppr");
+        Assert.Contains("no open pull requests", await AskAsync("mcppr", "list_pull_requests", new { repository = "mcppr/proje" }));
+        using var web = await WebClient.LoggedInAsync(app, "mcppr");
+        await web.PostAsync("/mcppr/proje/pulls/new?branch=main&into=eski", "", ("title", "Alan"), ("description", "Neden\nböyle"));
+        await web.PostAsync("/mcppr/proje/pulls/1", "Say", ("kind", "Comment"), ("text", "bakar mısınız"));
+
+        Assert.StartsWith("#1  Alan  (main into eski, by mcppr", await AskAsync("mcppr", "list_pull_requests", new { repository = "mcppr/proje" }));
+        var open = await AskAsync("mcppr", "read_pull_request", new { repository = "mcppr/proje", number = 1 });
+        foreach (var part in new[] { "#1 Alan\nopen, main into eski", "no conflicts", "Neden\nböyle", "mcppr wrote", "bakar mısınız", "1 commits:", ids[2], "=== src/a.cs: ", "+    int x;" })
+        {
+            Assert.Contains(part, open);
+        }
+
+        await web.PostAsync("/mcppr/proje/pulls/1", "Merge", ("head", ids[2]));
+        Assert.Contains("+    int x;", await AskAsync("mcppr", "read_pull_request", new { repository = "mcppr/proje", number = 1, path = "src/a.cs" }));
+        Assert.Contains("did not change", await RefusedAsync("mcppr", "read_pull_request", new { repository = "mcppr/proje", number = 1, path = "yok" }));
+        Assert.StartsWith("#1 ", await AskAsync("mcppr", "list_pull_requests", new { repository = "mcppr/proje", state = "merged" }));
+        Assert.Contains("must be", await RefusedAsync("mcppr", "list_pull_requests", new { repository = "mcppr/proje", state = "x" }));
+        Assert.Contains("no such pull request", await RefusedAsync("mcppr", "read_pull_request", new { repository = "mcppr/proje", number = 7 }));
+        await app.AddUserAsync("mcpprbaska");
+        Assert.Contains("no such repository", await RefusedAsync("mcpprbaska", "read_pull_request", new { repository = "mcppr/proje", number = 1 }));
+    }
+
     // ---- The protocol ----
 
     [Fact]
@@ -140,7 +166,7 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
 
         var list = (await JsonAsync(await SendAsync(token, Request("tools/list", modern: true), Headers("tools/list"))))["result"]!;
         Assert.Equal("public", (string?)list["cacheScope"]);
-        Assert.Equal(9, list["tools"]!.AsArray().Count);
+        Assert.Equal(11, list["tools"]!.AsArray().Count);
 
         var call = Request("tools/call", new JsonObject { ["name"] = "list_repositories" }, modern: true);
         foreach (var name in new[] { "list_repositories", "=?base64?bGlzdF9yZXBvc2l0b3JpZXM=?=" })
@@ -253,7 +279,7 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
     {
         await app.AddUserAsync("tanim");
         var tools = (await JsonAsync(await SendAsync(app.TokenOf("tanim"), Request("tools/list"))))["result"]!["tools"]!.AsArray();
-        Assert.Equal(["list_repositories", "list_branches", "list_tags", "list_files", "read_file", "search_code", "list_commits", "show_commit", "find_line_origins"], tools.Select(t => (string?)t!["name"]));
+        Assert.Equal(["list_repositories", "list_branches", "list_tags", "list_files", "read_file", "search_code", "list_commits", "show_commit", "find_line_origins", "list_pull_requests", "read_pull_request"], tools.Select(t => (string?)t!["name"]));
         foreach (var tool in tools)
         {
             Assert.True((bool)tool!["annotations"]!["readOnlyHint"]!);

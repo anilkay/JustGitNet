@@ -39,6 +39,10 @@ else
                     {
                         <span class="tag accent">geri alma</span>
                     }
+                    @if (push.PullNumber is { } number)
+                    {
+                        <a class="tag" href="@Model.Path/pulls/@number">PR #@number</a>
+                    }
                     @if (push.IsUnchecked)
                     {
                         <span class="tag" title="git push -o @JustGitNet.Git.SecretGate.Bypass">şifre kontrolü atlandı</span>

@@ -37,6 +37,10 @@ else
                     @if (!branch.IsDefault)
                     {
                         <a href="@Model.Path/merge-preview?branch=@Uri.EscapeDataString(branch.Name)" aria-label="@branch.Name merge edilse ne değişir?">Merge önizle</a>
+                        @if (Model.PullOf(branch.Name) is { } number)
+                        {
+                            <a href="@Model.Path/pulls/@number">PR #@number</a>
+                        }
                     }
                     <partial name="_Time" model="branch.CommittedAt" />
                 </span>

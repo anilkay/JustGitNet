@@ -132,7 +132,7 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
         return change;
     }
 
-    private async Task SaveAsync(User user, int repoId, List<PushedRef> changes, int moreRefs, bool isUndo, bool isUnchecked = false)
+    private async Task SaveAsync(User user, int repoId, List<PushedRef> changes, int moreRefs, bool isUndo, bool isUnchecked = false, int? pullNumber = null)
     {
         var push = new Push
         {
@@ -142,6 +142,7 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
             MoreRefs = moreRefs,
             IsUndo = isUndo,
             IsUnchecked = isUnchecked,
+            PullNumber = pullNumber,
             Refs = changes,
         };
         db.Add(push);
@@ -172,7 +173,7 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
             return OpResult.Forbidden;
         }
 
-        return await MoveAsync(user, repo, repoPath, change.RefName, change.NewId, change.OldId!)
+        return await ChangeAsync(user, repo.Repo.Id, repoPath, CommandFor(change.RefName, change.NewId, change.OldId!), isUndo: true)
             ? OpResult.Ok
             : OpResult.Invalid("Bu değişiklikten sonra branch ya da tag yeniden değişmiş. Üzerine yazmamak için geri alınmadı.");
     }
@@ -191,7 +192,7 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
             return OpResult.Forbidden;
         }
 
-        return await MoveAsync(user, repo, repoPath, BranchPrefix + name, null, change.OldId!)
+        return await ChangeAsync(user, repo.Repo.Id, repoPath, CommandFor(BranchPrefix + name, null, change.OldId!), isUndo: true)
             ? OpResult.Ok
             : OpResult.Invalid($"{name} adında bir branch zaten var.");
     }
@@ -212,22 +213,28 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
         return rights.CanPush && (rights.CanForce || !needsForce);
     }
 
-    /// <summary>False if the ref is not where it is expected.</summary>
-    private async Task<bool> MoveAsync(User user, RepoAccess repo, string repoPath, string refName, string? from, string to)
+    private static RefCommand CommandFor(string refName, string? from, string to) => new(from ?? new string('0', to.Length), to, refName);
+
+    /// <summary>
+    /// Changes one ref for a button of the page, and records it like a push. Whoever calls it has checked that the user may.
+    /// False if the ref is not where it is expected; then nothing has happened.
+    /// </summary>
+    public async Task<bool> ChangeAsync(User user, int repoId, string repoPath, RefCommand command, bool isUndo = false, int? pullNumber = null)
     {
-        var none = new string('0', to.Length);
-        var command = new RefCommand(from ?? none, to, refName);
-        var kept = from is null ? new Dictionary<RefCommand, string>() : await KeepAsync(repoPath, [command]);
-        var moved = await git.RunAsync(["--git-dir", repoPath, "update-ref", "--no-deref", refName, to, command.OldId]);
+        var kept = command.IsCreate ? new Dictionary<RefCommand, string>() : await KeepAsync(repoPath, [command]);
+        string[] change = command.IsDelete ? ["-d", command.RefName] : [command.RefName, command.NewId];
+        var moved = await git.RunAsync(["--git-dir", repoPath, "update-ref", "--no-deref", .. change, command.OldId]);
         if (moved.ExitCode != 0)
         {
             await DropAsync(repoPath, kept.Values);
             return false;
         }
 
-        await SaveAsync(user, repo.Repo.Id, [await DescribeAsync(repoPath, command, kept.GetValueOrDefault(command))], moreRefs: 0, isUndo: true);
-        events.Announce(user, repo.Repo.Id, [command]);
-        logger.LogInformation("{User} put {Ref} of repository {Id} back to {Commit}", user.Username, refName, repo.Repo.Id, to);
+        var described = await DescribeAsync(repoPath, command, kept.GetValueOrDefault(command));
+        await DropAsync(repoPath, described.KeptAs is null ? kept.Values : []);
+        await SaveAsync(user, repoId, [described], moreRefs: 0, isUndo, pullNumber: pullNumber);
+        events.Announce(user, repoId, [command]);
+        logger.LogInformation("{User} changed {Ref} of repository {Id} to {Commit} on a page", user.Username, command.RefName, repoId, command.NewId);
         return true;
     }
 

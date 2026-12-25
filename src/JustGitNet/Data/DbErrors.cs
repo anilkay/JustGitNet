@@ -9,5 +9,8 @@ public static class DbErrors
     private const int PrimaryKeyConstraint = 1555; // SQLITE_CONSTRAINT_PRIMARYKEY
 
     public static bool IsUniqueViolation(this DbUpdateException error) =>
-        error.InnerException is SqliteException { SqliteExtendedErrorCode: UniqueConstraint or PrimaryKeyConstraint };
+        IsUniqueViolation(error.InnerException);
+
+    public static bool IsUniqueViolation(Exception? error) =>
+        error is SqliteException { SqliteExtendedErrorCode: UniqueConstraint or PrimaryKeyConstraint };
 }

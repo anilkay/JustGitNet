@@ -1,0 +1,49 @@
+@page "/{owner}/{repo}/pulls/new"
+@using JustGitNet.Repos
+@model PullNewModel
+@{
+    ViewData["Title"] = $"Yeni PR · {Model.FullName}";
+    ViewData["Tab"] = "pulls";
+}
+<partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>İyi bir PR</h2>
+    <p>Başlık ne değiştiğini, açıklama neden değiştiğini söyler. Küçük bir PR'a bakmak kolaydır; büyük işi birkaç PR'a bölün.</p>
+    <p>PR açıldıktan sonra aynı branch'e push'ladığınız her commit kendiliğinden PR'a eklenir.</p>
+</aside>
+<partial name="_Message" model="Model.Error" />
+@if (Model.Branches.Count < 2)
+{
+    <div class="card empty">
+        <h2>PR açılacak branch yok</h2>
+        <p class="muted">Önce yeni bir branch push'layın.</p>
+    </div>
+    return;
+}
+<partial name="_BranchPair" model="Model" view-data='@(new ViewDataDictionary(ViewData) { ["Page"] = "pulls/new", ["Question"] = "Şuna merge edilsin" })' />
+@if (Model.Preview is not { } preview)
+{
+    <div class="message"><p>İki tarafta da aynı branch seçili. PR açmak için birini değiştirin.</p></div>
+    return;
+}
+@{
+    ViewData["From"] = Model.Branch!.Name;
+    ViewData["To"] = Model.Into!.Name;
+}
+<partial name="_MergeOutcome" model="preview" />
+@if (Model.OpenPull is { } number)
+{
+    <div class="message"><p>Bu iki branch için zaten açık bir PR var: <a href="@Model.Path/pulls/@number">#@number</a></p></div>
+}
+else if (preview.Ahead > 0 && preview.IsRelated)
+{
+    <form class="card" method="post" action="@Model.LinkTo("pulls/new")">
+        <label for="title">Başlık</label>
+        <input id="title" name="title" value="@Model.PullTitle" maxlength="@PullService.MaxTitleLength" required autocomplete="off">
+        <label for="description">Açıklama</label>
+        <textarea id="description" name="description" rows="6" maxlength="@PullService.MaxTextLength" aria-describedby="description-hint">@Model.Description</textarea>
+        <p class="hint" id="description-hint">İsterseniz boş bırakın. Markdown yazabilirsiniz: **kalın**, `kod`, - liste.</p>
+        <button type="submit">PR aç</button>
+    </form>
+}
+<partial name="_MergeChanges" model="preview" />

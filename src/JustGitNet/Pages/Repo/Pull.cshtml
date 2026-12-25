@@ -1,0 +1,227 @@
+@page "/{owner}/{repo}/pulls/{number:int:min(1)}"
+@using JustGitNet.Repos
+@model PullModel
+@{
+    var pull = Model.Pull;
+    var isOpen = pull.State == PullState.Open;
+    var head = Model.Source?.Tip;
+    ViewData["Title"] = $"{pull.Title} · PR #{pull.Number} · {Model.FullName}";
+    ViewData["Tab"] = "pulls";
+    ViewData["From"] = pull.Source;
+    ViewData["To"] = pull.Target;
+    ViewData["Sides"] = Model.Sides;
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/files.css" asp-append-version="true">
+}
+<partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>PR'a bakmak</h2>
+    <p><strong>Onayla</strong>, "bence merge edilebilir" demektir. <strong>Değişiklik iste</strong> ise neyin düzelmesi gerektiğini söyler. Branch'e yeni commit gelirse eski onaylar "eski hâli için" diye işaretlenir.</p>
+    <p>Merge commit'i branch'in bütün commit'lerini olduğu gibi getirir. <strong>Tek commit</strong> (squash) hepsini bir commit'te toplar; küçük düzeltmelerle dolu bir branch için uygundur.</p>
+    <pre><code>git switch @pull.Target
+git merge --no-ff @pull.Source</code></pre>
+</aside>
+<partial name="_Message" model="Model.Error" />
+<section class="card pull-head">
+    <p class="pull-state @pull.State.ToString().ToLowerInvariant()">
+        <partial name="_PullMark" model="pull.State" />
+        <strong>@(pull.State switch { PullState.Open => "Açık", PullState.Merged => "Merge edildi", _ => "Kapatıldı" })</strong>
+        <partial name="_PullRoute" model="pull" />
+    </p>
+    <h2>@pull.Title <span class="muted">#@pull.Number</span></h2>
+    <p class="meta muted">
+        <partial name="_Avatar" model="pull.Author.Username" />
+        <span class="author">@pull.Author.Username</span>
+        <partial name="_Time" model="pull.CreatedAt" />
+        @if (pull.MergeId is { } merged)
+        {
+            <span>Merge commit'i: <a href="@Model.Path/commit/@merged"><code>@merged[..7]</code></a></span>
+        }
+    </p>
+    @if (pull.Description.Length > 0)
+    {
+        <div class="markdown">@Html.Raw(PullModel.Format(pull.Description))</div>
+    }
+    @if (Model.CanManage)
+    {
+        <details class="edit">
+            <summary>Düzenle</summary>
+            <form method="post" asp-page-handler="Edit">
+                <label for="title">Başlık</label>
+                <input id="title" name="title" value="@pull.Title" maxlength="@PullService.MaxTitleLength" required autocomplete="off">
+                <label for="description">Açıklama</label>
+                <textarea id="description" name="description" rows="6" maxlength="@PullService.MaxTextLength">@pull.Description</textarea>
+                <button type="submit">Kaydet</button>
+            </form>
+        </details>
+    }
+</section>
+@if (Model.Commits.Count > 0)
+{
+    <details class="card commits-of" open="@(Model.Commits.Count <= 10)">
+        <summary>@(Model.HasMoreCommits ? $"Son {Model.Commits.Count} commit" : $"{Model.Commits.Count} commit")</summary>
+        <ul class="rows picks">
+            @foreach (var commit in Model.Commits)
+            {
+                var subject = commit.Subject.Length > 0 ? commit.Subject : "(mesaj yok)";
+                <li>
+                    @if (Model.HasCommitPages)
+                    {
+                        <a class="row-name" href="@Model.Path/commit/@commit.Id">@subject</a>
+                    }
+                    else
+                    {
+                        <span class="row-name">@subject</span>
+                    }
+                    <span class="meta muted">
+                        <code>@commit.Id[..7]</code>
+                        <partial name="_Avatar" model="commit.Author" />
+                        <span class="author">@commit.Author</span>
+                        <partial name="_Time" model="commit.CommittedAt" />
+                    </span>
+                </li>
+            }
+        </ul>
+    </details>
+}
+<h2>Konuşma</h2>
+@if (pull.Events.Count > 0)
+{
+    <ol class="talk">
+        @foreach (var entry in pull.Events)
+        {
+            var (deed, tone) = entry.Kind switch
+            {
+                PullEventKind.Approved => ("onayladı", "good"),
+                PullEventKind.ChangesRequested => ("değişiklik istedi", "danger"),
+                PullEventKind.Merged => (pull.MergeId is null ? $"{pull.Target} branch'ine git ile merge etti" : $"{pull.Target} branch'ine merge etti", "accent"),
+                PullEventKind.Closed => ("kapattı", ""),
+                PullEventKind.Reopened => ("yeniden açtı", ""),
+                _ => ("yazdı", ""),
+            };
+            <li id="y@(entry.Id)" class="@(entry.Text.Length > 0 ? "card" : null)">
+                <div class="talk-head">
+                    <partial name="_Avatar" model="entry.User.Username" />
+                    <span><strong>@entry.User.Username</strong> <span class="deed @tone">@deed</span></span>
+                    <span class="muted"><partial name="_Time" model="entry.At" /></span>
+                    @if (Model.CanDelete(entry))
+                    {
+                        <form method="post" asp-page-handler="DeleteComment" class="row-end">
+                            <input type="hidden" name="id" value="@entry.Id">
+                            <button type="submit" class="link" aria-label="@entry.User.Username kullanıcısının yorumunu sil">Sil</button>
+                        </form>
+                    }
+                </div>
+                @if (entry.Text.Length > 0)
+                {
+                    <div class="markdown">@Html.Raw(PullModel.Format(entry.Text))</div>
+                }
+            </li>
+        }
+    </ol>
+}
+@if (PullService.CanTalk(Model.Access))
+{
+    <form class="card say" method="post" asp-page-handler="Say">
+        <input type="hidden" name="head" value="@head">
+        <label for="text">Yorumunuz</label>
+        <textarea id="text" name="text" rows="4" maxlength="@PullService.MaxTextLength">@Model.Typed</textarea>
+        <div class="buttons">
+            <button type="submit" name="kind" value="Comment" class="@(Model.CanReview ? "secondary" : null)">Yorum yaz</button>
+            @if (Model.CanReview)
+            {
+                <button type="submit" name="kind" value="ChangesRequested" class="secondary">Değişiklik iste</button>
+                <button type="submit" name="kind" value="Approved">Onayla</button>
+            }
+        </div>
+    </form>
+}
+@if (isOpen)
+{
+    <section class="merge-box">
+        <h2>Merge</h2>
+        @if (Model.Reviews.Count > 0)
+        {
+            <ul class="reviews">
+                @foreach (var review in Model.Reviews)
+                {
+                    <li>
+                        <partial name="_Avatar" model="review.User.Username" />
+                        <span>@review.User.Username</span>
+                        <span class="tag @(review.IsApproval ? "good" : "danger")">@(review.IsApproval ? "onayladı" : "değişiklik istedi")</span>
+                        @if (review.IsOutdated)
+                        {
+                            <span class="tag" title="Sonra branch'e yeni commit geldi">eski hâli için</span>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+        @if (Model.Preview is not { } preview)
+        {
+            <div class="message error"><p><strong>@(Model.Source is null ? pull.Source : pull.Target) branch'i artık yok.</strong> Yeniden push'lanana kadar bu PR merge edilemez.</p></div>
+        }
+        else
+        {
+            <partial name="_MergeOutcome" model="preview" />
+            @if (preview is { Ahead: > 0, IsRelated: true, Conflicts.Count: > 0 })
+            {
+                <div class="card">
+                    <p>Conflict'i kendi bilgisayarınızda çözüp push'layın, bu PR kendiliğinden güncellenir:</p>
+                    <pre><code>git switch @pull.Source
+git pull
+git merge origin/@pull.Target
+git push</code></pre>
+                </div>
+            }
+            else if (preview is { Ahead: > 0, IsRelated: true })
+            {
+                @if (Model.CanMerge)
+                {
+                    <form class="card" method="post" asp-page-handler="Merge">
+                        <input type="hidden" name="head" value="@head">
+                        <fieldset class="ways">
+                            <legend>Nasıl merge edilsin?</legend>
+                            <label><input type="radio" name="way" value="merge" checked> <span><strong>Merge commit'i</strong> <span class="muted">@preview.Ahead commit olduğu gibi gelir, bir de merge commit'i eklenir.</span></span></label>
+                            <label><input type="radio" name="way" value="squash"> <span><strong>Tek commit</strong> <span class="muted">Hepsi PR'ın başlığını taşıyan bir commit'te toplanır (squash).</span></span></label>
+                        </fieldset>
+                        @if (Model.CanDeleteSource)
+                        {
+                            <label class="check"><input type="checkbox" name="deleteSource" value="true"> <span>Sonra <code>@pull.Source</code> branch'ini sil</span></label>
+                        }
+                        <button type="submit">Merge et</button>
+                    </form>
+                }
+                else
+                {
+                    <p class="muted">@pull.Target branch'ine push yetkisi olan biri merge edebilir.</p>
+                }
+            }
+        }
+    </section>
+}
+@if (Model.CanManage && pull.State != PullState.Merged)
+{
+    <form method="post" asp-page-handler="@(isOpen ? "Close" : "Reopen")" class="close-pull">
+        <button type="submit" class="secondary">@(isOpen ? "Merge etmeden kapat" : "Yeniden aç")</button>
+    </form>
+}
+<h2 id="degisiklikler">Değişiklikler</h2>
+@if (Model.Preview is { } changes)
+{
+    <partial name="_MergeChanges" model="changes" />
+}
+else if (Model.Diff is { } diff)
+{
+    <p class="diff-total"><strong>@diff.FileCount dosya @(pull.State == PullState.Merged ? "değişti" : "değişecekti")</strong> <span class="plus">+@diff.Added</span> <span class="minus">−@diff.Removed</span></p>
+    <partial name="_Files" model="diff.Files" />
+    @if (diff.IsCut)
+    {
+        <div class="message"><p>Değişiklik çok büyük olduğu için tamamı gösterilmiyor.</p></div>
+    }
+}
+else
+{
+    <p class="muted">Branch'lerden biri olmadığı için gösterilemiyor.</p>
+}
