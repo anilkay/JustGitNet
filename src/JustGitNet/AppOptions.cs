@@ -29,5 +29,8 @@ public sealed class AppOptions
 
     public string ReposPath => Path.Combine(DataPath, "repos");
 
+    /// <summary>Holds the hook that git runs before it accepts a push.</summary>
+    public string HooksPath => Path.Combine(DataPath, "hooks");
+
     public string KeysPath => Path.Combine(DataPath, "keys");
 }

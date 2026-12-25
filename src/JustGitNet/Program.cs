@@ -58,6 +58,7 @@ services.AddSingleton<GitRunner>();
 services.AddSingleton<GitReader>();
 services.AddSingleton<FileReader>();
 services.AddSingleton<CodeSearch>();
+services.AddSingleton<SecretScanner>();
 services.AddSingleton<BackupService>();
 services.AddSingleton<LoginThrottle>();
 services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();

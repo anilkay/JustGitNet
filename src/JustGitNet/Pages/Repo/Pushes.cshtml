@@ -39,6 +39,10 @@ else
                     {
                         <span class="tag accent">geri alma</span>
                     }
+                    @if (push.IsUnchecked)
+                    {
+                        <span class="tag" title="git push -o @JustGitNet.Git.SecretGate.Bypass">şifre kontrolü atlandı</span>
+                    }
                     <span class="row-end muted"><partial name="_Time" model="push.PushedAt" /></span>
                 </p>
                 <ul class="pushed">

@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace JustGitNet.Repos;
 
 /// <summary>What a push is about to change. The old commits already have a ref that keeps them.</summary>
-public sealed record PendingPush(IReadOnlyList<RefCommand> Commands, IReadOnlyDictionary<RefCommand, string> Kept);
+public sealed record PendingPush(IReadOnlyList<RefCommand> Commands, IReadOnlyDictionary<RefCommand, string> Kept, bool IsUnchecked);
 
 /// <summary>What can be done about a change in the list, and whether its new commit still has a page.</summary>
 public sealed record LoggedRef(PushedRef Ref, bool CanUndo, bool CanRescue, bool HasPage);
@@ -42,14 +42,14 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
     /// Call it before git takes the push. Afterwards would be too late: git cleans up at the end of a push, and that would
     /// already include the old commits.
     /// </summary>
-    public async Task<PendingPush> PrepareAsync(string repoPath, IReadOnlyList<RefCommand> commands, CancellationToken ct = default)
+    public async Task<PendingPush> PrepareAsync(string repoPath, IReadOnlyList<RefCommand> commands, bool isUnchecked, CancellationToken ct = default)
     {
         var moved = commands.Take(MaxRefs).Where(c => !c.IsCreate && c.RefName.StartsWith("refs/", StringComparison.Ordinal)).ToList();
         var objects = await LookUpAsync(repoPath, moved.Select(c => c.RefName), ct);
 
         // git refuses a command whose old id is not the current one.
         var kept = await KeepAsync(repoPath, [.. moved.Where(c => objects.GetValueOrDefault(c.RefName)?.Id == c.OldId)], ct);
-        return new PendingPush(commands, kept);
+        return new PendingPush(commands, kept, isUnchecked);
     }
 
     /// <summary>
@@ -76,7 +76,7 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
             await DropAsync(repoPath, pending.Kept.Values.Where(name => !needed.Contains(name)));
             if (landed.Count > 0)
             {
-                await SaveAsync(user, repoId, changes, landed.Count - changes.Count, isUndo: false);
+                await SaveAsync(user, repoId, changes, landed.Count - changes.Count, isUndo: false, pending.IsUnchecked);
                 await ForgetOldAsync(repoId, repoPath);
             }
         }
@@ -131,9 +131,18 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
         return change;
     }
 
-    private async Task SaveAsync(User user, int repoId, List<PushedRef> changes, int moreRefs, bool isUndo)
+    private async Task SaveAsync(User user, int repoId, List<PushedRef> changes, int moreRefs, bool isUndo, bool isUnchecked = false)
     {
-        var push = new Push { RepositoryId = repoId, UserId = user.Id, PushedAt = time.GetUtcNow(), MoreRefs = moreRefs, IsUndo = isUndo, Refs = changes };
+        var push = new Push
+        {
+            RepositoryId = repoId,
+            UserId = user.Id,
+            PushedAt = time.GetUtcNow(),
+            MoreRefs = moreRefs,
+            IsUndo = isUndo,
+            IsUnchecked = isUnchecked,
+            Refs = changes,
+        };
         db.Add(push);
         try
         {

@@ -14,6 +14,7 @@ public static class Startup
         var options = services.GetRequiredService<IOptions<AppOptions>>().Value;
         Directory.CreateDirectory(options.ReposPath);
         Directory.CreateDirectory(options.KeysPath);
+        await SecretGate.InstallAsync(options.HooksPath);
 
         await RequireGitAsync(services.GetRequiredService<GitRunner>(), options.GitPath);
 

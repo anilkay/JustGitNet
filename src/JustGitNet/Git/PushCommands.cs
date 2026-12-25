@@ -15,7 +15,7 @@ public sealed record RefCommand(string OldId, string NewId, string RefName)
 /// The list at the start of a push request. It decides who may push what, so anything git might read
 /// differently from this class is refused instead of guessed at.
 /// </summary>
-public sealed record PushCommands(IReadOnlyList<RefCommand> Commands, bool SideBand, bool Atomic, byte[] Raw)
+public sealed record PushCommands(IReadOnlyList<RefCommand> Commands, IReadOnlyList<string> Options, bool SideBand, bool Atomic, byte[] Raw)
 {
     private const int MaxListBytes = 8 * 1024 * 1024;
     private const int MaxRefNameLength = 1024;
@@ -25,15 +25,17 @@ public sealed record PushCommands(IReadOnlyList<RefCommand> Commands, bool SideB
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     /// <summary>
-    /// Reads up to and including the flush packet that ends the list, and not a byte further: the pack
-    /// follows. Raw holds exactly what was read.
+    /// Reads up to and including the flush packet that ends the list, or the list of options ("git push -o") if there is
+    /// one, and not a byte further: the pack follows. Raw holds exactly what was read.
     /// </summary>
     public static async Task<PushCommands> ReadAsync(Stream body, CancellationToken ct)
     {
         var raw = new MemoryStream();
         var commands = new List<RefCommand>();
+        var options = new List<string>();
         var sideBand = false;
         var atomic = false;
+        var hasOptions = false;
         try
         {
             while (await ReadPacketAsync(body, raw, ct) is { } line)
@@ -50,7 +52,13 @@ public sealed record PushCommands(IReadOnlyList<RefCommand> Commands, bool SideB
                     var capabilities = line[(end + 1)..].Split(' ', '\n');
                     sideBand |= capabilities.Contains("side-band-64k");
                     atomic |= capabilities.Contains("atomic");
+                    hasOptions |= capabilities.Contains("push-options");
                 }
+            }
+
+            while (hasOptions && await ReadPacketAsync(body, raw, ct) is { } option)
+            {
+                options.Add(option);
             }
         }
         catch (Exception error) when (error is EndOfStreamException or DecoderFallbackException)
@@ -58,7 +66,7 @@ public sealed record PushCommands(IReadOnlyList<RefCommand> Commands, bool SideB
             throw new InvalidDataException("The command list is damaged.", error);
         }
 
-        return new PushCommands(commands, sideBand, atomic, raw.ToArray());
+        return new PushCommands(commands, options, sideBand, atomic, raw.ToArray());
     }
 
     /// <summary>Returns the packet's text, or null for a flush packet.</summary>

@@ -24,9 +24,9 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
     /// Starts a git process whose input and output the caller streams. Its error output is logged.
     /// The caller must dispose the process, and kill it when giving up early.
     /// </summary>
-    public Process Start(IReadOnlyList<string> args, string? gitProtocol = null)
+    public Process Start(IReadOnlyList<string> args, string? gitProtocol = null, IReadOnlyDictionary<string, string>? environment = null)
     {
-        var process = Launch(args, gitProtocol);
+        var process = Launch(args, gitProtocol, environment: environment);
 
         // Someone has to read stderr: git blocks as soon as an unread pipe is full.
         process.ErrorDataReceived += (_, line) =>
@@ -48,9 +48,9 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
     /// </summary>
     public async Task<GitResult> RunAsync(
         IReadOnlyList<string> args, CancellationToken ct = default, int maxField = int.MaxValue, int? cutAt = null,
-        string? objectFolder = null, string? input = null)
+        string? objectFolder = null, string? input = null, IReadOnlyDictionary<string, string>? environment = null)
     {
-        using var process = Launch(args, gitProtocol: null, objectFolder);
+        using var process = Launch(args, gitProtocol: null, objectFolder, environment);
         try
         {
             // Written while the output is read: git answers before it has read everything.
@@ -139,7 +139,8 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
         return (text.ToString(), IsCut: false);
     }
 
-    private Process Launch(IReadOnlyList<string> args, string? gitProtocol, string? objectFolder = null)
+    private Process Launch(
+        IReadOnlyList<string> args, string? gitProtocol, string? objectFolder = null, IReadOnlyDictionary<string, string>? environment = null)
     {
         var start = new ProcessStartInfo(options.Value.GitPath)
         {
@@ -184,6 +185,11 @@ public sealed class GitRunner(IOptions<AppOptions> options, ILogger<GitRunner> l
         if (objectFolder is not null)
         {
             start.Environment["GIT_OBJECT_DIRECTORY"] = objectFolder;
+        }
+
+        foreach (var (name, value) in environment ?? new Dictionary<string, string>())
+        {
+            start.Environment[name] = value;
         }
 
         return Process.Start(start) ?? throw new InvalidOperationException("git could not be started.");

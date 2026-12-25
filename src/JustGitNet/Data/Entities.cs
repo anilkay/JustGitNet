@@ -89,6 +89,9 @@ public sealed class Push
     /// <summary>Made with a button of the page, not with git.</summary>
     public bool IsUndo { get; set; }
 
+    /// <summary>The user asked to skip the search for secrets.</summary>
+    public bool IsUnchecked { get; set; }
+
     public List<PushedRef> Refs { get; set; } = [];
 }
 

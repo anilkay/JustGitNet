@@ -13,6 +13,7 @@ It is meant for a small team that wants its code on its own server:
 - the latest pushes to your repositories on the home page
 - a list of tags with their messages, and a zip file of any branch, tag or commit
 - a search in the code, file names and commit messages of one branch or of all of them
+- a check that refuses a push with a key or token in it, before it is too late
 - a record of who pushed what and when, with a button that undoes a force push or a deletion for 90 days
 - read access for agents over MCP, limited to what their token opens
 - a teaching mode that explains each page, for those new to git
@@ -209,6 +210,22 @@ permission as the push itself, and can be undone too.
 
 The server therefore keeps such commits for 90 days, hidden from git clients. So a force push does not remove a password or
 key that was pushed by mistake: treat it as leaked and replace it.
+
+## Keys and passwords in a push
+
+Before the server accepts a push, it looks for private keys and for tokens of about 20 kinds (GitHub, GitLab, AWS, Google,
+Slack, Stripe, npm and others, and its own) in every line the new commits add. If it finds one, the push is refused:
+
+```
+remote: JustGitNet: Push reddedildi: içinde şifre ya da anahtar var.
+remote:   config/app.env, satır 2 (commit 1a2b3c4): GitHub token'ı
+```
+
+Take it out of that commit, with `git commit --amend` or `git rebase -i`; a new commit that deletes it is not enough. If it
+is not a real one, `git push -o sifre-degil` skips the check for this push, and the list of pushes shows that.
+
+This is a safety net, not a guarantee: a plain `password=...`, binary files and files over 10 MB are not recognised. A key
+that has been anywhere else should be replaced in any case.
 
 ## Backup
 

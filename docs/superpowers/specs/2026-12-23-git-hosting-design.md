@@ -174,7 +174,7 @@ Git's "smart HTTP" protocol:
 - Bodies and responses are streamed, never collected in memory.
 - ASP.NET Core's default 30 MB limit is raised for `git-receive-pack`. **[Decision]** The limit is configurable and defaults to 2 GB. It also applies to the size after decompression.
 - `git` is started without a shell, with an argument list. If the client disconnects, the process is terminated.
-- No hooks run in hosted repositories.
+- No hooks of the hosted repositories run. The only hook is the server's own, see section 6.2.
 
 ### 6.1 Agents (MCP)
 
@@ -188,6 +188,18 @@ Git's "smart HTTP" protocol:
 - A user gets at most 300 requests a minute and 4 at the same time over all tokens; beyond that the answer is `429`.
 - **[Decision]** Tool names, descriptions and answers are English, unlike the pages, because models read them. The server tells the agent to treat contents as data and not as instructions.
 - **[Decision]** The protocol is implemented here and not with a library. The part needed is small.
+
+### 6.2 Secrets in a push
+
+A password that was pushed is hard to take back: the record of pushes keeps old commits, and whoever has fetched keeps them too. So the server looks for keys and tokens before git accepts a push.
+
+- It looks at the lines that the new commits add, in every commit and not only the last one. Of a merge, only what the merge itself adds counts. Commits the server already has are not looked at again.
+- It knows about 20 kinds by their form, such as private keys, GitHub, AWS and Slack tokens, and its own access tokens. **[Decision]** Texts that merely look random, or a `password = ...`, are not reported. A check that is often wrong is one that people learn to skip.
+- If it finds something, the whole push is refused. The answer names file, line, commit and kind, never the secret itself.
+- `git push -o sifre-degil` skips the check for one push. Everyone who may push may do so, and the list of pushes shows it.
+- Git keeps the objects of a push in a folder of their own until its `pre-receive` hook has agreed, and deletes them otherwise. The server's hook only passes the question on to the application. It lives in the data folder, which therefore must allow programs to run; if it does not, pushes go through and an error is logged.
+- **[Decision]** After 60 seconds the check gives up and the push is accepted with a note. Otherwise a big project could never arrive. If the check itself fails, the push is refused.
+- Not looked at: binary files, files over 10 MB, commit messages, and commits that came in by an import.
 
 ## 7. Interface
 
@@ -339,13 +351,14 @@ justgitnet-data/
   app.db          users, access tokens, repositories, permissions
   repos/{id}.git  bare repositories
   keys/           session cookie keys
+  hooks/          the server's own git hook, written at every start
 ```
 
 - `User`: Id, Username (unique), PasswordHash, SecurityStamp, IsAdmin, IsActive, IsJourneyOff, CreatedAt
 - `AccessToken`: Id, UserId, RepositoryId (empty for all repositories), IsReadOnly, Name, Hash (unique), CreatedAt, LastUsedAt
 - `StationVisit`: UserId, Station, ReachedAt, IsSeen; (UserId, Station) unique
 - `Repository`: Id, OwnerId, Name, CreatedAt, LastPushAt; (OwnerId, Name) unique
-- `Push`: Id, RepositoryId, UserId, PushedAt, MoreRefs, IsUndo
+- `Push`: Id, RepositoryId, UserId, PushedAt, MoreRefs, IsUndo, IsUnchecked (the check for secrets was skipped)
 - `PushedRef`: Id, PushId, RefName, OldId, NewId, Change, Added, Lost, KeptAs (the hidden ref, or null)
 - `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
 - `BranchRule`: Id, RepositoryId, Pattern; (RepositoryId, Pattern) unique
@@ -460,6 +473,8 @@ Tests connect a real `git` client to the running application.
 33. A client with an access token lists over MCP exactly the repositories the token opens in git, and reads files, commits, changes and line origins there. The official C# client connects in each served revision.
 34. A search in all branches finds a text that only another branch has, names each branch that has it, and finds texts with signs that are special in patterns or options. Commits are found by their messages and ids, but not those that were taken back.
 35. Tags with and without a message, inside each other and on things other than commits are listed correctly, and the zip file of a tag has exactly the files of its commit, without those marked `export-ignore`.
+
+36. A push whose commits contain a key is refused with file and line, also if a later commit removed it or only a merge added it, and leaves nothing behind. With `-o sifre-degil` it goes through and is marked in the list.
 
 ## 11. Left to the developer
 

@@ -90,6 +90,14 @@ git -C "$WORK/first" commit -q -m "İlk commit"
 git -C "$WORK/first" push -q origin main
 browse "$URL/ali/proje" | grep -q "İlk commit" || fail "the commit is not on the page"
 
+step "refuses a push with a key in it"
+echo "TOKEN=$ACCESS" > "$WORK/first/app.env"
+git -C "$WORK/first" add app.env
+git -C "$WORK/first" commit -q -m "Anahtar"
+if git -C "$WORK/first" push -q origin main 2>"$WORK/refused"; then fail "a push with a key was accepted"; fi
+grep -q "app.env, satır 1" "$WORK/refused" || fail "the refusal does not name the file"
+git -C "$WORK/first" reset -q --hard origin/main
+
 step "shows files and where their lines came from"
 browse "$URL/ali/proje/files" | grep -q "oku.txt" || fail "the file is not listed"
 browse "$URL/ali/proje/files/oku.txt" | grep -q "Bütün satırlar bu durakta bindi" || fail "the file's line does not work"

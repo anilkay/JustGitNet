@@ -35,6 +35,7 @@ public sealed partial class GitHttpHandler(
     RepoService repos,
     GitRunner git,
     GitReader reader,
+    SecretScanner scanner,
     Journey journey,
     PushLog pushes,
     AppDbContext db,
@@ -53,7 +54,7 @@ public sealed partial class GitHttpHandler(
     private const int MaxDeniedNameLength = 16 * 1024;
 
     // What the server keeps for itself is neither listed nor changed by a client.
-    private static readonly string[] Hidden = ["-c", $"transfer.hideRefs={PushLog.HiddenPrefix}"];
+    private static readonly string[] Hidden = ["-c", $"transfer.hideRefs={PushLog.HiddenPrefix}", "-c", "receive.advertisePushOptions=true"];
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
@@ -146,12 +147,17 @@ public sealed partial class GitHttpHandler(
 
         context.Response.ContentType = $"application/x-{ReceivePack}-result";
         var refused = decision.Denied.Select(d => d.RefName).ToHashSet(StringComparer.Ordinal);
-        var pending = await pushes.PrepareAsync(path, [.. push.Commands.Where(c => !refused.Contains(c.RefName))], context.RequestAborted);
+        List<RefCommand> allowed = [.. push.Commands.Where(c => !refused.Contains(c.RefName))];
+        List<string> news = [.. allowed.Where(c => !c.IsDelete).Select(c => c.NewId)];
+        var isUnchecked = news.Count > 0 && push.Options.Contains(SecretGate.Bypass);
+        var pending = await pushes.PrepareAsync(path, allowed, isUnchecked, context.RequestAborted);
+        await using var gate = news.Count > 0 && !isUnchecked ? SecretGate.Open(scanner, options.Value.HooksPath, path, news, logger) : null;
         var report = new PushReport(push.SideBand);
         IReadOnlyList<RefCommand> landed = [];
         try
         {
-            await ExchangeAsync(context, [.. args, "receive-pack", "--stateless-rpc", path], body, report, head: push.Raw, prefix: messages);
+            await ExchangeAsync(
+                context, [.. args, .. gate?.Arguments ?? [], "receive-pack", "--stateless-rpc", path], body, report, push.Raw, messages, gate?.Environment);
         }
         finally
         {
@@ -164,6 +170,11 @@ public sealed partial class GitHttpHandler(
 
         if (landed.Count > 0)
         {
+            if (gate is { WasAsked: false } && landed.Any(c => !c.IsDelete))
+            {
+                logger.LogError("A push was not checked for secrets, because git did not run the hook in {Folder}. Programs must be allowed to run there", options.Value.HooksPath);
+            }
+
             // The push has landed, so this is not given up when the client disconnects.
             await reader.FixHeadAsync(path, CancellationToken.None);
             var now = time.GetUtcNow();
@@ -266,10 +277,11 @@ public sealed partial class GitHttpHandler(
     }
 
     private async Task<int> ExchangeAsync(
-        HttpContext context, IReadOnlyList<string> args, Stream input, PushReport? report = null, byte[]? head = null, string prefix = "")
+        HttpContext context, IReadOnlyList<string> args, Stream input, PushReport? report = null, byte[]? head = null, string prefix = "",
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         var protocol = context.Request.Headers["Git-Protocol"].ToString();
-        using var process = git.Start(args, ProtocolPattern().IsMatch(protocol) ? protocol : null);
+        using var process = git.Start(args, ProtocolPattern().IsMatch(protocol) ? protocol : null, environment);
         var exchange = new GitExchange(process, context) { IsPush = report is not null, Report = report, Head = head, Prefix = Encoding.UTF8.GetBytes(prefix) };
         var exitCode = await exchange.RunAsync(input);
         if (exitCode != 0 && !context.Response.HasStarted)
