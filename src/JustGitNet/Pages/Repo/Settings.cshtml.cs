@@ -2,6 +2,7 @@ using JustGitNet.Access;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
 using JustGitNet.Git;
+using JustGitNet.Outside;
 using JustGitNet.Repos;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -15,10 +16,19 @@ public sealed class SettingsModel(
     GitReader reader,
     IOptions<AppOptions> options,
     PermissionService permissions,
+    WebhookService webhooks,
     AppDbContext db)
     : RepoPageModel(access, repos, reader, options)
 {
     private readonly RepoService _repos = repos;
+    private readonly AppOptions _options = options.Value;
+
+    public IReadOnlyList<Webhook> Webhooks { get; private set; } = [];
+
+    /// <summary>Shown once, right after the webhook was added.</summary>
+    public string? NewSecret { get; private set; }
+
+    public string? WebhookUrl { get; private set; }
 
     public IReadOnlyList<RepositoryAccess> Grants { get; private set; } = [];
 
@@ -81,6 +91,31 @@ public sealed class SettingsModel(
             ? null
             : (user, id) => permissions.SetRuleForceAsync(user, id, ruleId, userId, force));
 
+    public async Task<IActionResult> OnPostAddWebhookAsync(string owner, string repo, string? url, CancellationToken ct)
+    {
+        if (await RefuseAsync(owner, repo, ct) is { } refusal)
+        {
+            return refusal;
+        }
+
+        var (result, secret) = await webhooks.AddAsync(HttpContext.CurrentUser(), Access.Repo.Id, url);
+        if (secret is null)
+        {
+            WebhookUrl = url;
+            return await AnswerAsync(result, $"{Path}/settings#webhooks", ct);
+        }
+
+        // Shown without a redirect, so that the secret is not kept anywhere on the way.
+        NewSecret = secret;
+        return await ShowAsync(ct);
+    }
+
+    public Task<IActionResult> OnPostRemoveWebhookAsync(string owner, string repo, int webhookId, CancellationToken ct) =>
+        ChangeAsync(owner, repo, ct, "webhooks", (user, id) => webhooks.RemoveAsync(user, id, webhookId));
+
+    public Task<IActionResult> OnPostTryWebhookAsync(string owner, string repo, int webhookId, CancellationToken ct) =>
+        ChangeAsync(owner, repo, ct, "webhooks", (user, id) => webhooks.TryAsync(user, id, webhookId, _options.AddressFor(Request)));
+
     public async Task<IActionResult> OnPostDeleteAsync(string owner, string repo, string? confirmation, CancellationToken ct) =>
         await RefuseAsync(owner, repo, ct)
         ?? await AnswerAsync(await _repos.DeleteAsync(HttpContext.CurrentUser(), Access.Repo.Id, confirmation?.Trim() ?? ""), "/", ct);
@@ -134,6 +169,7 @@ public sealed class SettingsModel(
             .Where(rule => rule.RepositoryId == id)
             .OrderBy(rule => rule.Pattern)
             .ToListAsync(ct);
+        Webhooks = await webhooks.ListAsync(id, ct);
         return Page();
     }
 }

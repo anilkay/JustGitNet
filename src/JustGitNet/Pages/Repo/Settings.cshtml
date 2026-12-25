@@ -157,6 +157,64 @@
     <p id="pattern-hint" class="hint">Tam ad (<code>main</code>) ya da sonunda <code>*</code> olan bir başlangıç (<code>release/*</code>). Branch'in var olması gerekmez. Birden çok kural uyarsa en belirgin olanı geçerlidir.</p>
 </section>
 
+<section class="card" id="webhooks">
+    <h2>Webhook'lar</h2>
+    <p class="muted">Her push'tan sonra bu adreslere haber gider. CI, otomatik deploy ya da sohbet bildirimi böyle bağlanır.</p>
+    @if (Model.NewSecret is { } secret)
+    {
+        <div class="message success" role="status">
+            <p>Webhook eklendi. İmza anahtarını karşı tarafa yazın; bir daha gösterilmez:</p>
+            <div class="clone">
+                <code>@secret</code>
+                <button type="button" class="secondary small js-only" data-copy="@secret" aria-label="İmza anahtarını kopyala">Kopyala</button>
+            </div>
+        </div>
+    }
+    @if (Model.Webhooks.Count > 0)
+    {
+        <ul class="rows inset">
+            @foreach (var hook in Model.Webhooks)
+            {
+                <li>
+                    <span class="row-name address">@hook.Url</span>
+                    <span class="row-actions">
+                        <form method="post" asp-page-handler="TryWebhook">
+                            <input type="hidden" name="webhookId" value="@hook.Id">
+                            <button type="submit" class="secondary small" aria-label="@hook.Url adresini dene">Dene</button>
+                        </form>
+                        <form method="post" asp-page-handler="RemoveWebhook">
+                            <input type="hidden" name="webhookId" value="@hook.Id">
+                            <button type="submit" class="secondary small" aria-label="@hook.Url webhook'unu sil">Sil</button>
+                        </form>
+                    </span>
+                    <span class="row-detail muted">
+                        @if (hook.LastSentAt is not { } sent)
+                        {
+                            <text>Henüz bir şey gönderilmedi</text>
+                        }
+                        else if (hook.LastError is { } problem)
+                        {
+                            <text><strong class="bad">Ulaşmadı</strong>, <partial name="_Time" model="sent" />: @problem</text>
+                        }
+                        else
+                        {
+                            <text>Son gönderim <partial name="_Time" model="sent" />, yanıt @hook.LastStatus</text>
+                        }
+                    </span>
+                </li>
+            }
+        </ul>
+    }
+    <form method="post" asp-page-handler="AddWebhook" class="inline-form">
+        <div class="grow">
+            <label for="webhook-url">Yeni webhook adresi</label>
+            <input id="webhook-url" name="url" type="url" value="@Model.WebhookUrl" maxlength="@JustGitNet.Outside.OutsideGuard.MaxLength" autocomplete="off" placeholder="https://ci.example.com/hook" aria-describedby="webhook-hint" required>
+        </div>
+        <button type="submit">Ekle</button>
+    </form>
+    <p id="webhook-hint" class="hint">Mesaj, GitHub'ın <code>push</code> olayıyla aynı alanları taşır ve <code>X-Hub-Signature-256</code> ile imzalıdır. "Dene" bir <code>ping</code> gönderir; sonucu görmek için sayfayı yenileyin.</p>
+</section>
+
 <section class="card danger-zone">
     <h2>Repoyu sil</h2>
     <p class="muted">Tüm commit'ler, branch'ler ve izinler kalıcı olarak silinir. Geri alınamaz.</p>

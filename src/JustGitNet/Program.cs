@@ -9,6 +9,7 @@ using JustGitNet.Data;
 using JustGitNet.Git;
 using JustGitNet.Learning;
 using JustGitNet.Mcp;
+using JustGitNet.Outside;
 using JustGitNet.Repos;
 using JustGitNet.Web;
 using Microsoft.AspNetCore.DataProtection;
@@ -73,6 +74,21 @@ services.AddScoped<GitHttpHandler>();
 services.AddSingleton<McpLimiter>();
 services.AddScoped<McpTools>();
 services.AddScoped<McpHandler>();
+
+// Everything that calls other servers.
+services.AddHttpContextAccessor();
+services.AddSingleton<OutsideGuard>();
+services.AddSingleton<SecretBox>();
+services.AddSingleton<JobQueue>();
+services.AddHostedService(provider => provider.GetRequiredService<JobQueue>());
+services.AddSingleton<PushEvents>();
+services.AddSingleton<WebhookTiming>();
+services.AddScoped<WebhookPayloads>();
+services.AddScoped<WebhookSender>();
+services.AddScoped<WebhookService>();
+services.AddHttpClient(WebhookSender.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(provider => provider.GetRequiredService<OutsideGuard>().CreateHandler())
+    .RemoveAllLoggers();
 
 services.AddSessions();
 services.AddAntiforgery(antiforgery => antiforgery.Cookie.Name = "justgitnet-form");

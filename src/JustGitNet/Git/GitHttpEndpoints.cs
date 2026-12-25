@@ -6,6 +6,7 @@ using JustGitNet.Access;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
 using JustGitNet.Learning;
+using JustGitNet.Outside;
 using JustGitNet.Repos;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
@@ -38,6 +39,7 @@ public sealed partial class GitHttpHandler(
     SecretScanner scanner,
     Journey journey,
     PushLog pushes,
+    PushEvents events,
     AppDbContext db,
     IOptions<AppOptions> options,
     TimeProvider time,
@@ -181,6 +183,7 @@ public sealed partial class GitHttpHandler(
             await db.Repositories.Where(r => r.Id == found.Repo.Id)
                 .ExecuteUpdateAsync(set => set.SetProperty(r => r.LastPushAt, now), CancellationToken.None);
             logger.LogInformation("{User} pushed to {Owner}/{Repo}", user.Username, found.Repo.Owner.Username, found.Repo.Name);
+            events.Announce(user, found.Repo.Id, landed);
             await journey.ReachByPushAsync(user, path, landed);
         }
     }

@@ -25,6 +25,9 @@ public sealed class AppOptions
     /// <summary>Networks whose forwarded headers are believed. Empty means loopback and private networks.</summary>
     public string[] TrustedProxyNetworks { get; set; } = [];
 
+    /// <summary>Private networks the server may call when a user names an address there, for a webhook or another git server.</summary>
+    public string[] AllowedPrivateNetworks { get; set; } = [];
+
     public string DatabasePath => Path.Combine(DataPath, "app.db");
 
     public string ReposPath => Path.Combine(DataPath, "repos");

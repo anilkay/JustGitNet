@@ -3,6 +3,7 @@ using JustGitNet.Access;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
 using JustGitNet.Git;
+using JustGitNet.Outside;
 using Microsoft.EntityFrameworkCore;
 
 namespace JustGitNet.Repos;
@@ -23,7 +24,7 @@ public sealed record PushPage(IReadOnlyList<LoggedPush> Items, bool HasNext);
 /// Remembers who pushed what and when, and keeps what a force push or a deletion took off a branch, so that it can be undone.
 /// git deletes commits that no ref leads to; therefore they get a ref of their own, which clients neither see nor reach.
 /// </summary>
-public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git, TimeProvider time, ILogger<PushLog> logger)
+public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git, PushEvents events, TimeProvider time, ILogger<PushLog> logger)
 {
     /// <summary>Everything below it is hidden from clients.</summary>
     public const string HiddenPrefix = "refs/justgitnet";
@@ -225,6 +226,7 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
         }
 
         await SaveAsync(user, repo.Repo.Id, [await DescribeAsync(repoPath, command, kept.GetValueOrDefault(command))], moreRefs: 0, isUndo: true);
+        events.Announce(user, repo.Repo.Id, [command]);
         logger.LogInformation("{User} put {Ref} of repository {Id} back to {Commit}", user.Username, refName, repo.Repo.Id, to);
         return true;
     }

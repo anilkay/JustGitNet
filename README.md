@@ -16,6 +16,7 @@ It is meant for a small team that wants its code on its own server:
 - a check that refuses a push with a key or token in it, before it is too late
 - a record of who pushed what and when, with a button that undoes a force push or a deletion for 90 days
 - read access for agents over MCP, limited to what their token opens
+- webhooks with the message format of GitHub, to start a CI job or a deployment after a push
 - a teaching mode that explains each page, for those new to git
 - one container and one data folder; no database server, no internet access needed
 
@@ -94,6 +95,7 @@ can also go into the `JustGitNet` section of `appsettings.json`.
 | `MaxPushBytes` | `2147483648` (2 GB) | Largest push, measured after decompression |
 | `IdleTimeout` | `00:10:00` | How long a client may stay silent in the middle of a request |
 | `PublicUrl` | taken from the request | Start of the clone addresses, e.g. `https://git.example.com` |
+| `AllowedPrivateNetworks` | none | Private networks the server may call when a user names an address there, e.g. `JustGitNet__AllowedPrivateNetworks__0=10.20.0.0/16` |
 | `TrustedProxyNetworks` | loopback and private networks | Networks whose forwarded headers are believed, e.g. `JustGitNet__TrustedProxyNetworks__0=10.89.0.0/24` |
 
 ## Who may do what
@@ -186,6 +188,18 @@ else has to reset it, the tokens are deleted.
 Git asks every time unless a credential helper remembers the token, for example
 `git config --global credential.helper cache` on Linux or Git Credential Manager on Windows.
 
+## Webhooks
+
+An owner can add addresses on a repository's settings page. Each of them gets a `POST` after every push, with the fields and
+headers of GitHub's `push` event, so most CI and deployment tools that know GitHub understand it. One request is sent for each branch or tag.
+
+Check the signature on the other side: `X-Hub-Signature-256` is the HMAC-SHA256 of the body with the key that is shown once
+when you add the webhook. "Dene" sends a `ping`, and the page shows how the last message went. If the other side does not
+answer, there are two more attempts within about a minute.
+
+The server calls public addresses only, over HTTPS. For a CI server in your own network, an admin has to open that network
+with the setting `AllowedPrivateNetworks`. Do not open the network where your databases are.
+
 ## Agents
 
 Agents such as Claude Code can read the repositories over the [Model Context Protocol](https://modelcontextprotocol.io) at
@@ -247,7 +261,9 @@ podman run --rm -i -v justgitnet-new:/data ghcr.io/anilkay/justgitnet admin rest
 Then start the application with that volume. Passwords and access tokens work as before; everyone logs in again, because the
 backup leaves out the session keys. A token revoked or a user disabled after the backup was made is valid again.
 
-The file holds the code, password hashes and hashes of access tokens, so keep it as safe as the server itself. It is an
+Keys for webhooks have to be made again after a restore.
+
+The file holds the code, password hashes, hashes of access tokens and the addresses of webhooks, so keep it as safe as the server itself. It is an
 ordinary `tar.gz` with a [git bundle](https://git-scm.com/docs/git-bundle) of each repository: `git clone 1.bundle` opens
 one without JustGitNet. Try a restore now and then; a backup that was never restored is only a hope.
 

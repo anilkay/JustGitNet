@@ -16,12 +16,13 @@ A git-only hosting application that lets a small team keep its code on its own s
 - `clone`, `fetch` and `push` over HTTP(S)
 - A small web interface showing commit history, what a commit changed, files with their history, branches, and what a merge or a cherry-pick would change
 - Read access for agents over MCP
+- Webhooks, which tell other programs about a push
 - Help for those new to git: short lessons on the pages and a personal line of first steps
 - Running as a single container with no external dependencies
 
 ### Out of scope
 
-- Issues, pull requests, wiki, CI, webhooks, notifications, stars, forks
+- Issues, pull requests, wiki, CI, notifications on the pages, stars, forks
 - Editing files or merging on the web; searching several repositories at once, commit messages or the past
 - SSH, Git LFS, two-factor authentication, external login (OAuth/LDAP)
 - Open registration, sending email, publicly readable hosted repositories
@@ -201,6 +202,24 @@ A password that was pushed is hard to take back: the record of pushes keeps old 
 - **[Decision]** After 60 seconds the check gives up and the push is accepted with a note. Otherwise a big project could never arrive. If the check itself fails, the push is refused.
 - Not looked at: binary files, files over 10 MB, commit messages, and commits that came in by an import.
 
+### 6.3 Calling other servers
+
+Webhooks (6.4) call addresses that users type. The server stands where its users do not: next to databases, routers and a cloud's own services. So
+
+- it calls public addresses only, and those only over HTTPS. Private networks are closed until an admin opens them with `AllowedPrivateNetworks`; there plain HTTP is allowed too.
+- the address that was checked is the one it connects to, so a name cannot lead elsewhere the second time. Redirects are not followed.
+- keys and tokens it has to use itself are stored encrypted. The key for them is in the data folder and not in a backup; after a restore they must be entered again.
+
+### 6.4 Webhooks
+
+An owner or admin adds up to 10 addresses to a repository. After each push that changed something, and after an undo, each of them gets a `POST` with JSON.
+
+- **[Decision]** One request for each changed ref, with the field names and headers of GitHub's `push` event (`ref`, `before`, `after`, `commits`, `X-GitHub-Event`, `X-Hub-Signature-256`). Most programs that wait for a push already understand them. Of a push that changes more than 20 refs, the first 20 are told.
+- The secret for the signature is made by the server and shown once.
+- An answer in the range 200-299 within 10 seconds counts as received. Otherwise there are two more attempts, after 10 and 60 seconds, unless the answer is a clear refusal such as `404`. Later messages to the same address wait meanwhile, so that an old one never comes last.
+- The user who pushes does not wait for any of this. The settings page shows how the last attempt went, and a button sends a `ping`.
+- **[Decision]** Waiting messages are kept in memory only. Those not sent before the server stops are lost.
+
 ## 7. Interface
 
 Plain, server-rendered pages. The interface language is Turkish. JavaScript is used only for the copy button, branch selection, the theme button, teaching mode and scrolling a file's line to its train. **[Decision]** The light/dark theme follows the device until the user switches it with the button in the header; the browser remembers the choice. **[Decision]** The look follows a transit map: branches are lines, commits are stations, the tabs of a repository are stops on a line. No fonts are loaded; headings use a road-sign typeface where the device has one. Pages are readable on a phone.
@@ -222,7 +241,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/merge-preview` | What merging one branch into another would change |
 | `/{owner}/{repo}/cherry` | Commits of one branch that another lacks |
 | `/{owner}/{repo}/cherry-pick/{id}` | What taking one commit into a branch would change |
-| `/{owner}/{repo}/settings` | Access, branch rules, force permissions (only an admin can change them) and deleting the repository |
+| `/{owner}/{repo}/settings` | Access, branch rules, force permissions (only an admin can change them), webhooks and deleting the repository |
 | `/account` | Change password, access tokens, turning the git line on or off |
 | `/journey` | The user's own git line |
 | `/admin/users` | Add users, reset passwords, admin role, deactivation |
@@ -361,6 +380,7 @@ justgitnet-data/
 - `Push`: Id, RepositoryId, UserId, PushedAt, MoreRefs, IsUndo, IsUnchecked (the check for secrets was skipped)
 - `PushedRef`: Id, PushId, RefName, OldId, NewId, Change, Added, Lost, KeptAs (the hidden ref, or null)
 - `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
+- `Webhook`: Id, RepositoryId, Url, ProtectedSecret, CreatedAt, LastSentAt, LastStatus, LastError
 - `BranchRule`: Id, RepositoryId, Pattern; (RepositoryId, Pattern) unique
 - `BranchRuleUser`: BranchRuleId, UserId, CanForce; (BranchRuleId, UserId) unique
 
@@ -373,7 +393,7 @@ justgitnet-data/
 - A restore refuses a data folder that holds anything, a damaged or incomplete file, and a file from a newer version. It takes only the names listed above from the file, and moves nothing into place before everything has been checked. An older backup gets the current tables.
 - A file written by the application itself is readable only by its owner, never replaces another one, and gets its name when it is complete.
 
-**Settings:** Data folder, git path, maximum push size, public address, trusted proxy networks.
+**Settings:** Data folder, git path, maximum push size, public address, trusted proxy networks, private networks the server may call.
 
 ### 8.1 Container
 
@@ -475,6 +495,7 @@ Tests connect a real `git` client to the running application.
 35. Tags with and without a message, inside each other and on things other than commits are listed correctly, and the zip file of a tag has exactly the files of its commit, without those marked `export-ignore`.
 
 36. A push whose commits contain a key is refused with file and line, also if a later commit removed it or only a merge added it, and leaves nothing behind. With `-o sifre-degil` it goes through and is marked in the list.
+37. After each kind of change a webhook receives a signed message with the new commits, in order, also when the receiver fails at first. Addresses in a private network are never called unless an admin has opened it.
 
 ## 11. Left to the developer
 

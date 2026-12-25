@@ -134,6 +134,9 @@ main > .message { margin-bottom: 0; }
 .tag.accent { color: var(--accent); }
 .tag.danger { color: var(--danger); background: var(--danger-bg); }
 .row-detail { flex-basis: 100%; font-size: .9375rem; overflow-wrap: anywhere; }
+.address { font-family: var(--mono); font-size: .875rem; overflow-wrap: anywhere; }
+.bad { color: var(--danger); }
+.inline-form > .grow { flex: 1 1 18rem; }
 html.js .no-js-only, html:not(.js) .js-only { display: none; }
 .off-screen { position: fixed; top: 0; left: -999px; }
 

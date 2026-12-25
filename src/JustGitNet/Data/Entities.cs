@@ -125,6 +125,25 @@ public sealed class PushedRef
     public string? KeptAs { get; set; }
 }
 
+/// <summary>An address that hears of each push.</summary>
+public sealed class Webhook
+{
+    public int Id { get; set; }
+    public int RepositoryId { get; set; }
+    public required string Url { get; set; }
+
+    /// <summary>Signs the messages. Encrypted, because the server needs it itself again.</summary>
+    public required string ProtectedSecret { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>The last attempt: the status code if there was an answer, and what went wrong if something did.</summary>
+    public DateTimeOffset? LastSentAt { get; set; }
+
+    public int? LastStatus { get; set; }
+    public string? LastError { get; set; }
+}
+
 public enum AccessLevel
 {
     Read,

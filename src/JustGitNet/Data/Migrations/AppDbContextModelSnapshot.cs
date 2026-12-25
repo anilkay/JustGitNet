@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225055940_UncheckedPushes";
+    public override string LastMigrationId => "20261225060750_Webhooks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -280,6 +280,42 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Users");
             });
 
+        modelBuilder.Entity("JustGitNet.Data.Webhook", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("LastError")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("LastSentAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("LastStatus")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("ProtectedSecret")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("RepositoryId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Url")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("RepositoryId");
+
+                b.ToTable("Webhooks");
+            });
+
         modelBuilder.Entity("JustGitNet.Data.AccessToken", b =>
             {
                 b.HasOne("JustGitNet.Data.Repository", "Repository")
@@ -383,6 +419,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("JustGitNet.Data.User", null)
                     .WithMany()
                     .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("JustGitNet.Data.Webhook", b =>
+            {
+                b.HasOne("JustGitNet.Data.Repository", null)
+                    .WithMany()
+                    .HasForeignKey("RepositoryId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
