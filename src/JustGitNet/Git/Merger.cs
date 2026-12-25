@@ -25,11 +25,17 @@ public sealed class Merger(GitRunner git, TimeProvider time)
             throw new InvalidOperationException($"git merge-tree failed: {merge.Error.Trim()}");
         }
 
+        return await CommitAsync(repoPath, merge.Output.Trim(), squash ? [into] : [into, theirs], message, author, committer, ct);
+    }
+
+    /// <summary>Commits a tree that is already written, now.</summary>
+    public async Task<string> CommitAsync(
+        string repoPath, string tree, IReadOnlyList<string> parents, string message, Person author, Person committer, CancellationToken ct = default)
+    {
         var now = time.GetLocalNow();
         var date = string.Create(CultureInfo.InvariantCulture, $"@{now.ToUnixTimeSeconds()} {(now.Offset < TimeSpan.Zero ? '-' : '+')}{now.Offset:hhmm}");
-        string[] parents = squash ? ["-p", into] : ["-p", into, "-p", theirs];
         var commit = await git.RunAsync(
-            ["--git-dir", repoPath, "commit-tree", .. parents, "-F", "-", merge.Output.Trim()],
+            ["--git-dir", repoPath, "commit-tree", .. parents.SelectMany(parent => new[] { "-p", parent }), "-F", "-", tree],
             ct,
             input: message,
             environment: new Dictionary<string, string>

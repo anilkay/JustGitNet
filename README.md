@@ -21,7 +21,8 @@ It is meant for a small team that wants its code on its own server:
 - a search in the code, file names and commit messages of one branch or of all of them
 - a check that refuses a push with a key or token in it, before it is too late
 - a record of who pushed what and when, with a button that undoes a force push or a deletion for 90 days
-- read access for agents over MCP, limited to what their token opens
+- a door for agents over MCP, limited to what their token opens: they read the repositories, comment on pull requests and suggest
+  fixes that a person applies with a button
 - import of a repository with its whole history from GitHub or any other git server
 - a mirror that sends every change to a second git server
 - webhooks with the message format of GitHub, to start a CI job or a deployment after a push, and the results of that job beside
@@ -48,6 +49,7 @@ More: [files and README](docs/screenshots/files.png), [a file's line](docs/scree
 [a commit](docs/screenshots/commit.png), [changes side by side](docs/screenshots/side-by-side.png),
 [statistics](docs/screenshots/stats.png), [finding a file](docs/screenshots/find.png), [branches](docs/screenshots/branches.png),
 [a pull request](docs/screenshots/pull.png), [a comment on a line](docs/screenshots/line-comment.png),
+[a fix suggested by an agent](docs/screenshots/agent.png),
 [what is new since your last look](docs/screenshots/since.png),
 [a merge preview with a conflict](docs/screenshots/merge-preview.png),
 [commits another branch lacks](docs/screenshots/cherry.png), [a cherry-pick preview](docs/screenshots/cherry-pick.png),
@@ -278,11 +280,20 @@ claude mcp add --transport http justgitnet https://git.example.com/mcp --header 
 ```
 
 They can list repositories, branches, folders and commits, read and search files, search commit messages, see what a commit changed, find which
-commit a line came from, and read pull requests. Nothing can be changed there. But the token works in git as well, so an agent that can run git could push
-with it. Give agents a read-only token.
+commit a line came from, and read pull requests.
+
+They can also take part in a pull request: comment on it as a whole or on single lines, answer, and suggest other lines for up to
+50 lines at a time. Ask, for example, "review pull request 3, write the problems on their lines and suggest fixes". What they
+write is marked as theirs, with the name of the token, so call it something like `claude-code`. A suggestion changes nothing
+until someone who may push to the branch presses **Uygula**, which makes a commit with the agent as co-author. Agents cannot
+approve or merge.
+
+A token has one of three rights: reading and writing, reading and commenting, or only reading. It works in git as well, so an
+agent that can run git could push with one that may write. Give agents one that may read and comment, and limit it to one repository.
 
 What an agent reads was written by whoever may push. A file can contain text that tries to give it orders; the server says
-so to the agent, but cannot prevent it from listening.
+so to the agent, but cannot prevent it from listening. An agent that listens could write what it reads in one repository into a
+comment in another, which is one more reason for a token that opens a single one.
 
 ## When someone pushes the wrong thing
 

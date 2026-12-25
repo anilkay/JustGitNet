@@ -31,7 +31,7 @@ public sealed class PullSinceModel(AccessService access, RepoService repos, GitR
         // Only commits that the pull request itself knows: the address must not open any other.
         var user = HttpContext.CurrentUser();
         var looks = pull.Events.Where(e => e.CommitId == commit).ToList();
-        if ((looks.LastOrDefault(e => e.UserId == user.Id) ?? looks.LastOrDefault()) is not { } look)
+        if ((looks.LastOrDefault(e => e.UserId == user.Id && e.Agent is null) ?? looks.LastOrDefault()) is not { } look)
         {
             return NotFound();
         }

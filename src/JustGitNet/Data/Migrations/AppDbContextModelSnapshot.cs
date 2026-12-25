@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225192618_RulesAndChecks";
+    public override string LastMigrationId => "20261225201653_AgentComments";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -25,6 +25,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
             {
                 b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("CanComment")
                     .HasColumnType("INTEGER");
 
                 b.Property<long>("CreatedAt")
@@ -212,6 +215,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("Agent")
+                    .HasColumnType("TEXT");
+
                 b.Property<long>("At")
                     .HasColumnType("INTEGER");
 
@@ -220,6 +226,18 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int?>("DoneById")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("Fix")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("FixLines")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("FixStart")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("FixedBy")
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("IsOld")
                     .HasColumnType("INTEGER");

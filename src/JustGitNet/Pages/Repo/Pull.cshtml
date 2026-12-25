@@ -21,6 +21,7 @@
     <h2>PR'a bakmak</h2>
     <p><strong>Onayla</strong>, "bence merge edilebilir" demektir. <strong>Değişiklik iste</strong> ise neyin düzelmesi gerektiğini söyler. Branch'e yeni commit gelirse eski onaylar "eski hâli için" diye işaretlenir.</p>
     <p>Değişikliklerde bir satırın numarasına basınca o satıra yorum yazarsınız. Satır değişene kadar yorum onunla birlikte taşınır.</p>
+    <p>Bir agent (Claude gibi) da yorum yazabilir ve düzeltme önerebilir. Kendi başına bir şey değiştiremez: öneri, siz <strong>Uygula</strong> deyince branch'e commit olur. Onaylamak da insanlara kalır.</p>
     <p>Merge commit'i branch'in bütün commit'lerini olduğu gibi getirir. <strong>Tek commit</strong> (squash) hepsini bir commit'te toplar; küçük düzeltmelerle dolu bir branch için uygundur.</p>
     <pre><code>git switch @pull.Target
 git merge --no-ff @pull.Source</code></pre>
@@ -117,13 +118,21 @@ git merge --no-ff @pull.Source</code></pre>
                         {
                             <a href="#s@(entry.Id)">@entry.Path</a>
                         }
+                        else if (entry.FixedBy is not null)
+                        {
+                            <span>@entry.Path</span>
+                        }
                         else
                         {
                             <span>@entry.Path</span>
                             <span class="tag" title="Bu satır sonra değişti ya da artık değişiklikler arasında yok">eski hâli için</span>
                         }
                     </p>
-                    <partial name="_Quote" model="entry" />
+                    @if (entry.Fix is null)
+                    {
+                        var quote = (entry.Path, LineTalk.ReadQuote(entry.Quote), "Yorumun yazıldığı satır");
+                        <partial name="_Quote" model="quote" />
+                    }
                     <partial name="_LineThread" model="(Model.Lines.Threads.First(thread => thread.Root.Id == entry.Id), Model, false)" />
                 </li>
                 continue;
@@ -140,14 +149,21 @@ git merge --no-ff @pull.Source</code></pre>
             };
             <li id="y@(entry.Id)" class="@(entry.Text.Length > 0 ? "card" : null)">
                 <div class="talk-head">
-                    <partial name="_Avatar" model="entry.User.Username" />
-                    <span><strong>@entry.User.Username</strong> <span class="deed @tone">@deed</span></span>
+                    @if (entry.Agent is not null)
+                    {
+                        <partial name="_Speaker" model="entry" />
+                    }
+                    else
+                    {
+                        <partial name="_Avatar" model="entry.User.Username" />
+                        <span><strong>@entry.User.Username</strong> <span class="deed @tone">@deed</span></span>
+                    }
                     <span class="muted"><partial name="_Time" model="entry.At" /></span>
                     @if (Model.CanDelete(entry))
                     {
                         <form method="post" asp-page-handler="DeleteComment" class="row-end">
                             <input type="hidden" name="id" value="@entry.Id">
-                            <button type="submit" class="link" aria-label="@entry.User.Username kullanıcısının yorumunu sil">Sil</button>
+                            <button type="submit" class="link" aria-label="@(entry.Agent ?? entry.User.Username) yorumunu sil">Sil</button>
                         </form>
                     }
                 </div>

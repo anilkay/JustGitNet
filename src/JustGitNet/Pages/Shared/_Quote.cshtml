@@ -1,13 +1,11 @@
 @using JustGitNet.Code
-@using JustGitNet.Data
-@using JustGitNet.Repos
-@model PullEvent
-@* The line a comment is about, as it was then, with those before it. *@
+@model (string Path, IReadOnlyList<DiffLine> Lines, string Label)
+@* A few lines of a change, without their numbers. *@
 @{
-    var lines = LineTalk.ReadQuote(Model.Quote);
-    var html = DiffHtml.Of(new FileDiff(Model.Path!, null, FileChange.Modified, false, 0, 0, lines, false));
+    var lines = Model.Lines;
+    var html = DiffHtml.Of(new FileDiff(Model.Path, null, FileChange.Modified, false, 0, 0, lines, false));
 }
-<div class="diff-scroll quote" tabindex="0" role="region" aria-label="Yorumun yazıldığı satır">
+<div class="diff-scroll quote" tabindex="0" role="region" aria-label="@Model.Label">
     <table class="diff">
         @foreach (var (index, line) in lines.Index())
         {

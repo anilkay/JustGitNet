@@ -33,6 +33,9 @@ public sealed class AccessToken
     /// <summary>Whether it refuses to push, also where its user may.</summary>
     public bool IsReadOnly { get; set; }
 
+    /// <summary>Whether agents may comment on pull requests with it though it is limited to reading. Without that limit they may in any case.</summary>
+    public bool CanComment { get; set; }
+
     /// <summary>SHA-256 of the token. The token itself is shown once and never stored.</summary>
     public required string Hash { get; set; }
 
@@ -200,6 +203,9 @@ public sealed class PullEvent
     public PullEventKind Kind { get; set; }
     public string Text { get; set; } = "";
 
+    /// <summary>The name of the token, if an agent wrote it for the user.</summary>
+    public string? Agent { get; set; }
+
     /// <summary>The last commit of the source that a review or a comment on a line is about.</summary>
     public string? CommitId { get; set; }
 
@@ -211,6 +217,18 @@ public sealed class PullEvent
 
     /// <summary>The line and what stood before it, as LineTalk.Quote writes them.</summary>
     public string Quote { get; set; } = "";
+
+    /// <summary>What a comment proposes in the place of its line and those before it: whole lines, or nothing to delete them. Null if it proposes nothing.</summary>
+    public string? Fix { get; set; }
+
+    /// <summary>How many lines the proposal replaces, the last of them being the comment's own.</summary>
+    public int FixLines { get; set; }
+
+    /// <summary>The number of the first of them in the source's file, as of CommitId. A merge can show it at another number.</summary>
+    public int FixStart { get; set; }
+
+    /// <summary>The commit that a click on the page has made of the proposal.</summary>
+    public string? FixedBy { get; set; }
 
     /// <summary>The comment on a line that this one answers.</summary>
     public int? ReplyToId { get; set; }

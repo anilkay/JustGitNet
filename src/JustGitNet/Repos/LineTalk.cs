@@ -112,10 +112,40 @@ public sealed class LineTalk
         return best is { } found && (found.Same > 1 || quoted.Count == 1 || quoted[0].Count(char.IsLetterOrDigit) >= 4) ? found.Index : null;
     }
 
-    /// <summary>The line and what stands before it, each with a sign in front, as in a patch.</summary>
-    public static string Quote(FileDiff file, int index)
+    /// <summary>
+    /// The number in a branch's own file of a line that the change shows with this number, and all after it. A merge shows other
+    /// numbers if the target has changed the file as well. Null if the lines are not all there, or it cannot be told where.
+    /// </summary>
+    public static int? FindIn(IReadOnlyList<string> source, FileDiff file, int first, int count)
     {
-        var start = index;
+        var shown = file.Lines.Where(line => line.New is not null).ToDictionary(line => line.New!.Value, line => line.Text);
+        var wanted = Enumerable.Range(first, count).Select(number => shown.GetValueOrDefault(number)).ToList();
+        if (wanted.Contains(null))
+        {
+            return null;
+        }
+
+        if (shown.All(line => line.Key <= source.Count && source[line.Key - 1] == line.Value))
+        {
+            return first;
+        }
+
+        var places = Enumerable.Range(0, Math.Max(0, source.Count - count + 1)).Where(at => wanted.Index().All(line => source[at + line.Index] == line.Item)).Take(2).ToList();
+        return places.Count == 1 ? places[0] + 1 : null;
+    }
+
+    /// <summary>What a comment proposes, as a change: the lines as they were, then the others.</summary>
+    public static IReadOnlyList<DiffLine> ReadFix(PullEvent root) =>
+    [
+        .. ReadQuote(root.Quote).Where(line => line.Kind != DiffLineKind.Removed).TakeLast(root.FixLines).Select(line => line with { Kind = DiffLineKind.Removed }),
+        .. (root.Fix ?? "").Split('\n').SkipLast(1).Select(text => new DiffLine(DiffLineKind.Added, null, null, text)),
+    ];
+
+    /// <summary>The line and what stands before it, each with a sign in front, as in a patch.</summary>
+    /// <param name="from">A line that must be in it, with all after it.</param>
+    public static string Quote(FileDiff file, int index, int? from = null)
+    {
+        var start = from ?? index;
         while (start > 0 && index - start + 1 < QuoteLines && file.Lines[start - 1].Kind != DiffLineKind.Note)
         {
             start--;

@@ -249,6 +249,7 @@ button.hash:hover { background: var(--border); }
 .diff td.number, .diff td.sign { width: 1%; padding: 0 .5rem; color: var(--muted); text-align: right; user-select: none; }
 .split main, .split .topbar-inner { max-width: 1600px; }
 .split .file .diff { table-layout: fixed; }
+.split .file .quote .diff { table-layout: auto; }
 .split .file .diff td { white-space: pre-wrap; overflow-wrap: anywhere; }
 .split .diff col:nth-child(odd) { width: 3.75rem; }
 .split .diff td { vertical-align: top; }
@@ -272,8 +273,8 @@ button.hash:hover { background: var(--border); }
 .diff .number a:hover, .diff .number a:focus-visible { color: var(--surface); background: var(--accent-fill); outline-offset: -2px; }
 /* A talk between two lines. It keeps to the part of a wide change that can be seen. */
 .file .diff-scroll { container-type: inline-size; }
-.file .diff .said td, .split .file .diff .said td { white-space: normal; }
-.diff .said td { padding: 0; font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--surface-2); border-block: 1px solid var(--border); }
+.file .diff .said > td, .split .file .diff .said > td { white-space: normal; }
+.diff .said > td { padding: 0; font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--surface-2); border-block: 1px solid var(--border); }
 .said-in { position: sticky; left: 0; box-sizing: border-box; width: 100cqi; padding: .75rem 1rem; }
 .said-in > * { max-width: 48rem; }
 .said-in .markdown, .thread .markdown { padding: .25rem 0 .75rem 2.25rem; border: 0; }
@@ -289,6 +290,15 @@ button.hash:hover { background: var(--border); }
 .answer textarea, .line-form textarea { width: 100%; min-height: 4.5rem; }
 .spot { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; font: 600 .875rem var(--mono); overflow-wrap: anywhere; }
 .quote { margin: .5rem 0 .75rem; border: 1px solid var(--border); border-radius: 6px; }
+.avatar.agent { border-radius: 4px; }
+.fix { margin: 0 0 .75rem 2.25rem; }
+.fix-head { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .625rem; margin: 0; font-size: .9375rem; }
+.fix form { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; }
+.fix form > *, .fix form > button[type=submit] { margin: 0; }
+.talk .fix { margin-left: 0; }
+.talk .thread-tools { padding-left: 0; }
+.talk .fix-head { margin-top: .5rem; }
+.spot + .thread { margin-top: .625rem; }
 .pager { display: flex; justify-content: space-between; gap: 1rem; }
 .pager .next { margin-left: auto; }
 .card > pre { margin: .5rem 0 1rem; }

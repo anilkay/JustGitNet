@@ -11,18 +11,21 @@
 @foreach (var entry in thread.Answers.Prepend(root))
 {
     <div class="talk-head">
-        <partial name="_Avatar" model="entry.User.Username" />
-        <strong>@entry.User.Username</strong>
+        <partial name="_Speaker" model="entry" />
         <span class="muted"><partial name="_Time" model="entry.At" /></span>
         @if (page.CanDelete(entry) && (entry != root || thread.Answers.Count == 0))
         {
             <form method="post" asp-antiforgery="true" action="@address?handler=DeleteComment">
                 <input type="hidden" name="id" value="@entry.Id">
-                <button type="submit" class="link" aria-label="@entry.User.Username kullanıcısının yorumunu sil">Sil</button>
+                <button type="submit" class="link" aria-label="@(entry.Agent ?? entry.User.Username) yorumunu sil">Sil</button>
             </form>
         }
     </div>
     <div class="markdown">@Html.Raw(PullModel.Format(entry.Text))</div>
+    if (entry.Fix is not null)
+    {
+        <partial name="_Fix" model="(entry, page)" />
+    }
 }
 @if (page.CanTalk)
 {

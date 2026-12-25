@@ -7,7 +7,9 @@ using Microsoft.EntityFrameworkCore;
 namespace JustGitNet.Accounts;
 
 /// <summary>Whom a token stands for, the only repository it opens if it is limited to one, and whether it is limited to reading.</summary>
-public sealed record TokenLogin(User User, int? RepositoryId, bool IsReadOnly)
+/// <param name="CanComment">Whether an agent may comment on pull requests with it.</param>
+/// <param name="Name">What the user called it.</param>
+public sealed record TokenLogin(User User, int? RepositoryId, bool IsReadOnly, bool CanComment, string Name)
 {
     public bool Covers(Repository repo) => RepositoryId is null || RepositoryId == repo.Id;
 }
@@ -28,7 +30,7 @@ public sealed class AccessTokenService(AppDbContext db, AccessService access, Au
     private static readonly TimeSpan LastUsedPrecision = TimeSpan.FromMinutes(1);
 
     /// <summary>The returned token cannot be read again later.</summary>
-    public async Task<(OpResult Result, string? Token)> CreateAsync(User user, string name, int? repositoryId = null, bool isReadOnly = false)
+    public async Task<(OpResult Result, string? Token)> CreateAsync(User user, string name, int? repositoryId = null, bool isReadOnly = false, bool canComment = false)
     {
         name = name.Trim();
         if (name.Length is 0 or > MaxNameLength)
@@ -52,12 +54,13 @@ public sealed class AccessTokenService(AppDbContext db, AccessService access, Au
             UserId = user.Id,
             RepositoryId = repositoryId,
             IsReadOnly = isReadOnly,
+            CanComment = isReadOnly && canComment,
             Name = name,
             Hash = HashOf(token),
             CreatedAt = time.GetUtcNow(),
         };
         db.AccessTokens.Add(entry);
-        await audit.AddAsync($"“{name}” adlı token'ı oluşturdu ({(repositoryId is null ? "bütün repolar" : "tek repo")}{(isReadOnly ? ", salt okunur" : "")})", user, repositoryId);
+        await audit.AddAsync($"“{name}” adlı token'ı oluşturdu ({(repositoryId is null ? "bütün repolar" : "tek repo")}{(!isReadOnly ? "" : canComment ? ", okuma ve yorum" : ", salt okunur")})", user, repositoryId);
         await db.SaveChangesAsync();
         logger.LogInformation("Access token {TokenId} created for {Username} (repository: {RepositoryId}, read-only: {IsReadOnly})", entry.Id, user.Username, repositoryId, isReadOnly);
         return (OpResult.Ok, token);
@@ -110,7 +113,7 @@ public sealed class AccessTokenService(AppDbContext db, AccessService access, Au
                 .ExecuteUpdateAsync(set => set.SetProperty(t => t.LastUsedAt, now), ct);
         }
 
-        return new TokenLogin(found.User, found.Token.RepositoryId, found.Token.IsReadOnly);
+        return new TokenLogin(found.User, found.Token.RepositoryId, found.Token.IsReadOnly, !found.Token.IsReadOnly || found.Token.CanComment, found.Token.Name);
     }
 
     private static string HashOf(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));

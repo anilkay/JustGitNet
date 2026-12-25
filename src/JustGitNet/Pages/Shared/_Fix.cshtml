@@ -1,0 +1,32 @@
+@using JustGitNet.Data
+@using JustGitNet.Pages.Repo
+@using JustGitNet.Repos
+@model (PullEvent Root, PullModel Page)
+@* What a comment proposes in the place of some lines, and a button that makes a commit of it. *@
+@{ var (root, pull) = Model; var lines = (root.Path!, LineTalk.ReadFix(root), "Önerilen düzeltme"); }
+<div class="fix">
+    <p class="fix-head">
+        <strong>Önerilen düzeltme</strong>
+        @if (root.FixedBy is { } made)
+        {
+            <span class="tag good">uygulandı</span>
+            if (pull.Commits.Any(commit => commit.Id == made) && pull.HasCommitPages)
+            {
+                <a href="@pull.Path/commit/@made"><code>@made[..7]</code></a>
+            }
+            else
+            {
+                <code>@made[..7]</code>
+            }
+        }
+    </p>
+    <partial name="_Quote" model="lines" />
+    @if (root.FixedBy is null && pull.CanFix && pull.Lines.Placed.Contains(root.Id))
+    {
+        <form method="post" asp-antiforgery="true" action="@pull.Path/pulls/@pull.Pull.Number?handler=Fix">
+            <input type="hidden" name="id" value="@root.Id">
+            <button type="submit" class="small">Uygula</button>
+            <span class="hint"><code>@pull.Pull.Source</code> branch'ine sizin adınıza bir commit ekler.</span>
+        </form>
+    }
+</div>

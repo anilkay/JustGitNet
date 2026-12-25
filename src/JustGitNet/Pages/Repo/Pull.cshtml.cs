@@ -54,6 +54,9 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
 
     public bool CanDeleteSource { get; private set; }
 
+    /// <summary>Whether this user may make a commit of what a comment proposes.</summary>
+    public bool CanFix { get; private set; }
+
     /// <summary>What the rule of the target asks for.</summary>
     public PullDemand? Demand { get; private set; }
 
@@ -138,6 +141,9 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
     public Task<IActionResult> OnPostDoneAsync(string owner, string repo, int number, int id, bool value, string? back, CancellationToken ct) =>
         ChangeAsync(owner, repo, number, ct, () => pulls.FinishAsync(HttpContext.CurrentUser(), Access, Pull, id, value), () => AnchorOf(id, back));
 
+    public Task<IActionResult> OnPostFixAsync(string owner, string repo, int number, int id, CancellationToken ct) =>
+        ChangeAsync(owner, repo, number, ct, () => pulls.FixAsync(HttpContext.CurrentUser(), Access, DiskPath, Pull, Source, id), () => AnchorOf(id, "talk"));
+
     /// <summary>Back to the line, or to the place in the talk.</summary>
     private static string AnchorOf(int id, string? back) => $"#{(back == "line" ? 's' : 'y')}{id}";
 
@@ -202,7 +208,7 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
     {
         var user = HttpContext.CurrentUser();
         if (user.Id != Pull.AuthorId
-            && Pull.Events.LastOrDefault(e => e.UserId == user.Id && e.CommitId is not null)?.CommitId is { } last && last != source.Tip
+            && Pull.Events.LastOrDefault(e => e.UserId == user.Id && e.Agent is null && e.CommitId is not null)?.CommitId is { } last && last != source.Tip
             && await Reader.ListNewAsync(DiskPath, last, source, target, MaxCommits, ct) is var (commits, _))
         {
             (LastLook, NewCommits) = (last, commits.Select(c => c.Id).ToHashSet());
@@ -220,7 +226,7 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
                 (Commits, HasMoreCommits) = await Reader.ListBetweenAsync(DiskPath, Source.Tip, Target.Tip, MaxCommits, ct);
                 HasCommitPages = true;
                 await LookBackAsync(Source, Target, ct);
-                (CanMerge, CanDeleteSource, Demand) = await pulls.RightsAsync(HttpContext.CurrentUser(), Access, Pull, Source, ct);
+                (CanMerge, CanDeleteSource, CanFix, Demand) = await pulls.RightsAsync(HttpContext.CurrentUser(), Access, Pull, Source, ct);
             }
         }
         else if (Pull is { BaseId: { } start, HeadId: { } end })

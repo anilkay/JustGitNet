@@ -6,7 +6,7 @@
 @if (Model.Thread.Root.DoneBy is { } by)
 {
     <details class="thread">
-        <summary>@by.Username çözüldü dedi</summary>
+        <summary>@by.Username @(Model.Thread.Root.FixedBy is null ? "çözüldü dedi" : "öneriyi uyguladı")</summary>
         <partial name="_LineThreadBody" model="Model" />
     </details>
 }

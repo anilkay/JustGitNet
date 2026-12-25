@@ -124,9 +124,10 @@ public partial class AccessTokenTests(AppFixture app) : IClassFixture<AppFixture
 
         await Create("bilgisayar", "write");
         var page = await Create("agent", "read");
+        Assert.Contains("class=\"tag\">Okuma ve yorum<", await Create("yorumcu", "comment"));
         await Create("bozuk", "her-sey"); // a value that the page does not offer gives the lesser right
 
-        Assert.Equal([true, true, false], (await ListAsync(user)).Select(t => t.IsReadOnly));
+        Assert.Equal([(true, false), (true, true), (true, false), (false, false)], (await ListAsync(user)).Select(t => (t.IsReadOnly, t.CanComment)));
         Assert.Equal(HttpStatusCode.Forbidden, await AskAsync(repo, user.Username, TokenPattern().Match(page).Value));
         Assert.Single(Regex.Matches(page, "class=\"tag\">Yalnızca okuma<"));
     }

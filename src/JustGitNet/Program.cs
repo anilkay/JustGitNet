@@ -72,6 +72,7 @@ services.AddScoped<PermissionService>();
 services.AddScoped<RepoService>();
 services.AddScoped<PushLog>();
 services.AddSingleton<Merger>();
+services.AddSingleton<LineFixer>();
 services.AddScoped<PullService>();
 services.AddScoped<CheckService>();
 services.AddScoped<Journey>();

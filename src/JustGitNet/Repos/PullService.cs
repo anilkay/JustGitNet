@@ -26,12 +26,16 @@ public sealed record PullDemand(int Needed, int Given, IReadOnlyList<string> Aga
         : $"Merge için {Needed} onay gerekiyor, {(Given == 0 ? "henüz yok" : $"şimdilik {Given} tane var")}.";
 }
 
+/// <summary>Other lines for those from the first one to the one a comment is on. The numbers are those of the page.</summary>
+/// <param name="Text">What shall stand there; nothing to delete them.</param>
+public sealed record ProposedFix(string RepoPath, int FirstLine, string Text);
+
 /// <summary>
 /// Requests to merge one branch into another, and what is said about them. Merging moves a branch, so it needs the same
 /// rights as a push to it.
 /// </summary>
 public sealed class PullService(
-    AppDbContext db, AccessService access, GitReader reader, GitRunner git, Merger merger, PushLog pushes, PushEvents events, Journey journey,
+    AppDbContext db, AccessService access, GitReader reader, GitRunner git, Merger merger, LineFixer fixer, SecretScanner scanner, PushLog pushes, PushEvents events, Journey journey,
     TimeProvider time, ILogger<PullService> logger)
 {
     public const int MaxTitleLength = 200;
@@ -40,6 +44,12 @@ public sealed class PullService(
 
     /// <summary>Of comments and the like on one pull request. The page shows them all.</summary>
     public const int MaxEvents = 1000;
+
+    /// <summary>Of agents on one pull request, so that one gone astray leaves room for people.</summary>
+    public const int MaxAgentEvents = 200;
+
+    /// <summary>So many lines a proposal can replace.</summary>
+    public const int MaxFixLines = 50;
 
     private const string BranchPrefix = "refs/heads/";
 
@@ -111,15 +121,15 @@ public sealed class PullService(
         CanTalk(repo) && (root.UserId == user.Id || CanManage(user, repo, pull));
 
     /// <summary>
-    /// The same as for a push to the target, and for the deletion of the source. The demand is what the target's rule asks for,
+    /// The same as for a push to the target, for the deletion of the source, and for a push to it. The demand is what the target's rule asks for,
     /// and null if it asks for nothing.
     /// </summary>
-    public async Task<(bool CanMerge, bool CanDeleteSource, PullDemand? Demand)> RightsAsync(
+    public async Task<(bool CanMerge, bool CanDeleteSource, bool CanFix, PullDemand? Demand)> RightsAsync(
         User user, RepoAccess repo, PullRequest pull, BranchInfo? source, CancellationToken ct = default)
     {
         var rights = await access.BranchRightsAsync(user, repo, ct);
         var target = rights(pull.Target);
-        return (target.CanMerge, source is { IsDefault: false } && rights(pull.Source) is { CanPush: true, CanForce: true },
+        return (target.CanMerge, source is { IsDefault: false } && rights(pull.Source) is { CanPush: true, CanForce: true }, source is not null && rights(pull.Source).CanPush,
             source is not null && target.Approvals is { } needed ? await JudgeAsync(repo.Repo, pull, source, needed, ct) : null);
     }
 
@@ -220,7 +230,9 @@ public sealed class PullService(
 
     /// <summary>A comment, or a review of what the source has at this moment.</summary>
     /// <param name="seen">The last commit of the source on the page the user saw.</param>
-    public async Task<OpResult> SayAsync(User user, RepoAccess repo, PullRequest pull, PullEventKind kind, string? text, BranchInfo? source, string? seen)
+    /// <param name="agent">The name of the agent that writes it for the user. None may review: that is up to people.</param>
+    public async Task<OpResult> SayAsync(
+        User user, RepoAccess repo, PullRequest pull, PullEventKind kind, string? text, BranchInfo? source, string? seen, string? agent = null)
     {
         if (!CanTalk(repo))
         {
@@ -229,7 +241,7 @@ public sealed class PullService(
 
         var clean = CleanText(text);
         var isReview = kind is PullEventKind.Approved or PullEventKind.ChangesRequested;
-        if (!isReview && kind != PullEventKind.Comment)
+        if (!isReview && kind != PullEventKind.Comment || isReview && agent is not null)
         {
             return OpResult.NotFound;
         }
@@ -254,12 +266,12 @@ public sealed class PullService(
             return OpResult.Invalid(isReview ? "Neyin değişmesi gerektiğini yazın." : "Yorum boş olamaz.");
         }
 
-        if (await CheckCommentAsync(pull, clean, canBeEmpty: true) is { } problem)
+        if (await CheckCommentAsync(pull, clean, agent, canBeEmpty: true) is { } problem)
         {
             return problem;
         }
 
-        await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = kind, Text = clean, CommitId = isReview ? source!.Tip : null });
+        await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = kind, Text = clean, Agent = agent, CommitId = isReview ? source!.Tip : null });
         return OpResult.Ok;
     }
 
@@ -267,7 +279,8 @@ public sealed class PullService(
     /// <param name="files">What the pull request changes at this moment.</param>
     /// <param name="hasMoved">The user saw other commits than those.</param>
     public async Task<(OpResult Result, int Id)> SayOnLineAsync(
-        User user, RepoAccess repo, PullRequest pull, IReadOnlyList<FileDiff> files, BranchInfo? source, bool hasMoved, string? path, bool? isOld, int line, string? text)
+        User user, RepoAccess repo, PullRequest pull, IReadOnlyList<FileDiff> files, BranchInfo? source, bool hasMoved, string? path, bool? isOld, int line, string? text,
+        string? agent = null, ProposedFix? fix = null)
     {
         if (!CanTalk(repo))
         {
@@ -291,22 +304,122 @@ public sealed class PullService(
         }
 
         var clean = CleanText(text);
-        if (await CheckCommentAsync(pull, clean) is { } problem)
+        if (await CheckCommentAsync(pull, clean, agent) is { } problem)
         {
             return (problem, 0);
         }
 
         var entry = new PullEvent
         {
-            PullRequestId = pull.Id, UserId = user.Id, Kind = PullEventKind.Comment, Text = clean, CommitId = source.Tip,
+            PullRequestId = pull.Id, UserId = user.Id, Kind = PullEventKind.Comment, Text = clean, Agent = agent, CommitId = source.Tip,
             Path = file.Path, IsOld = side, Line = line, Quote = LineTalk.Quote(file, index),
         };
+        if (fix is not null && await ProposeAsync(entry, file, fix) is { } objection)
+        {
+            return (objection, 0);
+        }
+
         await AddAsync(entry);
         return (OpResult.Ok, entry.Id);
     }
 
+    /// <summary>Adds the proposal to a comment, if it can be told which lines of the source's file it is about.</summary>
+    private async Task<OpResult?> ProposeAsync(PullEvent entry, FileDiff file, ProposedFix fix)
+    {
+        var count = (long)entry.Line!.Value - fix.FirstLine + 1;
+        if (entry.IsOld || count is < 1 or > MaxFixLines || LineTalk.FindLine(file, isOld: false, fix.FirstLine) is not { } first)
+        {
+            return OpResult.Invalid($"Öneri, değişiklikten sonraki 1-{MaxFixLines} ardışık satır için olabilir.");
+        }
+
+        // Spaces at the beginning and empty lines belong to it.
+        var text = string.Concat(fix.Text.ReplaceLineEndings("\n").Where(c => !char.IsControl(c) || c is '\n' or '\t'));
+        text = text.Length == 0 || text.EndsWith('\n') ? text : text + "\n";
+        if (text.Length > MaxTextLength)
+        {
+            return OpResult.Invalid($"Öneri en fazla {MaxTextLength} karakter olabilir.");
+        }
+
+        if (await fixer.ReadAsync(fix.RepoPath, entry.CommitId!, entry.Path!) is not { } lines || LineTalk.FindIn(lines, file, fix.FirstLine, (int)count) is not { } start)
+        {
+            return OpResult.Invalid("Bu satırların branch'teki yeri belli değil, bu yüzden öneri yapılamıyor. Yorum yazılabilir.");
+        }
+
+        if (string.Concat(lines.Skip(start - 1).Take((int)count).Select(line => line + "\n")) == text)
+        {
+            return OpResult.Invalid("Öneri satırları olduğu gibi bırakıyor.");
+        }
+
+        (entry.Fix, entry.FixLines, entry.FixStart) = (text, (int)count, start);
+        entry.Quote = LineTalk.Quote(file, LineTalk.FindLine(file, isOld: false, entry.Line.Value)!.Value, first);
+        return null;
+    }
+
+    /// <summary>Makes a commit on the source of what a comment proposes. That is a push, and needs the right to it.</summary>
+    public async Task<OpResult> FixAsync(User user, RepoAccess repo, string repoPath, PullRequest pull, BranchInfo? source, int id)
+    {
+        if (pull.Events.Find(e => e.Id == id && e.Fix is not null) is not { } entry)
+        {
+            return OpResult.NotFound;
+        }
+
+        if (pull.State != PullState.Open || source is null)
+        {
+            return OpResult.Invalid("Bu PR artık açık değil.");
+        }
+
+        if (!(await RightsAsync(user, repo, pull, source)).CanFix)
+        {
+            return OpResult.Forbidden;
+        }
+
+        if (entry.FixedBy is not null)
+        {
+            return OpResult.Invalid("Bu öneri zaten uygulandı.");
+        }
+
+        var me = PersonOf(user.Username);
+        var message = $"Apply suggestion to {entry.Path} (#{pull.Number})\n";
+        if (entry.Agent is { } agent && string.Concat(agent.Where(c => c is not ('<' or '>') && !char.IsControl(c))).Trim() is { Length: > 0 } name)
+        {
+            message = CoAuthors.AddTo(message, [$"{name} <{entry.User.Username}+agent@justgitnet.invalid>"]);
+        }
+        else if (entry.UserId != user.Id)
+        {
+            message = CoAuthors.AddTo(message, [$"{entry.User.Username} <{PersonOf(entry.User.Username).Email}>"]);
+        }
+
+        var commit = await fixer.CommitAsync(repoPath, source.Tip, entry.CommitId!, entry.Path!, entry.FixStart, entry.FixLines, entry.Fix!, message, me, me);
+        if (commit is null || commit == source.Tip)
+        {
+            return OpResult.Invalid(commit is null ? "Bu satırlar sonra değişmiş, bu yüzden öneri uygulanamıyor." : "Bu düzeltme branch'te zaten var.");
+        }
+
+        // The words of an agent have not come through a push, where they would have been looked at.
+        if ((await scanner.ScanAsync(repoPath, Path.GetFullPath(Path.Combine(repoPath, "objects")), [commit])).Findings.Count > 0)
+        {
+            return OpResult.Invalid("Öneride şifre ya da anahtar var, bu yüzden uygulanmadı.");
+        }
+
+        var change = new RefCommand(source.Tip, commit, BranchPrefix + source.Name);
+        if (!await pushes.ChangeAsync(user, repo.Repo.Id, repoPath, change, pullNumber: pull.Number))
+        {
+            return OpResult.Invalid($"{source.Name} branch'i bu sırada değişti, bu yüzden öneri uygulanmadı. Yeniden deneyin.");
+        }
+
+        int? by = user.Id;
+        await db.PullEvents.Where(e => e.Id == id).ExecuteUpdateAsync(set => set.SetProperty(e => e.FixedBy, commit).SetProperty(e => e.DoneById, by));
+        var now = time.GetUtcNow();
+        await db.Repositories.Where(r => r.Id == repo.Repo.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.LastPushAt, now));
+        await SettleAsync(user, repo.Repo.Id, repoPath, [change]);
+        return OpResult.Ok;
+    }
+
+    /// <summary>For commits made on a page. The address leads nowhere: the real one of the user is nobody's business.</summary>
+    private static Person PersonOf(string username) => new(username, $"{username}@justgitnet.invalid");
+
     /// <summary>An answer to a comment on a line.</summary>
-    public async Task<OpResult> AnswerAsync(User user, RepoAccess repo, PullRequest pull, int id, string? text)
+    public async Task<OpResult> AnswerAsync(User user, RepoAccess repo, PullRequest pull, int id, string? text, string? agent = null)
     {
         if (!CanTalk(repo))
         {
@@ -319,14 +432,14 @@ public sealed class PullService(
         }
 
         var clean = CleanText(text);
-        if (await CheckCommentAsync(pull, clean) is { } problem)
+        if (await CheckCommentAsync(pull, clean, agent) is { } problem)
         {
             return problem;
         }
 
         try
         {
-            await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = PullEventKind.Comment, Text = clean, ReplyToId = id });
+            await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = PullEventKind.Comment, Text = clean, Agent = agent, ReplyToId = id });
             return OpResult.Ok;
         }
         catch (DbUpdateException)
@@ -352,10 +465,11 @@ public sealed class PullService(
         return OpResult.Ok;
     }
 
-    private async Task<OpResult?> CheckCommentAsync(PullRequest pull, string text, bool canBeEmpty = false) =>
+    private async Task<OpResult?> CheckCommentAsync(PullRequest pull, string text, string? agent, bool canBeEmpty = false) =>
         text.Length == 0 && !canBeEmpty ? OpResult.Invalid("Yorum boş olamaz.")
         : text.Length > MaxTextLength ? OpResult.Invalid($"Yorum en fazla {MaxTextLength} karakter olabilir.")
-        : await db.PullEvents.CountAsync(e => e.PullRequestId == pull.Id) >= MaxEvents ? OpResult.Invalid("Bu PR'a daha fazla yorum yazılamaz.")
+        : await db.PullEvents.CountAsync(e => e.PullRequestId == pull.Id) >= MaxEvents
+            || agent is not null && await db.PullEvents.CountAsync(e => e.PullRequestId == pull.Id && e.Agent != null) >= MaxAgentEvents ? OpResult.Invalid("Bu PR'a daha fazla yorum yazılamaz.")
         : null;
 
     public async Task<OpResult> DeleteCommentAsync(User user, RepoAccess repo, PullRequest pull, int id)
@@ -424,7 +538,7 @@ public sealed class PullService(
     public async Task<OpResult> MergeAsync(
         User user, RepoAccess repo, string repoPath, PullRequest pull, BranchInfo? source, BranchInfo? target, string? seen, bool squash, bool deleteSource)
     {
-        var (canMerge, canDeleteSource, demand) = await RightsAsync(user, repo, pull, source);
+        var (canMerge, canDeleteSource, _, demand) = await RightsAsync(user, repo, pull, source);
         if (!canMerge)
         {
             return OpResult.Forbidden;
@@ -450,7 +564,7 @@ public sealed class PullService(
             return OpResult.Invalid("Merge edilecek bir şey yok.");
         }
 
-        var me = new Person(user.Username, $"{user.Username}@justgitnet.invalid");
+        var me = PersonOf(user.Username);
         var message = squash
             ? $"{pull.Title} (#{pull.Number})\n{(pull.Description.Length > 0 ? $"\n{pull.Description}\n" : "")}"
             : $"Merge branch '{pull.Source}' (#{pull.Number})\n\n{pull.Title}\n";
