@@ -17,6 +17,7 @@ It is meant for a small team that wants its code on its own server:
 - a record of who pushed what and when, with a button that undoes a force push or a deletion for 90 days
 - read access for agents over MCP, limited to what their token opens
 - import of a repository with its whole history from GitHub or any other git server
+- a mirror that sends every change to a second git server
 - webhooks with the message format of GitHub, to start a CI job or a deployment after a push
 - a teaching mode that explains each page, for those new to git
 - one container and one data folder; no database server, no internet access needed
@@ -198,6 +199,14 @@ clones only need `git remote set-url origin <new address>`.
 Issues, pull requests and Git LFS files do not come along. For a server in your own network, see `AllowedPrivateNetworks` in
 the settings.
 
+## A copy on another server
+
+"Ayna" on a repository's settings page keeps a repository on another server, such as GitHub, the same as this one. Create an empty
+repository there and a token that may push to it. Every push, force push and deletion here is then repeated there.
+
+The mirror never overwrites what others have pushed to the target: such a branch is left alone and named on the page. It also
+does not replace a backup, because users and permissions are not in it. **If the target is public, so is your code.**
+
 ## Webhooks
 
 An owner can add addresses on a repository's settings page. Each of them gets a `POST` after every push, with the fields and
@@ -271,7 +280,8 @@ podman run --rm -i -v justgitnet-new:/data ghcr.io/anilkay/justgitnet admin rest
 Then start the application with that volume. Passwords and access tokens work as before; everyone logs in again, because the
 backup leaves out the session keys. A token revoked or a user disabled after the backup was made is valid again.
 
-Keys for webhooks have to be made again after a restore.
+Keys for webhooks and tokens for mirrors have to be entered again
+after a restore.
 
 The file holds the code, password hashes, hashes of access tokens and the addresses of webhooks, so keep it as safe as the server itself. It is an
 ordinary `tar.gz` with a [git bundle](https://git-scm.com/docs/git-bundle) of each repository: `git clone 1.bundle` opens

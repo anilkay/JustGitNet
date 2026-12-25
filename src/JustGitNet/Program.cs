@@ -84,6 +84,8 @@ services.AddHostedService(provider => provider.GetRequiredService<JobQueue>());
 services.AddHostedService<OutsideStart>();
 services.AddSingleton<RemoteGit>();
 services.AddScoped<ImportService>();
+services.AddSingleton<MirrorTiming>();
+services.AddScoped<MirrorService>();
 services.AddSingleton<PushEvents>();
 services.AddSingleton<WebhookTiming>();
 services.AddScoped<WebhookPayloads>();

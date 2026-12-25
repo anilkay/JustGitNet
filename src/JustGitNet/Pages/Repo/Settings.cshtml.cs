@@ -17,6 +17,7 @@ public sealed class SettingsModel(
     IOptions<AppOptions> options,
     PermissionService permissions,
     WebhookService webhooks,
+    MirrorService mirrors,
     AppDbContext db)
     : RepoPageModel(access, repos, reader, options)
 {
@@ -29,6 +30,12 @@ public sealed class SettingsModel(
     public string? NewSecret { get; private set; }
 
     public string? WebhookUrl { get; private set; }
+
+    public Mirror? Mirror { get; private set; }
+
+    public string? MirrorUrl { get; private set; }
+
+    public string? MirrorUsername { get; private set; }
 
     public IReadOnlyList<RepositoryAccess> Grants { get; private set; } = [];
 
@@ -116,6 +123,18 @@ public sealed class SettingsModel(
     public Task<IActionResult> OnPostTryWebhookAsync(string owner, string repo, int webhookId, CancellationToken ct) =>
         ChangeAsync(owner, repo, ct, "webhooks", (user, id) => webhooks.TryAsync(user, id, webhookId, _options.AddressFor(Request)));
 
+    public Task<IActionResult> OnPostSetMirrorAsync(string owner, string repo, string? address, string? username, string? token, CancellationToken ct)
+    {
+        (MirrorUrl, MirrorUsername) = (address, username);
+        return ChangeAsync(owner, repo, ct, "mirror", (user, id) => mirrors.SetAsync(user, id, address, username, token));
+    }
+
+    public Task<IActionResult> OnPostRemoveMirrorAsync(string owner, string repo, CancellationToken ct) =>
+        ChangeAsync(owner, repo, ct, "mirror", mirrors.RemoveAsync);
+
+    public Task<IActionResult> OnPostSyncMirrorAsync(string owner, string repo, CancellationToken ct) =>
+        ChangeAsync(owner, repo, ct, "mirror", mirrors.SyncAsync);
+
     public async Task<IActionResult> OnPostDeleteAsync(string owner, string repo, string? confirmation, CancellationToken ct) =>
         await RefuseAsync(owner, repo, ct)
         ?? await AnswerAsync(await _repos.DeleteAsync(HttpContext.CurrentUser(), Access.Repo.Id, confirmation?.Trim() ?? ""), "/", ct);
@@ -170,6 +189,7 @@ public sealed class SettingsModel(
             .OrderBy(rule => rule.Pattern)
             .ToListAsync(ct);
         Webhooks = await webhooks.ListAsync(id, ct);
+        Mirror = await mirrors.FindAsync(id, ct);
         return Page();
     }
 }

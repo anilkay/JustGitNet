@@ -192,7 +192,7 @@ public class ImportTests(OutsideFixture app) : IClassFixture<OutsideFixture>, IA
             return db.SaveChangesAsync();
         });
 
-        await new OutsideStart(app.Services.GetRequiredService<IServiceScopeFactory>()).StartAsync(CancellationToken.None);
+        await new OutsideStart(app.Services.GetRequiredService<IServiceScopeFactory>(), app.Services.GetRequiredService<JobQueue>()).StartAsync(CancellationToken.None);
 
         Assert.Contains("yeniden başladı", (await ImportAsync("yarim"))!.Error);
     }

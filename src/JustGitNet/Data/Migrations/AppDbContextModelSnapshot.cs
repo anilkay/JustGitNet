@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225061423_Imports";
+    public override string LastMigrationId => "20261225062011_Mirrors";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -100,6 +100,40 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId");
 
                 b.ToTable("BranchRuleUsers");
+            });
+
+        modelBuilder.Entity("JustGitNet.Data.Mirror", b =>
+            {
+                b.Property<int>("RepositoryId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsPending")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("LastError")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("LastSyncAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("ProtectedToken")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Url")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Username")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("RepositoryId");
+
+                b.ToTable("Mirrors");
             });
 
         modelBuilder.Entity("JustGitNet.Data.Push", b =>
@@ -376,6 +410,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("User");
+            });
+
+        modelBuilder.Entity("JustGitNet.Data.Mirror", b =>
+            {
+                b.HasOne("JustGitNet.Data.Repository", null)
+                    .WithOne()
+                    .HasForeignKey("JustGitNet.Data.Mirror", "RepositoryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("JustGitNet.Data.Push", b =>

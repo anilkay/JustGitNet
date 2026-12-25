@@ -17,6 +17,7 @@ public sealed class ImportService(
     GitReader reader,
     RemoteGit remotes,
     JobQueue jobs,
+    MirrorService mirrors,
     IOptions<AppOptions> options,
     TimeProvider time,
     ILogger<ImportService> logger)
@@ -130,6 +131,7 @@ public sealed class ImportService(
             await db.Repositories.Where(r => r.Id == repoId).ExecuteUpdateAsync(set => set.SetProperty(r => r.LastPushAt, now), ct);
             await db.RepoImports.Where(i => i.RepositoryId == repoId).ExecuteDeleteAsync(ct);
             logger.LogInformation("The import into repository {Id} is complete", repoId);
+            await mirrors.RequestAsync(repoId, ct);
         }
         else
         {

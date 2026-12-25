@@ -231,6 +231,16 @@ A repository can begin with the content of one on another git server, given its 
 - An import that grows beyond the maximum push size is given up, and so is a connection that stays nearly silent for a minute.
 - **[Decision]** It is a copy and not a link: what changes on the other server later does not come along. The imported commits are not in the list of pushes and are not checked for secrets.
 
+### 6.6 Mirror
+
+An owner or admin can name a repository on another server that follows this one. After each push, undo and import, the changed branches and tags are sent there.
+
+- One target for each repository, with a token that may push there. The token is stored encrypted (6.3).
+- What was last sent is kept in hidden refs (`refs/justgitnet/mirror/...`). A branch or tag on the target is rewritten or deleted only if it is still what was sent; one that was never sent only moves forward. So commits that someone else has pushed there are never lost, and the settings page names the branch instead.
+- Other branches on the target are left alone. Nothing comes back from there.
+- It happens in the background. If the target cannot be reached, there are new attempts after a minute, ten minutes and an hour, and with each push. An unfinished one goes on after a restart.
+- **[Decision]** The refs are sent one by one and not all or nothing: a branch that the target refuses does not keep the others from arriving.
+
 ## 7. Interface
 
 Plain, server-rendered pages. The interface language is Turkish. JavaScript is used only for the copy button, branch selection, the theme button, teaching mode and scrolling a file's line to its train. **[Decision]** The light/dark theme follows the device until the user switches it with the button in the header; the browser remembers the choice. **[Decision]** The look follows a transit map: branches are lines, commits are stations, the tabs of a repository are stops on a line. No fonts are loaded; headings use a road-sign typeface where the device has one. Pages are readable on a phone.
@@ -252,7 +262,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/merge-preview` | What merging one branch into another would change |
 | `/{owner}/{repo}/cherry` | Commits of one branch that another lacks |
 | `/{owner}/{repo}/cherry-pick/{id}` | What taking one commit into a branch would change |
-| `/{owner}/{repo}/settings` | Access, branch rules, force permissions (only an admin can change them), webhooks and deleting the repository |
+| `/{owner}/{repo}/settings` | Access, branch rules, force permissions (only an admin can change them), webhooks, the mirror and deleting the repository |
 | `/account` | Change password, access tokens, turning the git line on or off |
 | `/journey` | The user's own git line |
 | `/admin/users` | Add users, reset passwords, admin role, deactivation |
@@ -392,6 +402,7 @@ justgitnet-data/
 - `PushedRef`: Id, PushId, RefName, OldId, NewId, Change, Added, Lost, KeptAs (the hidden ref, or null)
 - `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
 - `RepoImport`: RepositoryId, Url, StartedAt, Error (null while it runs); deleted when it is done
+- `Mirror`: RepositoryId, Url, Username, ProtectedToken, CreatedAt, IsPending, LastSyncAt, LastError
 - `Webhook`: Id, RepositoryId, Url, ProtectedSecret, CreatedAt, LastSentAt, LastStatus, LastError
 - `BranchRule`: Id, RepositoryId, Pattern; (RepositoryId, Pattern) unique
 - `BranchRuleUser`: BranchRuleId, UserId, CanForce; (BranchRuleId, UserId) unique
@@ -509,6 +520,7 @@ Tests connect a real `git` client to the running application.
 36. A push whose commits contain a key is refused with file and line, also if a later commit removed it or only a merge added it, and leaves nothing behind. With `-o sifre-degil` it goes through and is marked in the list.
 37. After each kind of change a webhook receives a signed message with the new commits, in order, also when the receiver fails at first. Addresses in a private network are never called unless an admin has opened it.
 38. An import brings the same branches, tags and default branch as the source. A wrong token, a redirect and an address in a closed network are explained on the page, and the token appears nowhere.
+39. A mirror has the same branches and tags after a push, a force push, a deletion and an undo, and also after a restart in between. A branch that someone else has changed there is left as it is and named on the settings page.
 
 ## 11. Left to the developer
 

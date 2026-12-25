@@ -136,6 +136,27 @@ public sealed class RepoImport
     public string? Error { get; set; }
 }
 
+/// <summary>A repository on another server that is kept the same as one here.</summary>
+public sealed class Mirror
+{
+    public int RepositoryId { get; set; }
+    public required string Url { get; set; }
+    public required string Username { get; set; }
+
+    /// <summary>Encrypted, because the server needs it itself again.</summary>
+    public required string ProtectedToken { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Something here may not be there yet.</summary>
+    public bool IsPending { get; set; }
+
+    /// <summary>The last attempt, and what went wrong if something did.</summary>
+    public DateTimeOffset? LastSyncAt { get; set; }
+
+    public string? LastError { get; set; }
+}
+
 /// <summary>An address that hears of each push.</summary>
 public sealed class Webhook
 {

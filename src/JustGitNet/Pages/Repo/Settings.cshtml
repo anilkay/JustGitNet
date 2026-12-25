@@ -215,6 +215,60 @@
     <p id="webhook-hint" class="hint">Mesaj, GitHub'ın <code>push</code> olayıyla aynı alanları taşır ve <code>X-Hub-Signature-256</code> ile imzalıdır. "Dene" bir <code>ping</code> gönderir; sonucu görmek için sayfayı yenileyin.</p>
 </section>
 
+<section class="card" id="mirror">
+    <h2>Ayna</h2>
+    <p class="muted">Bu repodaki her değişiklik, başka bir sunucudaki (ör. GitHub) repoya da gönderilir. Hedef yalnızca izler; oradaki değişiklikler buraya gelmez.</p>
+    @if (Model.Mirror is { } mirror)
+    {
+        <ul class="rows inset">
+            <li>
+                <span class="row-name address">@mirror.Url</span>
+                <span class="row-actions">
+                    <form method="post" asp-page-handler="SyncMirror">
+                        <button type="submit" class="secondary small">Şimdi eşitle</button>
+                    </form>
+                    <form method="post" asp-page-handler="RemoveMirror">
+                        <button type="submit" class="secondary small" aria-label="Aynayı kaldır">Kaldır</button>
+                    </form>
+                </span>
+                <span class="row-detail muted">
+                    @if (mirror.LastError is { } problem)
+                    {
+                        <text><strong class="bad">Eşit değil</strong>, son deneme <partial name="_Time" model="mirror.LastSyncAt!.Value" />: @problem</text>
+                    }
+                    else if (mirror.IsPending || mirror.LastSyncAt is null)
+                    {
+                        <text>Gönderiliyor; sonucu görmek için sayfayı yenileyin</text>
+                    }
+                    else
+                    {
+                        <text>Eşit, son gönderim <partial name="_Time" model="mirror.LastSyncAt.Value" /></text>
+                    }
+                </span>
+            </li>
+        </ul>
+    }
+    <details open="@(Model.Mirror is null)">
+        <summary>@(Model.Mirror is null ? "Ayna kur" : "Adresi ya da token'ı değiştir")</summary>
+        <form method="post" asp-page-handler="SetMirror">
+            <label for="mirror-address">Hedef reponun clone adresi</label>
+            <input id="mirror-address" name="address" type="url" value="@(Model.MirrorUrl ?? Model.Mirror?.Url)" maxlength="@JustGitNet.Outside.OutsideGuard.MaxLength" autocomplete="off" placeholder="https://github.com/ali/proje.git" aria-describedby="mirror-hint" required>
+            <div class="inline-form">
+                <div>
+                    <label for="mirror-username">Kullanıcı adı</label>
+                    <input id="mirror-username" name="username" value="@Model.MirrorUsername" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="gerekmeyebilir">
+                </div>
+                <div class="grow">
+                    <label for="mirror-token">Hedefe push yapabilen token</label>
+                    <input id="mirror-token" name="token" type="password" autocomplete="off" required>
+                </div>
+                <button type="submit">Kaydet</button>
+            </div>
+        </form>
+    </details>
+    <p id="mirror-hint" class="hint">Hedefte boş bir repo açın. Orada başkasının eklediği commit'lerin üzerine yazılmaz, onun yerine burada uyarı görünür. Hedef herkese açıksa buradaki kod da herkese açılır. Token şifrelenerek saklanır.</p>
+</section>
+
 <section class="card danger-zone">
     <h2>Repoyu sil</h2>
     <p class="muted">Tüm commit'ler, branch'ler ve izinler kalıcı olarak silinir. Geri alınamaz.</p>

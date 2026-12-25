@@ -18,6 +18,7 @@ public sealed class PushEvents(JobQueue jobs, IHttpContextAccessor http, IOption
         var username = user.Username;
         jobs.Add($"push:{repoId}", async (services, ct) =>
         {
+            await services.GetRequiredService<MirrorService>().RequestAsync(repoId, ct);
             var db = services.GetRequiredService<AppDbContext>();
             var hooks = await db.Webhooks.AsNoTracking().Where(h => h.RepositoryId == repoId).Select(h => h.Id).ToListAsync(ct);
             if (hooks.Count == 0)
