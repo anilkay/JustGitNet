@@ -37,7 +37,7 @@
 }
 else if (preview.Ahead > 0 && preview.IsRelated)
 {
-    <form class="card" method="post" action="@Model.LinkTo("pulls/new")">
+    <form class="card" method="post" asp-antiforgery="true" action="@Model.LinkTo("pulls/new")">
         <label for="title">Başlık</label>
         <input id="title" name="title" value="@Model.PullTitle" maxlength="@PullService.MaxTitleLength" required autocomplete="off">
         <label for="description">Açıklama</label>

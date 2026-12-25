@@ -32,7 +32,21 @@ public sealed partial class WebClient : IDisposable
     public Task<HttpResponseMessage> TryLoginAsync(string user, string password, string query = "") =>
         PostAsync("/login" + query, "", ("Username", user), ("Password", password));
 
-    public Task<HttpResponseMessage> GetAsync(string path) => _http.GetAsync(path);
+    public async Task<HttpResponseMessage> GetAsync(string path) => await CheckFormsAsync(await _http.GetAsync(path));
+
+    /// <summary>PostAsync brings its own token, so a page whose form lacks one would go unnoticed. A browser could not send it.</summary>
+    private static async Task<HttpResponseMessage> CheckFormsAsync(HttpResponseMessage response)
+    {
+        if (response.Content.Headers.ContentType?.MediaType == "text/html")
+        {
+            foreach (Match form in FormPattern().Matches(await response.Content.ReadAsStringAsync()))
+            {
+                Assert.True(TokenPattern().IsMatch(form.Value), $"A form without a token: {form.Value}");
+            }
+        }
+
+        return response;
+    }
 
     public Task<HttpResponseMessage> SendAsync(HttpRequestMessage request) => _http.SendAsync(request);
 
@@ -59,10 +73,13 @@ public sealed partial class WebClient : IDisposable
         var url = handler.Length == 0 ? path : $"{path}{separator}handler={handler}";
         var fields = form.Select(f => KeyValuePair.Create(f.Key, f.Value))
             .Append(KeyValuePair.Create("__RequestVerificationToken", token));
-        return await _http.PostAsync(url, new FormUrlEncodedContent(fields));
+        return await CheckFormsAsync(await _http.PostAsync(url, new FormUrlEncodedContent(fields)));
     }
 
     public void Dispose() => _http.Dispose();
+
+    [GeneratedRegex("<form[^>]*method=\"post\".*?</form>", RegexOptions.Singleline)]
+    private static partial Regex FormPattern();
 
     [GeneratedRegex("name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"")]
     private static partial Regex TokenPattern();
