@@ -46,6 +46,22 @@ public sealed class Merger(GitRunner git, TimeProvider time)
             : throw new InvalidOperationException($"git commit-tree failed: {commit.Error.Trim()}");
     }
 
+    /// <summary>Everybody but one who worked on the commits that one id has and another lacks, as "Name &lt;address&gt;".</summary>
+    public async Task<IReadOnlyList<string>> ListPeopleAsync(string repoPath, string from, string into, Person without, CancellationToken ct = default)
+    {
+        const int maxCommits = 1000;
+        const int maxPeople = 50;
+        var result = await git.RunAsync(
+            ["--git-dir", repoPath, "log", "--reverse", $"--format=%an <%ae>%x01{CoAuthors.Format}", $"-n{maxCommits}", from, "^" + into, "--"], ct);
+        return result.ExitCode != 0
+            ? throw new InvalidOperationException($"git log failed: {result.Error.Trim()}")
+            : [.. result.Output.Split(['\n', CoAuthors.Separator], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(person => person.IndexOf('<') is var start and > 0 && person.EndsWith('>') && person.LastIndexOf('<') == start && person.IndexOf('>') == person.Length - 1)
+                .DistinctBy(CoAuthors.AddressOf, StringComparer.OrdinalIgnoreCase)
+                .Where(person => CoAuthors.AddressOf(person) is { Length: > 0 } address && !address.Equals(without.Email, StringComparison.OrdinalIgnoreCase))
+                .Take(maxPeople)];
+    }
+
     /// <summary>Who wrote a commit, or null if git would not accept the name for a new one.</summary>
     public async Task<Person?> FindAuthorAsync(string repoPath, string id, CancellationToken ct = default)
     {

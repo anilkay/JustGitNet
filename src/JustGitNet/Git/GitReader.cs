@@ -4,7 +4,11 @@ namespace JustGitNet.Git;
 
 public sealed record BranchInfo(string Name, string Tip, string Subject, DateTimeOffset CommittedAt, bool IsDefault);
 
-public sealed record CommitInfo(string Id, string Author, DateTimeOffset CommittedAt, string Subject);
+public sealed record CommitInfo(string Id, string Author, DateTimeOffset CommittedAt, string Subject)
+{
+    /// <summary>Others whom the message names as authors.</summary>
+    public IReadOnlyList<string> CoAuthors { get; init; } = [];
+}
 
 /// <summary>Text is the beginning of the whole message.</summary>
 public sealed record CommitMessage(CommitInfo Info, string Text);
@@ -25,6 +29,11 @@ public sealed record CommitPage(IReadOnlyList<CommitInfo> Items, bool HasNext, I
 public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
 {
     private const string BranchPrefix = "refs/heads/";
+
+    /// <summary>What Read takes: as many fields as InfoFields tells.</summary>
+    private const string InfoFormat = $"%H%x00%an%x00%ct%x00%s%x00{CoAuthors.Format}";
+
+    private const int InfoFields = 5;
 
     // Commits carry whatever time their author's clock or tools claim.
     private const long MaxUnixSeconds = 253402300799;
@@ -106,14 +115,14 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
         }
 
         // One more than needed tells whether another page follows.
-        const int fields = 5;
+        const int fields = InfoFields + 1;
         var output = await RunAsync(
-            repoPath, ct, "log", "-z", "--format=%H%x00%P%x00%an%x00%ct%x00%s", Invariant($"--skip={skip}"), Invariant($"-n{pageSize + 1}"), tip, "--");
+            repoPath, ct, "log", "-z", $"--format=%P%x00{InfoFormat}", Invariant($"--skip={skip}"), Invariant($"-n{pageSize + 1}"), tip, "--");
         var rows = output.Split('\0').Chunk(fields).Where(f => f.Length == fields).ToList();
         var commits = rows.Take(pageSize)
-            .Select(f => new CommitInfo(f[0], Shorten(f[2]), ParseTime(f[3]), Shorten(f[4])))
+            .Select(f => Read(f.AsSpan(1)))
             .ToList();
-        var links = rows.Take(pageSize).Select(f => ParseLink(f[0], f[1]));
+        var links = rows.Take(pageSize).Select(f => ParseLink(f[1], f[0]));
         return new CommitPage(commits, HasNext: rows.Count > pageSize, await DrawAsync(repoPath, tip, (int)skip, links, ct));
     }
 
@@ -159,18 +168,18 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
             return null;
         }
 
-        const int fields = 6;
+        const int fields = InfoFields + 2;
         var result = await git.RunAsync(
-            ["--git-dir", repoPath, "log", "-1", "--format=%H%x00%P%x00%an%x00%ct%x00%s%x00%b", id, "--"], ct, MaxFieldLength, MaxMessageLength);
+            ["--git-dir", repoPath, "log", "-1", $"--format={InfoFormat}%x00%P%x00%b", id, "--"], ct, MaxFieldLength, MaxMessageLength);
         var f = result.Output.Split('\0', fields);
         if (f.Length < fields || f[0] != id)
         {
             return null;
         }
 
-        var body = f[5].Trim('\n', '\r');
+        var body = f[^1].Trim('\n', '\r');
         return new CommitDetail(
-            new CommitInfo(id, Shorten(f[2]), ParseTime(f[3]), Shorten(f[4])), ParseLink(id, f[1]).Parents, result.IsCut ? body + "…" : body);
+            Read(f), ParseLink(id, f[InfoFields]).Parents, result.IsCut ? body + "…" : body);
     }
 
     /// <summary>What a commit changed. For a merge, what it brought to the branch it was made on.</summary>
@@ -188,13 +197,10 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     public async Task<IReadOnlyList<CommitInfo>> ListChangesAsync(
         string repoPath, string tip, string path, int limit, CancellationToken ct = default)
     {
-        const int fields = 4;
         var output = await RunAsync(
-            repoPath, ct, "log", "-z", "-s", "--diff-filter=d", "--diff-merges=first-parent", "--format=%H%x00%an%x00%ct%x00%s", Invariant($"-n{limit}"),
+            repoPath, ct, "log", "-z", "-s", "--diff-filter=d", "--diff-merges=first-parent", $"--format={InfoFormat}", Invariant($"-n{limit}"),
             tip, "--", path);
-        return output.Split('\0').Chunk(fields).Where(f => f.Length == fields)
-            .Select(f => new CommitInfo(f[0], Shorten(f[1]), ParseTime(f[2]), Shorten(f[3])))
-            .ToList();
+        return ReadAll(output).ToList();
     }
 
     /// <summary>Who wrote the commits up to a tip, and when. The tip must be an id taken from git.</summary>
@@ -202,7 +208,7 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     {
         // One more than is counted tells whether there are others.
         var result = await git.RunAsync(
-            ["--git-dir", repoPath, "log", "--format=%an%x00%at%x00%ad", "--date=format:%u %H", Invariant($"-n{CommitStats.MaxCommits + 1}"), tip, "--"], ct, MaxTextLength);
+            ["--git-dir", repoPath, "log", $"--format=%an%x00%at%x00%ad%x00{CoAuthors.Format}", "--date=format:%u %H", Invariant($"-n{CommitStats.MaxCommits + 1}"), tip, "--"], ct, MaxTextLength);
         if (result.ExitCode != 0)
         {
             throw new InvalidOperationException($"git log failed: {result.Error.Trim()}");
@@ -217,31 +223,29 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     public async Task<IReadOnlyList<CommitMessage>> FindMessagesAsync(
         string repoPath, IReadOnlyCollection<string> tips, string option, string pattern, int limit, CancellationToken ct = default)
     {
-        const int fields = 5;
+        const int fields = InfoFields + 1;
         var result = await git.RunAsync(
-            ["--git-dir", repoPath, "log", "-z", "--format=%H%x00%an%x00%ct%x00%s%x00%B", "-i", option, $"--grep={pattern}", Invariant($"-n{limit}"), "--stdin"],
+            ["--git-dir", repoPath, "log", "-z", $"--format={InfoFormat}%x00%B", "-i", option, $"--grep={pattern}", Invariant($"-n{limit}"), "--stdin"],
             ct, MaxMessageLength, input: string.Concat(tips.Select(id => id + "\n")));
         return result.ExitCode != 0
             ? throw new InvalidOperationException($"git log failed: {result.Error.Trim()}")
             : result.Output.Split('\0').Chunk(fields).Where(f => f.Length == fields)
-                .Select(f => new CommitMessage(new CommitInfo(f[0], Shorten(f[1]), ParseTime(f[2]), Shorten(f[3])), f[4])).ToList();
+                .Select(f => new CommitMessage(Read(f), f[InfoFields])).ToList();
     }
 
     /// <summary>What there is to say about commits whose ids were taken from git.</summary>
     public async Task<IReadOnlyDictionary<string, CommitInfo>> DescribeAsync(string repoPath, IReadOnlyCollection<string> ids, CancellationToken ct = default)
     {
-        const int fields = 4;
         if (ids.Count == 0)
         {
             return new Dictionary<string, CommitInfo>();
         }
 
         var result = await git.RunAsync(
-            ["--git-dir", repoPath, "log", "-z", "--no-walk=unsorted", "--format=%H%x00%an%x00%ct%x00%s", "--stdin"], ct, MaxFieldLength, input: string.Concat(ids.Select(id => id + "\n")));
+            ["--git-dir", repoPath, "log", "-z", "--no-walk=unsorted", $"--format={InfoFormat}", "--stdin"], ct, MaxFieldLength, input: string.Concat(ids.Select(id => id + "\n")));
         return result.ExitCode != 0
             ? throw new InvalidOperationException($"git log failed: {result.Error.Trim()}")
-            : result.Output.Split('\0').Chunk(fields).Where(f => f.Length == fields)
-                .ToDictionary(f => f[0], f => new CommitInfo(f[0], Shorten(f[1]), ParseTime(f[2]), Shorten(f[3])));
+            : ReadAll(result.Output).ToDictionary(commit => commit.Id);
     }
 
     /// <summary>
@@ -309,10 +313,8 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     public async Task<(IReadOnlyList<CommitInfo> Commits, bool HasMore)> ListBetweenAsync(
         string repoPath, string from, string into, int limit, CancellationToken ct = default)
     {
-        const int fields = 4;
-        var output = await RunAsync(repoPath, ct, "log", "-z", "--format=%H%x00%an%x00%ct%x00%s", Invariant($"-n{limit + 1}"), from, "^" + into, "--");
-        var commits = output.Split('\0').Chunk(fields).Where(f => f.Length == fields)
-            .Select(f => new CommitInfo(f[0], Shorten(f[1]), ParseTime(f[2]), Shorten(f[3]))).ToList();
+        var output = await RunAsync(repoPath, ct, "log", "-z", $"--format={InfoFormat}", Invariant($"-n{limit + 1}"), from, "^" + into, "--");
+        var commits = ReadAll(output).ToList();
         return ([.. commits.Take(limit)], commits.Count > limit);
     }
 
@@ -360,13 +362,13 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     public async Task<MissingCommits> ListMissingAsync(
         string repoPath, BranchInfo branch, BranchInfo into, int limit = 200, CancellationToken ct = default)
     {
-        const int fields = 5;
+        const int fields = InfoFields + 1;
         var output = await RunAsync(
-            repoPath, ct, "log", "-z", "--cherry-mark", "--right-only", "--no-merges", "--format=%m%x00%H%x00%an%x00%ct%x00%s",
+            repoPath, ct, "log", "-z", "--cherry-mark", "--right-only", "--no-merges", $"--format=%m%x00{InfoFormat}",
             Invariant($"-n{limit + 1}"), $"{into.Tip}...{branch.Tip}", "--");
         var rows = output.Split('\0').Chunk(fields).Where(f => f.Length == fields).ToList();
         return new MissingCommits(
-            rows.Take(limit).Select(f => new MissingCommit(new CommitInfo(f[1], Shorten(f[2]), ParseTime(f[3]), Shorten(f[4])), IsTaken: f[0] == "=")).ToList(),
+            rows.Take(limit).Select(f => new MissingCommit(Read(f.AsSpan(1)), IsTaken: f[0] == "=")).ToList(),
             HasMore: rows.Count > limit);
     }
 
@@ -479,7 +481,7 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     public async Task<bool> HasMergeAsync(string repoPath, string olderId, string newerId, CancellationToken ct = default) =>
         (await RunAsync(repoPath, ct, "rev-list", "--merges", "-n1", newerId, "^" + olderId, "--")).Length > 0;
 
-    private static string Shorten(string text)
+    internal static string Shorten(string text)
     {
         if (text.Length <= MaxTextLength)
         {
@@ -492,6 +494,13 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     }
 
     private static string Invariant(FormattableString text) => FormattableString.Invariant(text);
+
+    private static CommitInfo Read(ReadOnlySpan<string> f) =>
+        new(f[0], Shorten(f[1]), ParseTime(f[2]), Shorten(f[3])) { CoAuthors = CoAuthors.Parse(f[4], f[1]) };
+
+    /// <summary>Of what "git log -z" printed with InfoFormat alone.</summary>
+    private static IEnumerable<CommitInfo> ReadAll(string output) =>
+        output.Split('\0').Chunk(InfoFields).Where(f => f.Length == InfoFields).Select(f => Read(f));
 
     private static DateTimeOffset ParseTime(string unixSeconds) =>
         long.TryParse(unixSeconds, CultureInfo.InvariantCulture, out var seconds) && seconds is >= 0 and <= MaxUnixSeconds

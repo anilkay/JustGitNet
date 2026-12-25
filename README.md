@@ -14,6 +14,7 @@ It is meant for a small team that wants its code on its own server:
 - descriptions, renaming, and an archive for finished repositories: still readable, no longer writable
 - the latest pushes to your repositories on the home page
 - changes one below the other or side by side, with coloured code, the changed part of a line marked, and pictures before and after
+- co-authors beside the author, whether people or tools such as Claude Code
 - a list of tags with their messages, and a zip file of any branch, tag or commit
 - a window that finds a file while you type its name, and shortcuts for the keyboard (press `?`)
 - statistics of a branch: languages, commits of the last year, and a timetable of the hours they were written in
@@ -181,7 +182,8 @@ After the first push of a branch, git prints the address where a pull request ca
 repository may open one, comment, approve it or ask for changes. Merging needs the permission to push to the receiving
 branch, so a branch rule on `main` also decides who can merge into it. Approvals are for information; they are not required.
 
-"Merge et" makes a merge commit, or a single commit with all changes. With a conflict the page names the files and shows the
+"Merge et" makes a merge commit, or a single commit with all changes; that one names everybody else who worked on it in
+`Co-authored-by` lines, as GitHub does. With a conflict the page names the files and shows the
 commands to solve it on your own machine; after the push the pull request can be merged. If you merge with git and push, the
 pull request ends by itself. Comments belong to the pull request as a whole, not to single lines.
 

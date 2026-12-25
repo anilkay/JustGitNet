@@ -76,8 +76,7 @@ git merge --no-ff @pull.Source</code></pre>
                     }
                     <span class="meta muted">
                         <code>@commit.Id[..7]</code>
-                        <partial name="_Avatar" model="commit.Author" />
-                        <span class="author">@commit.Author</span>
+                        <partial name="_Authors" model="commit" />
                         <partial name="_Time" model="commit.CommittedAt" />
                     </span>
                 </li>

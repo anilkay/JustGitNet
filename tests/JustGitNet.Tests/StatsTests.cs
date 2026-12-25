@@ -9,7 +9,7 @@ public class StatsTests(AppFixture app) : IClassFixture<AppFixture>
     // A Friday.
     private static readonly DateTimeOffset Now = new(2026, 12, 25, 12, 0, 0, TimeSpan.Zero);
 
-    private static string Line(string name, DateTimeOffset at, string moment = "5 09") => $"{name}\0{at.ToUnixTimeSeconds()}\0{moment}\n";
+    private static string Line(string name, DateTimeOffset at, string moment = "5 09") => $"{name}\0{at.ToUnixTimeSeconds()}\0{moment}\0\n";
 
     [Fact]
     public void Commits_are_counted_by_person_week_and_hour()
@@ -31,7 +31,7 @@ public class StatsTests(AppFixture app) : IClassFixture<AppFixture>
     [Fact]
     public void Strange_clocks_do_no_harm()
     {
-        var stats = CommitStats.Parse(Line("a", Now.AddYears(50)) + "b\0" + "99999999999999999999\05 09\nc\0-5\05 09\n" + "d\00\09 99\n", Now, isCut: false);
+        var stats = CommitStats.Parse(Line("a", Now.AddYears(50)) + "b\0" + "99999999999999999999\05 09\0\nc\0-5\05 09\0\n" + "d\00\09 99\0\n", Now, isCut: false);
 
         Assert.Equal((1, DateTimeOffset.UnixEpoch), (stats.Commits, stats.First));
         Assert.Equal(0, stats.Hours.Sum(day => day.Sum()));

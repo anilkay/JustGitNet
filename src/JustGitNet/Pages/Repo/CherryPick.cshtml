@@ -19,7 +19,7 @@ git cherry-pick --abort</code></pre>
     <h2><a href="@Model.Path/commit/@info.Id">@(info.Subject.Length > 0 ? info.Subject : "(mesaj yok)")</a></h2>
     <p class="meta muted">
         <button type="button" class="hash" data-copy="@info.Id" title="@info.Id" aria-label="@info.Id[..7], tam kimliği kopyala">@info.Id[..7]</button>
-        <span class="author">@info.Author</span>
+        <partial name="_Authors" model="info" />
         <partial name="_Time" model="info.CommittedAt" />
     </p>
     @if (Model.Into is not null)

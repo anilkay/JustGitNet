@@ -318,6 +318,12 @@ public sealed class PullService(
             ? $"{pull.Title} (#{pull.Number})\n{(pull.Description.Length > 0 ? $"\n{pull.Description}\n" : "")}"
             : $"Merge branch '{pull.Source}' (#{pull.Number})\n\n{pull.Title}\n";
         var author = squash ? await merger.FindAuthorAsync(repoPath, source.Tip) ?? me : me;
+        if (squash)
+        {
+            // Only one can be its author. The others keep their part in it as git's custom has it.
+            message = CoAuthors.AddTo(message, await merger.ListPeopleAsync(repoPath, source.Tip, target.Tip, author));
+        }
+
         if (await merger.MergeAsync(repoPath, target.Tip, source.Tip, squash, message, author, me) is not { } commit)
         {
             return OpResult.Invalid("Conflict var, bu yüzden merge edilmedi.");

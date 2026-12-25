@@ -149,8 +149,8 @@ git log --since="1 year ago" --oneline</code></pre>
             <li>
                 <partial name="_Avatar" model="person.Name" />
                 <span class="row-name">@(person.Name.Length > 0 ? person.Name : "(adsız)")</span>
-                <meter min="0" max="@stats.People[0].Commits" value="@person.Commits" aria-hidden="true"></meter>
-                <span class="row-end muted">@person.Commits commit</span>
+                <meter min="0" max="@stats.People[0].Total" value="@person.Total" aria-hidden="true"></meter>
+                <span class="row-end muted">@(person.Commits > 0 ? $"{person.Commits} commit" : "")@(person is { Commits: > 0, Shared: > 0 } ? ", " : "")@(person.Shared > 0 ? $"{person.Shared} kez yan yazar" : "")</span>
             </li>
         }
     </ul>

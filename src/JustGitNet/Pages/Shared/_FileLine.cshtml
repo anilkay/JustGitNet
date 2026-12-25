@@ -20,7 +20,7 @@
         <a class="subject" href="@Model.Path/commit/@station.Id">@(station.Subject.Length > 0 ? station.Subject : "(mesaj yok)")</a>
         <span class="meta muted">
             <button type="button" class="hash" data-copy="@station.Id" title="@station.Id" aria-label="@station.Id[..7], tam kimliği kopyala">@station.Id[..7]</button>
-            <span class="author">@station.Author</span>
+            <partial name="_Authors" model="station" />
             <partial name="_Time" model="station.CommittedAt" />
             @if (total > 0)
             {

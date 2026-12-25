@@ -70,7 +70,7 @@
             </span>
             <span class="meta muted">
                 <button type="button" class="hash" data-copy="@commit.Id" title="@commit.Id" aria-label="@commit.Id[..7], tam kimliği kopyala">@commit.Id[..7]</button>
-                <span class="author">@commit.Author</span>
+                <partial name="_Authors" model="commit" />
                 <partial name="_Time" model="commit.CommittedAt" />
             </span>
         </li>

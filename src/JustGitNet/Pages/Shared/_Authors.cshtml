@@ -1,0 +1,22 @@
+@model CommitInfo
+@* Who wrote a commit, and with whom. *@
+@{ const int shown = 2; }
+<span class="authors">
+    <partial name="_Avatar" model="Model.Author" />
+    <span class="author">@Model.Author</span>
+    @if (Model.CoAuthors.Count > 0)
+    {
+        <span class="co-authors" title="Yan yazar: @string.Join(", ", Model.CoAuthors)">
+            <span class="with">ile</span>
+            @foreach (var name in Model.CoAuthors.Take(shown))
+            {
+                <partial name="_Avatar" model="name" />
+                <span class="author">@name</span>
+            }
+            @if (Model.CoAuthors.Count > shown)
+            {
+                <span>+@(Model.CoAuthors.Count - shown)</span>
+            }
+        </span>
+    }
+</span>

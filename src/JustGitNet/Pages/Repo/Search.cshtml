@@ -111,7 +111,7 @@ git log --grep "aranan"</code></pre>
                         <a class="subject" href="@Model.Path/commit/@commit.Id">@(commit.Subject.Length > 0 ? Marked(commit.Subject, query) : "(mesaj yok)")</a>
                         <span class="meta muted">
                             <code class="hash" title="@commit.Id">@commit.Id[..7]</code>
-                            <span class="author">@commit.Author</span>
+                            <partial name="_Authors" model="commit" />
                             <partial name="_Time" model="commit.CommittedAt" />
                         </span>
                         @if (line is not null)

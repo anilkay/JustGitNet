@@ -171,7 +171,7 @@ A pull request asks for one branch (the source) to be merged into another (the t
 
 - Everyone who can read the repository may open one, comment, approve it or ask for changes. Nobody reviews their own. The author and those with write access may edit, close and reopen it. In an archived repository nothing can be done.
 - **[Decision]** Merging needs the same permission as a push to the target, branch rules included. Approvals inform; they do not open or lock anything.
-- **[Decision]** Two ways to merge: a merge commit, which is always made, or a single commit with all changes (squash) whose author is the author of the source's last commit. The committer is the user who merged. The message holds the title and the number.
+- **[Decision]** Two ways to merge: a merge commit, which is always made, or a single commit with all changes (squash) whose author is the author of the source's last commit. The committer is the user who merged. The message holds the title and the number, and a `Co-authored-by` line for everybody else who worked on the commits.
 - Deleting the source after the merge is offered to those who could delete it with git. The default branch is never offered.
 - Nothing is merged when there is a conflict, when the source has changed since the user loaded the page, or when the target moves at the same moment. An approval of a source that has changed is refused in the same way, and older ones are marked as given to an earlier state.
 - A merge on the web is a push: it is in the record, can be undone, and is told to webhooks and the mirror.
@@ -600,6 +600,7 @@ Tests connect a real `git` client to the running application.
 47. Nobody can merge a pull request into a branch they could not push to. Those who cannot read a repository cannot see its pull requests.
 48. What a user has not seen is neither merged nor approved: a commit pushed after the page was loaded stops both.
 49. A merge made with git ends the pull request too, and its changes stay visible after the branch is deleted.
+50. Whoever a commit's message names in a `Co-authored-by` line, a person or a tool like Claude Code, is shown beside its author wherever the author is, and counted in the statistics. Such a line counts only where git itself takes it for one: in the last paragraph of the message.
 
 ## 11. Left to the developer
 

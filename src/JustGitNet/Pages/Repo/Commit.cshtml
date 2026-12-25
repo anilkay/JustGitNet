@@ -21,8 +21,7 @@
     }
     <p class="meta muted">
         <button type="button" class="hash" data-copy="@info.Id" title="@info.Id" aria-label="@info.Id[..7], tam kimliği kopyala">@info.Id[..7]</button>
-        <partial name="_Avatar" model="info.Author" />
-        <span class="author">@info.Author</span>
+        <partial name="_Authors" model="info" />
         <partial name="_Time" model="info.CommittedAt" />
         @if (Model.Commit.Parents.Count > 0)
         {

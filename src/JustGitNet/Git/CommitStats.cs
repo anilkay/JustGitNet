@@ -2,7 +2,11 @@ using System.Globalization;
 
 namespace JustGitNet.Git;
 
-public sealed record Contributor(string Name, int Commits, DateTimeOffset Last);
+/// <summary>Shared counts the commits of others that name this one as a co-author.</summary>
+public sealed record Contributor(string Name, int Commits, int Shared, DateTimeOffset Last)
+{
+    public int Total => Commits + Shared;
+}
 
 /// <summary>
 /// Who wrote the commits of a branch, and when. Weeks begin on Monday, and the last one is the current one. Hours has a row for
@@ -15,10 +19,10 @@ public sealed record CommitStats(
     public const int MaxCommits = 20_000;
     public const int WeekCount = 53;
 
-    /// <summary>Reads lines of name, NUL, seconds since 1970, NUL, day of the week from 1 on, space, hour.</summary>
+    /// <summary>Reads lines of name, NUL, seconds since 1970, NUL, day of the week from 1 on, space, hour, NUL, co-authors.</summary>
     public static CommitStats Parse(string log, DateTimeOffset now, bool isCut)
     {
-        var people = new Dictionary<string, (int Commits, long Last)>(StringComparer.OrdinalIgnoreCase);
+        var people = new Dictionary<string, (int Commits, int Shared, long Last)>(StringComparer.OrdinalIgnoreCase);
         var today = DateOnly.FromDateTime(now.UtcDateTime);
         var firstMonday = MondayOf(today).AddDays(-7 * (WeekCount - 1));
         var weeks = new int[WeekCount];
@@ -28,7 +32,7 @@ public sealed record CommitStats(
         foreach (var line in log.Split('\n'))
         {
             // The clock of whoever wrote a commit may have been anywhere.
-            if (line.Split('\0') is not [var name, var seconds, var moment]
+            if (line.Split('\0') is not [var name, var seconds, var moment, var others]
                 || !long.TryParse(seconds, NumberStyles.None, CultureInfo.InvariantCulture, out var time) || time > now.ToUnixTimeSeconds() + 86400)
             {
                 continue;
@@ -37,7 +41,13 @@ public sealed record CommitStats(
             commits++;
             first = Math.Min(first, time);
             var known = people.GetValueOrDefault(name);
-            people[name] = (known.Commits + 1, Math.Max(known.Last, time));
+            people[name] = known with { Commits = known.Commits + 1, Last = Math.Max(known.Last, time) };
+            foreach (var other in CoAuthors.Parse(others, name))
+            {
+                known = people.GetValueOrDefault(other);
+                people[other] = known with { Shared = known.Shared + 1, Last = Math.Max(known.Last, time) };
+            }
+
             var week = (DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(time).UtcDateTime).DayNumber - firstMonday.DayNumber) / 7.0;
             if (week is >= 0 and < WeekCount)
             {
@@ -52,7 +62,7 @@ public sealed record CommitStats(
 
         return new CommitStats(
             commits, commits == 0 ? null : DateTimeOffset.FromUnixTimeSeconds(first),
-            [.. people.Select(p => new Contributor(p.Key, p.Value.Commits, DateTimeOffset.FromUnixTimeSeconds(p.Value.Last))).OrderByDescending(p => p.Commits).ThenBy(p => p.Name, StringComparer.Ordinal)],
+            [.. people.Select(p => new Contributor(p.Key, p.Value.Commits, p.Value.Shared, DateTimeOffset.FromUnixTimeSeconds(p.Value.Last))).OrderByDescending(p => p.Total).ThenBy(p => p.Name, StringComparer.Ordinal)],
             [.. weeks.Select((count, index) => (firstMonday.AddDays(7 * index), count))], hours, isCut);
     }
 

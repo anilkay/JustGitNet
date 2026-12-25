@@ -466,7 +466,7 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         var answer = new Answer();
         answer.Add($"commit {commit.Info.Id}");
         answer.Add($"parents {(commit.Parents.Count == 0 ? "none, this is a first commit" : string.Join(' ', commit.Parents))}");
-        answer.Add($"author {commit.Info.Author}, {Time(commit.Info.CommittedAt)}");
+        answer.Add($"author {commit.Info.Author}{With(commit.Info)}, {Time(commit.Info.CommittedAt)}");
         answer.Add("");
         answer.Add(commit.Info.Subject);
         if (commit.Body.Length > 0)
@@ -652,7 +652,9 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             : throw new Refusal($"The file has only {count} lines{(count == FileReader.MaxLines ? " that can be read here" : "")}.");
     }
 
-    private static string Line(CommitInfo commit) => $"{commit.Id}  {Time(commit.CommittedAt)}  {commit.Author}: {(commit.Subject.Length > 0 ? commit.Subject : "(no message)")}";
+    private static string Line(CommitInfo commit) => $"{commit.Id}  {Time(commit.CommittedAt)}  {commit.Author}{With(commit)}: {(commit.Subject.Length > 0 ? commit.Subject : "(no message)")}";
+
+    private static string With(CommitInfo commit) => commit.CoAuthors.Count == 0 ? "" : $" with {string.Join(", ", commit.CoAuthors)}";
 
     private static string Time(DateTimeOffset time) => time.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
 
