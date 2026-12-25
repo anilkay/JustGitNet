@@ -15,6 +15,7 @@ A git-only hosting application that lets a small team keep its code on its own s
 - Authorization per repository and per branch
 - `clone`, `fetch` and `push` over HTTP(S)
 - A small web interface showing commit history, what a commit changed, files with their history, branches, and what a merge or a cherry-pick would change
+- Pull requests: asking for a merge, talking about it, and merging on the web
 - Read access for agents over MCP
 - Webhooks, which tell other programs about a push
 - Help for those new to git: short lessons on the pages and a personal line of first steps
@@ -22,8 +23,8 @@ A git-only hosting application that lets a small team keep its code on its own s
 
 ### Out of scope
 
-- Issues, pull requests, wiki, CI, notifications on the pages, stars, forks
-- Editing files or merging on the web; searching several repositories at once, commit messages or the past
+- Issues, wiki, CI, notifications on the pages, stars, forks
+- Editing files or solving conflicts on the web; comments on single lines, required approvals; searching several repositories at once, commit messages or the past
 - SSH, Git LFS, two-factor authentication, external login (OAuth/LDAP)
 - Open registration, sending email, publicly readable hosted repositories
 - Transferring the ownership of a repository
@@ -84,7 +85,8 @@ Every hosted repository is private and has one owner. The owner grants other use
 |---|:-:|:-:|:-:|:-:|:-:|
 | See the repository, commits and branches | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `clone` / `fetch` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Normal `push`, creating branches, tag operations | | ✓ | ✓ | ✓ | ✓ |
+| Open pull requests, comment, review | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Normal `push`, creating branches, tag operations, merging a pull request | | ✓ | ✓ | ✓ | ✓ |
 | Force push and branch deletion | | | ✓ | ✓ | ✓ |
 | Manage read/write access and branch rules | | | | ✓ | ✓ |
 | Grant and revoke force permission | | | | | ✓ |
@@ -163,6 +165,22 @@ A rule is a branch name or pattern plus the list of users who may push to the ma
 - When less than 2 GB or 5% of the disk is free, admins read it on the home page.
 - **[Decision]** There is no size limit for a user or repository. In a small team the list of sizes is enough.
 
+### 5.3 Pull requests
+
+A pull request asks for one branch (the source) to be merged into another (the target) of the same repository. It has a title, a description, and a number that counts from 1 in each repository.
+
+- Everyone who can read the repository may open one, comment, approve it or ask for changes. Nobody reviews their own. The author and those with write access may edit, close and reopen it. In an archived repository nothing can be done.
+- **[Decision]** Merging needs the same permission as a push to the target, branch rules included. Approvals inform; they do not open or lock anything.
+- **[Decision]** Two ways to merge: a merge commit, which is always made, or a single commit with all changes (squash) whose author is the author of the source's last commit. The committer is the user who merged. The message holds the title and the number.
+- Deleting the source after the merge is offered to those who could delete it with git. The default branch is never offered.
+- Nothing is merged when there is a conflict, when the source has changed since the user loaded the page, or when the target moves at the same moment. An approval of a source that has changed is refused in the same way, and older ones are marked as given to an earlier state.
+- A merge on the web is a push: it is in the record, can be undone, and is told to webhooks and the mirror.
+- If a push with git brings the source into the target, the pull request counts as merged. If one of its branches is deleted, it is closed, and can be reopened when the branch is back.
+- **[Decision]** Only one can be open for the same two branches.
+- When one ends, hidden refs (`refs/justgitnet/pulls/{number}/...`) keep its commits, so its changes stay visible after the branch is gone.
+- Texts are Markdown of at most 20,000 characters, without pictures; links lead only to `http`, `https` and `mailto` addresses. Comments can be deleted by who wrote them, by the owner and by admins; approvals and requests for changes stay.
+- The first push of a new branch prints the address where a pull request can be opened.
+
 ## 6. Git access
 
 Git's "smart HTTP" protocol:
@@ -193,7 +211,7 @@ Git's "smart HTTP" protocol:
 
 - Served are revision 2026-07-28, where every request says its version, and 2025-11-25 and 2025-06-18, which begin with `initialize`. For 2026-07-28 the headers must say the same as the body.
 - The client sends an access token as `Authorization: Bearer`. It opens the same repositories as in git; others look like missing ones. The web session is not accepted. A request with an `Origin` other than the server's own gets `403`.
-- **[Decision]** Reading only. The tools are `list_repositories`, `list_branches`, `list_tags`, `list_files`, `read_file`, `search_code`, `list_commits`, `show_commit` and `find_line_origins`. Changes go through git, where the branch rules, the force check and the record of pushes are.
+- **[Decision]** Reading only. The tools are `list_repositories`, `list_branches`, `list_tags`, `list_files`, `read_file`, `search_code`, `list_commits`, `show_commit`, `find_line_origins`, `list_pull_requests` and `read_pull_request`. Changes go through git, where the branch rules, the force check and the record of pushes are.
 - A branch must be one from the list and a commit must be a full id that a branch or tag leads to, as on the pages. No text from an agent reaches git as an option, pattern or revision.
 - Answers are plain text of at most about 60,000 characters. A longer one ends with how to get the rest. A wrong argument gets an answer that says what to do instead.
 - A user gets at most 300 requests a minute and 4 at the same time over all tokens; beyond that the answer is `429`.
@@ -225,6 +243,8 @@ Webhooks (6.4) call addresses that users type. The server stands where its users
 An owner or admin adds up to 10 addresses to a repository. After each push that changed something, and after an undo, each of them gets a `POST` with JSON.
 
 - **[Decision]** One request for each changed ref, with the field names and headers of GitHub's `push` event (`ref`, `before`, `after`, `commits`, `X-GitHub-Event`, `X-Hub-Signature-256`). Most programs that wait for a push already understand them. Of a push that changes more than 20 refs, the first 20 are told.
+- When a pull request is opened, closed, merged or reopened, a `pull_request` event is sent in the same way.
+- What happened before an address was added is not told to it.
 - The secret for the signature is made by the server and shown once.
 - An answer in the range 200-299 within 10 seconds counts as received. Otherwise there are two more attempts, after 10 and 60 seconds, unless the answer is a clear refusal such as `404`. Later messages to the same address wait meanwhile, so that an old one never comes last.
 - The user who pushes does not wait for any of this. The settings page shows how the last attempt went, and a button sends a `ping`.
@@ -258,13 +278,16 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | Page | Content |
 |---|---|
 | `/login` | Username, password |
-| `/` | Accessible repositories: name, access, description, time of last push; from six repositories on, a field that filters the list while typing; "Yeni repo" button; the newest 8 pushes to them |
+| `/` | Accessible repositories: name, access, description, time of last push; from six repositories on, a field that filters the list while typing; "Yeni repo" button; the newest 5 open pull requests and 8 pushes in them |
 | `/repos/new` | Repository name and description, or the address of a repository on another server to begin with |
 | `/{owner}/{repo}` | Commit history |
 | `/{owner}/{repo}/commit/{id}` | One commit and what it changed |
 | `/{owner}/{repo}/files/{path}` | A folder with its README, or a file with its line |
 | `/{owner}/{repo}/raw/{path}` | Downloads a file |
 | `/{owner}/{repo}/branches` | Branch list |
+| `/{owner}/{repo}/pulls` | Open, merged and closed pull requests, 30 per page |
+| `/{owner}/{repo}/pulls/new` | Choose two branches and open a pull request |
+| `/{owner}/{repo}/pulls/{number}` | One pull request: commits, talk, merge, changes |
 | `/{owner}/{repo}/pushes` | Who pushed what and when, with buttons to undo |
 | `/{owner}/{repo}/tags` | Tags with their messages, newest first |
 | `/{owner}/{repo}/archive` | All files of a branch, tag or commit as one zip file |
@@ -335,11 +358,13 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 
 **Merge preview:** Two branches are chosen (`?branch=` and `?into=`, by default the default branch). The page says whether there would be conflicts and in which files, and shows the changes the merge would make to the receiving branch, within the limits of a commit's page.
 
-- Nothing can be merged here, and there are no merge requests.
+- Nothing is merged here. A button opens a pull request for the two branches, or a link leads to the one that is open.
 - The result is git's own (`git merge-tree`), not a plain comparison of the two branches: what the receiving branch did meanwhile does not appear as undone.
 - With conflicts, the changes contain both sides between git's conflict markers.
 - It says so when there is nothing to merge, and when the branches have no common commit, which git refuses to merge.
 - Looking at the page does not write to the repository. Git puts the merged files into a temporary folder that is deleted afterwards. This and the cherry-pick preview need git 2.40 or newer; without a container that is up to the server.
+
+**A pull request:** Its state, branches, title and description, its commits, what was said in order of time, whether it can be merged and how, and last the changes, as the merge preview shows them. With a conflict, the page has the commands that solve it. Of one that has ended, the changes are those from where the branches parted to its last commit.
 
 **Missing commits:** For the same two branches, the commits of one that the other lacks, newest first, as `git cherry` finds them. The merge preview and this page link to each other.
 
@@ -410,6 +435,8 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 | Git reader | Producing commit and branch lists, the graph and changes from `git log` / `git for-each-ref` / `git diff-tree` output, missing commits from `git log --cherry-mark`, previews of merges and cherry-picks from `git merge-tree`, and a file's line from `git log` and `git blame` |
 | File reader | Folders and files from `git ls-tree` / `git cat-file` |
 | Push log | The record of pushes, keeping old commits, undoing |
+| Pull requests | Opening, reviewing, merging and closing them; noticing what a push means for them |
+| Merger | Making the commit of a merge with `git merge-tree` and `git commit-tree`, without a working folder |
 | Learning | Which stations of the git line a user has reached |
 | Pages | Section 7 |
 
@@ -429,7 +456,9 @@ justgitnet-data/
 - `AccessToken`: Id, UserId, RepositoryId (empty for all repositories), IsReadOnly, Name, Hash (unique), CreatedAt, LastUsedAt
 - `StationVisit`: UserId, Station, ReachedAt, IsSeen; (UserId, Station) unique
 - `Repository`: Id, OwnerId, Name, Description, IsArchived, CreatedAt, LastPushAt, MaintainedAt; (OwnerId, Name) unique
-- `Push`: Id, RepositoryId, UserId, PushedAt, MoreRefs, IsUndo, IsUnchecked (the check for secrets was skipped)
+- `PullRequest`: Id, RepositoryId, Number, Title, Description, Source, Target, AuthorId, CreatedAt, State, EndedAt, BaseId, HeadId, MergeId; (RepositoryId, Number) unique, and (RepositoryId, Source, Target) unique among open ones
+- `PullEvent`: Id, PullRequestId, UserId, At, Kind (comment, approval, request for changes, merge, closing, reopening), Text, CommitId
+- `Push`: Id, RepositoryId, UserId, PushedAt, MoreRefs, PullNumber, IsUndo, IsUnchecked (the check for secrets was skipped)
 - `PushedRef`: Id, PushId, RefName, OldId, NewId, Change, Added, Lost, KeptAs (the hidden ref, or null)
 - `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
 - `RepoImport`: RepositoryId, Url, StartedAt, Error (null while it runs); deleted when it is done
@@ -567,6 +596,10 @@ Tests connect a real `git` client to the running application.
 43. The window finds a file of the chosen branch by letters of its path, with the keyboard alone, also when the path has spaces or letters outside ASCII. Those who cannot read a repository cannot get its list of paths.
 44. The statistics count commits by person, week and hour correctly, also when a commit's clock was wrong, and do not count files of others as code of the repository.
 45. Every change to accounts, permissions, tokens and settings appears once in the log of changes, with the user who made it, and stays there when the repository is deleted. No secret appears in it, and only admins can open it.
+46. A pull request merged on the web gives the target the same files as `git merge` would, appears in the record of pushes, and is merged once however often the button is pressed. With a conflict nothing changes.
+47. Nobody can merge a pull request into a branch they could not push to. Those who cannot read a repository cannot see its pull requests.
+48. What a user has not seen is neither merged nor approved: a commit pushed after the page was loaded stops both.
+49. A merge made with git ends the pull request too, and its changes stay visible after the branch is deleted.
 
 ## 11. Left to the developer
 

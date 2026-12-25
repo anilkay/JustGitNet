@@ -195,6 +195,16 @@ UNDO=$(grep -oE 'name="id" value="[0-9]+"' "$WORK/pushes" | head -n 1 | grep -oE
     --data-urlencode "__RequestVerificationToken=$(token /ali/proje/pushes)")" = 302 ] || fail "undoing failed"
 [ "$(git ls-remote "$REMOTE" refs/heads/main | cut -f 1)" = "$LOST" ] || fail "the lost commit is not back"
 
+step "opens and merges a pull request"
+git -C "$WORK/first" push -q origin main:refs/heads/hedef
+NEW="$URL/ali/proje/pulls/new?branch=dev&into=hedef"
+[ "$(status "$NEW" --data-urlencode "title=Dünya da gelsin" --data-urlencode "__RequestVerificationToken=$(token /account)")" = 302 ] || fail "no pull request was opened"
+browse "$URL/ali/proje/pulls/1" | grep -q "Conflict yok" || fail "the pull request does not say whether there is a conflict"
+[ "$(status "$URL/ali/proje/pulls/1?handler=Merge" --data-urlencode "head=$(git -C "$WORK/first" rev-parse dev)" \
+    --data-urlencode "way=merge" --data-urlencode "__RequestVerificationToken=$(token /account)")" = 302 ] || fail "the pull request was not merged"
+git -C "$WORK/first" fetch -q origin
+git -C "$WORK/first" show origin/hedef:oku.txt | grep -q "dünya" || fail "the merge did not bring the change"
+
 step "restores a backup made while running"
 "$ENGINE" exec "$NAME" JustGitNet admin backup - > "$WORK/backup.tar.gz"
 "$ENGINE" rm -f "$NAME" >/dev/null

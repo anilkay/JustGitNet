@@ -1,8 +1,8 @@
 # JustGitNet
 
-A git server that only hosts git. It offers login, permissions, repositories, and a few pages to look at files, branches,
-the commit graph, what each commit changed and what a merge or a cherry-pick would change. There are no issues, pull
-requests, wikis or CI, and none are planned.
+A small git server. It offers login, permissions, repositories, pull requests, and pages to look at files, branches, the
+commit graph, what each commit changed and what a merge or a cherry-pick would change. There are no issues, wikis or CI,
+and none are planned.
 
 It is meant for a small team that wants its code on its own server:
 
@@ -10,6 +10,7 @@ It is meant for a small team that wants its code on its own server:
 - every repository is private; its owner gives others read or write access
 - rules for who may push to which branch, including branches that do not exist yet
 - force pushes and branch deletion only for those an admin allows
+- pull requests with comments, approvals and a check for conflicts, merged on the web or with git
 - descriptions, renaming, and an archive for finished repositories: still readable, no longer writable
 - the latest pushes to your repositories on the home page
 - changes one below the other or side by side, with coloured code, the changed part of a line marked, and pictures before and after
@@ -44,6 +45,7 @@ More: [files and README](docs/screenshots/files.png), [a file's line](docs/scree
 [colours in code](docs/screenshots/colours.png), [search](docs/screenshots/search.png),
 [a commit](docs/screenshots/commit.png), [changes side by side](docs/screenshots/side-by-side.png),
 [statistics](docs/screenshots/stats.png), [finding a file](docs/screenshots/find.png), [branches](docs/screenshots/branches.png),
+[a pull request](docs/screenshots/pull.png),
 [a merge preview with a conflict](docs/screenshots/merge-preview.png),
 [commits another branch lacks](docs/screenshots/cherry.png), [a cherry-pick preview](docs/screenshots/cherry-pick.png),
 [permissions and branch rules](docs/screenshots/settings.png),
@@ -170,7 +172,18 @@ branches can be compared this way.
 was already taken over, under another id, are marked. "Cherry-pick önizle" there, or on a commit's page, shows what taking
 that one commit into a branch would change, with the commands for it.
 
-These pages only look: merge or cherry-pick with git on your own machine and push the result.
+These pages only look. Cherry-pick with git on your own machine and push the result; for a merge, open a pull request or do
+the same.
+
+## Pull requests
+
+After the first push of a branch, git prints the address where a pull request can be opened. Everyone who can read the
+repository may open one, comment, approve it or ask for changes. Merging needs the permission to push to the receiving
+branch, so a branch rule on `main` also decides who can merge into it. Approvals are for information; they are not required.
+
+"Merge et" makes a merge commit, or a single commit with all changes. With a conflict the page names the files and shows the
+commands to solve it on your own machine; after the push the pull request can be merged. If you merge with git and push, the
+pull request ends by itself. Comments belong to the pull request as a whole, not to single lines.
 
 ## Learning git
 
@@ -218,6 +231,7 @@ does not replace a backup, because users and permissions are not in it. **If the
 
 An owner can add addresses on a repository's settings page. Each of them gets a `POST` after every push, with the fields and
 headers of GitHub's `push` event, so most CI and deployment tools that know GitHub understand it. One request is sent for each branch or tag.
+Pull requests send a `pull_request` event when they are opened, closed, merged or reopened.
 
 Check the signature on the other side: `X-Hub-Signature-256` is the HMAC-SHA256 of the body with the key that is shown once
 when you add the webhook. "Dene" sends a `ping`, and the page shows how the last message went. If the other side does not
@@ -235,8 +249,8 @@ Agents such as Claude Code can read the repositories over the [Model Context Pro
 claude mcp add --transport http justgitnet https://git.example.com/mcp --header "Authorization: Bearer jgn_..."
 ```
 
-They can list repositories, branches, folders and commits, read and search files, search commit messages, see what a commit changed, and find which commit a
-line came from. Nothing can be changed there. But the token works in git as well, so an agent that can run git could push
+They can list repositories, branches, folders and commits, read and search files, search commit messages, see what a commit changed, find which
+commit a line came from, and read pull requests. Nothing can be changed there. But the token works in git as well, so an agent that can run git could push
 with it. Give agents a read-only token.
 
 What an agent reads was written by whoever may push. A file can contain text that tries to give it orders; the server says
