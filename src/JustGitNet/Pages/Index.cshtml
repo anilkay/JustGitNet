@@ -67,6 +67,7 @@ else
         {
             var (name, deed) = IndexModel.Describe(push);
             <li>
+                <partial name="_Avatar" model="push.Username" />
                 <span class="recent-text"><strong>@push.Username</strong>, <a href="/@repo/pushes">@repo</a> reposunda <strong>@name</strong> @deed@(push.RefCount > 1 ? $" (ve {push.RefCount - 1} değişiklik daha)" : "")</span>
                 <span class="row-end muted"><partial name="_Time" model="push.PushedAt" /></span>
             </li>

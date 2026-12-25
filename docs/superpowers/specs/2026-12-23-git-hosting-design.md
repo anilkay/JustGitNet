@@ -301,6 +301,10 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 
 - The address takes only a full commit id. A commit that no branch or tag leads to gets `404`: it was taken back and cannot be cloned, so it is not shown either.
 - A merge shows what it brought to the branch it was made on (the difference from its first parent).
+- The changed files are listed at the top, each with a link to its change, and each change has a link to the file as it was at that commit.
+- A changed picture is shown before and after.
+- **[Decision]** On wide screens a button lays out all changes with the old file beside the new one, here and in both previews; the browser remembers it. The server sends the lines once, and a script arranges them, so the pages stay as small as before and are complete without JavaScript.
+- Beside a name stands a round sign with its initials. Its colour is computed from the name, so it is the same on every page; nothing is loaded from elsewhere.
 - **[Decision]** Limits: 300 files, 1,000 lines per file and 5,000 lines in total. Files over 1 MB and binary files are listed without content. The page says when something is left out, and the totals still cover every file.
 
 **Files:** The folders and files of a branch (`?branch=`, by default the default branch) or of a commit (`?commit=`), folders first. Below them the folder's README. A commit's page links to its files.
@@ -534,6 +538,7 @@ Tests connect a real `git` client to the running application.
 39. A mirror has the same branches and tags after a push, a force push, a deletion and an undo, and also after a restart in between. A branch that someone else has changed there is left as it is and named on the settings page.
 40. Packing a repository loses no commit, not even one that only an undo could bring back.
 41. A renamed repository keeps its commits, permissions and record of pushes. An archived one refuses pushes from everyone, over git and on the page of pushes, and can still be cloned.
+42. The page of a commit shows a changed picture before and after, whatever characters its path has, and each file can be opened from there. Side by side shows the same lines as one below the other.
 
 ## 11. Left to the developer
 

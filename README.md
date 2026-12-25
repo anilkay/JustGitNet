@@ -12,6 +12,7 @@ It is meant for a small team that wants its code on its own server:
 - force pushes and branch deletion only for those an admin allows
 - descriptions, renaming, and an archive for finished repositories: still readable, no longer writable
 - the latest pushes to your repositories on the home page
+- changes one below the other or side by side, with coloured code, the changed part of a line marked, and pictures before and after
 - a list of tags with their messages, and a zip file of any branch, tag or commit
 - a search in the code, file names and commit messages of one branch or of all of them
 - a check that refuses a push with a key or token in it, before it is too late

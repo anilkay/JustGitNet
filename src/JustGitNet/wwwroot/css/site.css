@@ -214,6 +214,18 @@ button.hash:hover { background: var(--border); }
 .parent { font: .8125rem var(--mono); margin-left: .25rem; }
 .plus { color: var(--success); font-weight: 550; }
 .minus { color: var(--danger); font-weight: 550; }
+.avatar { flex: none; display: inline-grid; place-items: center; width: 1.625rem; height: 1.625rem; font: 700 .6875rem/1 var(--sign-font); color: var(--surface); background: var(--lane); border-radius: 50%; }
+.diff-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+.diff-total + .hint { margin-top: 0; }
+.file-index { padding: .75rem 1rem; }
+.file-index ul { display: grid; gap: .25rem; margin: .5rem 0 0; padding: 0; max-height: 20rem; overflow-y: auto; list-style: none; }
+.file-index li { display: flex; gap: 1rem; font: .875rem var(--mono); overflow-wrap: anywhere; }
+.file-open { margin: 0; padding: .5rem 1rem; font-size: .875rem; border-top: 1px solid var(--border); }
+.pictures { display: flex; flex-wrap: wrap; gap: 1rem; padding: 1rem; border-top: 1px solid var(--border); }
+.pictures figure { flex: 1 1 16rem; min-width: 0; margin: 0; text-align: center; }
+.pictures figcaption { margin-top: .5rem; color: var(--muted); font-size: .875rem; }
+/* Squares behind it, so that a picture is seen whatever its own colours are. */
+.pictures img, .picture img { max-width: 100%; max-height: 70vh; background: repeating-conic-gradient(#fff 0 25%, #dfe2ec 0 50%) 0 0 / 16px 16px; }
 .file { padding: 0; overflow: hidden; }
 .file > summary { width: auto; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; padding: .75rem 1rem; color: var(--text); background: var(--surface-2); }
 .file > summary::before { content: "▸"; color: var(--muted); }
@@ -228,6 +240,13 @@ button.hash:hover { background: var(--border); }
 .diff { width: 100%; border-collapse: collapse; font: .8125rem/1.6 var(--mono); font-variant-ligatures: none; }
 .diff td { padding: 0 .75rem 0 .25rem; white-space: pre; tab-size: 4; }
 .diff td.number, .diff td.sign { width: 1%; padding: 0 .5rem; color: var(--muted); text-align: right; user-select: none; }
+.split main, .split .topbar-inner { max-width: 1600px; }
+.split .file .diff { table-layout: fixed; }
+.split .file .diff td { white-space: pre-wrap; overflow-wrap: anywhere; }
+.split .file .diff tbody:last-child > tr:first-child > .number { width: 3.75rem; }
+.split .diff td:nth-child(3) { border-left: 1px solid var(--border); }
+.diff .nothing { background: var(--surface-2); }
+@media (max-width: 59.99rem) { [data-diff-split] { display: none; } }
 .diff .added { background: var(--added-bg); }
 .diff .removed { background: var(--removed-bg); }
 /* The words of the code. Each is readable on every background a line can have; the stations keep the colours of the lines. */

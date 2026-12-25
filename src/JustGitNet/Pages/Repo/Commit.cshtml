@@ -5,6 +5,7 @@
     var subject = info.Subject.Length > 0 ? info.Subject : "(mesaj yok)";
     ViewData["Title"] = $"{subject} · {Model.FullName}";
     ViewData["Tab"] = "commits";
+    ViewData["Sides"] = new DiffSides(Model.Path, Model.Commit.Parents.Count > 0 ? Model.Commit.Parents[0] : null, info.Id);
 }
 <partial name="_RepoHeader" model="Model" />
 <aside class="lesson">
@@ -20,6 +21,7 @@
     }
     <p class="meta muted">
         <button type="button" class="hash" data-copy="@info.Id" title="@info.Id" aria-label="@info.Id[..7], tam kimliği kopyala">@info.Id[..7]</button>
+        <partial name="_Avatar" model="info.Author" />
         <span class="author">@info.Author</span>
         <partial name="_Time" model="info.CommittedAt" />
         @if (Model.Commit.Parents.Count > 0)

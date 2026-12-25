@@ -103,6 +103,7 @@ else
                                 <a class="tag accent" href="@Model.Path/tags" title="Tag">@tag</a>
                             }
                             <button type="button" class="hash" data-copy="@commit.Id" title="@commit.Id" aria-label="@commit.Id[..7], tam kimliği kopyala">@commit.Id[..7]</button>
+                            <partial name="_Avatar" model="commit.Author" />
                             <span class="author">@commit.Author</span>
                             <partial name="_Time" model="commit.CommittedAt" />
                         </span>

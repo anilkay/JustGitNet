@@ -1,8 +1,35 @@
 @using JustGitNet.Code
 @model IReadOnlyList<FileDiff>
-@foreach (var file in Model)
+@{
+    // Known for a commit. What a preview would make exists nowhere.
+    var sides = ViewData["Sides"] as DiffSides;
+}
+@if (Model.Count > 0)
 {
-    <details class="card file" open>
+    <script src="~/js/diff.js" asp-append-version="true" defer></script>
+    <div class="diff-tools js-only">
+        <button type="button" class="secondary small" data-diff-split aria-pressed="false">Yan yana</button>
+        @if (Model.Count > 1)
+        {
+            <button type="button" class="secondary small" data-diff-fold>Hepsini kapat</button>
+        }
+    </div>
+}
+@if (Model.Count > 1)
+{
+    <details class="card file-index" open="@(Model.Count <= 25)">
+        <summary>Değişen dosyalar</summary>
+        <ul>
+            @foreach (var (at, item) in Model.Index())
+            {
+                <li><a href="#f@(at + 1)">@item.Path</a> <span class="file-counts"><span class="plus">+@item.Added</span> <span class="minus">−@item.Removed</span></span></li>
+            }
+        </ul>
+    </details>
+}
+@foreach (var (at, file) in Model.Index())
+{
+    <details class="card file" id="f@(at + 1)" open>
         <summary>
             <span class="file-name">@if (file.OldPath is not null) {<span class="muted">@file.OldPath → </span>}@file.Path</span>
             @switch (file.Change)
@@ -19,6 +46,34 @@
             }
             <span class="file-counts"><span class="plus">+@file.Added</span> <span class="minus">−@file.Removed</span></span>
         </summary>
+        @if (sides is not null)
+        {
+            var before = file.Change == FileChange.Added ? null : sides.Before;
+            var after = file.Change == FileChange.Deleted ? null : sides.After;
+            <p class="file-open">
+                @if (after is not null)
+                {
+                    <a href="@sides.Link("files", after, file.Path)">Dosyayı aç</a>
+                }
+                else if (before is not null)
+                {
+                    <a href="@sides.Link("files", before, file.Path)">Silinmeden önceki halini aç</a>
+                }
+            </p>
+            if (Picture.TypeOf(file.Path) is not null)
+            {
+                <div class="pictures">
+                    @if (before is not null)
+                    {
+                        <figure><img src="@sides.Link("raw", before, file.OldPath ?? file.Path)" alt="" loading="lazy"><figcaption>Önce</figcaption></figure>
+                    }
+                    @if (after is not null)
+                    {
+                        <figure><img src="@sides.Link("raw", after, file.Path)" alt="" loading="lazy"><figcaption>@(before is null ? "Yeni" : "Sonra")</figcaption></figure>
+                    }
+                </div>
+            }
+        }
         @if (file.Lines.Count > 0)
         {
             var html = DiffHtml.Of(file);
