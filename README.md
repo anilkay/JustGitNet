@@ -16,6 +16,7 @@ It is meant for a small team that wants its code on its own server:
 - a check that refuses a push with a key or token in it, before it is too late
 - a record of who pushed what and when, with a button that undoes a force push or a deletion for 90 days
 - read access for agents over MCP, limited to what their token opens
+- import of a repository with its whole history from GitHub or any other git server
 - webhooks with the message format of GitHub, to start a CI job or a deployment after a push
 - a teaching mode that explains each page, for those new to git
 - one container and one data folder; no database server, no internet access needed
@@ -187,6 +188,15 @@ else has to reset it, the tokens are deleted.
 
 Git asks every time unless a credential helper remembers the token, for example
 `git config --global credential.helper cache` on Linux or Git Credential Manager on Windows.
+
+## Bringing a repository from elsewhere
+
+On "Yeni repo", open "Başka bir sunucudan içe aktar" and enter the clone address. For a private repository add a token of
+that server; it is used once and not stored. All branches and tags come with their history, so commit ids stay the same and existing
+clones only need `git remote set-url origin <new address>`.
+
+Issues, pull requests and Git LFS files do not come along. For a server in your own network, see `AllowedPrivateNetworks` in
+the settings.
 
 ## Webhooks
 

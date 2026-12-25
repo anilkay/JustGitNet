@@ -220,6 +220,17 @@ An owner or admin adds up to 10 addresses to a repository. After each push that 
 - The user who pushes does not wait for any of this. The settings page shows how the last attempt went, and a button sends a `ping`.
 - **[Decision]** Waiting messages are kept in memory only. Those not sent before the server stops are lost.
 
+### 6.5 Import
+
+A repository can begin with the content of one on another git server, given its clone address and, if needed, a token.
+
+- All branches and tags come with their history, and the default branch is the same. Only an empty repository can be filled, by its owner or an admin.
+- It happens in the background; the page says so and shows the result. Meanwhile pushes to that repository get `409`. If it fails, the repository stays empty and the page has a form to try again.
+- The token goes to git through its environment, not as an argument, and is never stored. If the server stops during an import, the user has to begin again.
+- The rules of section 6.3 hold for git too: it is given the checked address, follows no redirects and speaks nothing but HTTP(S).
+- An import that grows beyond the maximum push size is given up, and so is a connection that stays nearly silent for a minute.
+- **[Decision]** It is a copy and not a link: what changes on the other server later does not come along. The imported commits are not in the list of pushes and are not checked for secrets.
+
 ## 7. Interface
 
 Plain, server-rendered pages. The interface language is Turkish. JavaScript is used only for the copy button, branch selection, the theme button, teaching mode and scrolling a file's line to its train. **[Decision]** The light/dark theme follows the device until the user switches it with the button in the header; the browser remembers the choice. **[Decision]** The look follows a transit map: branches are lines, commits are stations, the tabs of a repository are stops on a line. No fonts are loaded; headings use a road-sign typeface where the device has one. Pages are readable on a phone.
@@ -228,7 +239,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 |---|---|
 | `/login` | Username, password |
 | `/` | Accessible repositories: name, access, time of last push; "Yeni repo" button; the newest 8 pushes to them |
-| `/repos/new` | Repository name |
+| `/repos/new` | Repository name, or the address of a repository on another server to begin with |
 | `/{owner}/{repo}` | Commit history |
 | `/{owner}/{repo}/commit/{id}` | One commit and what it changed |
 | `/{owner}/{repo}/files/{path}` | A folder with its README, or a file with its line |
@@ -380,6 +391,7 @@ justgitnet-data/
 - `Push`: Id, RepositoryId, UserId, PushedAt, MoreRefs, IsUndo, IsUnchecked (the check for secrets was skipped)
 - `PushedRef`: Id, PushId, RefName, OldId, NewId, Change, Added, Lost, KeptAs (the hidden ref, or null)
 - `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
+- `RepoImport`: RepositoryId, Url, StartedAt, Error (null while it runs); deleted when it is done
 - `Webhook`: Id, RepositoryId, Url, ProtectedSecret, CreatedAt, LastSentAt, LastStatus, LastError
 - `BranchRule`: Id, RepositoryId, Pattern; (RepositoryId, Pattern) unique
 - `BranchRuleUser`: BranchRuleId, UserId, CanForce; (BranchRuleId, UserId) unique
@@ -496,6 +508,7 @@ Tests connect a real `git` client to the running application.
 
 36. A push whose commits contain a key is refused with file and line, also if a later commit removed it or only a merge added it, and leaves nothing behind. With `-o sifre-degil` it goes through and is marked in the list.
 37. After each kind of change a webhook receives a signed message with the new commits, in order, also when the receiver fails at first. Addresses in a private network are never called unless an admin has opened it.
+38. An import brings the same branches, tags and default branch as the source. A wrong token, a redirect and an address in a closed network are explained on the page, and the token appears nowhere.
 
 ## 11. Left to the developer
 

@@ -40,6 +40,7 @@ public sealed partial class GitHttpHandler(
     Journey journey,
     PushLog pushes,
     PushEvents events,
+    ImportService imports,
     AppDbContext db,
     IOptions<AppOptions> options,
     TimeProvider time,
@@ -230,6 +231,12 @@ public sealed partial class GitHttpHandler(
         if (service == ReceivePack && found.Level < RepoLevel.Write)
         {
             await RefuseAsync(context, StatusCodes.Status403Forbidden, "Bu repoya push yetkiniz yok.");
+            return null;
+        }
+
+        if (service == ReceivePack && await imports.IsRunningAsync(found.Repo.Id, context.RequestAborted))
+        {
+            await RefuseAsync(context, StatusCodes.Status409Conflict, "Bu repo şu anda başka bir yerden içe aktarılıyor. Bitince push yapabilirsiniz.");
             return null;
         }
 

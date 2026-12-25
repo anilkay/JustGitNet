@@ -14,6 +14,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<RepositoryAccess> RepositoryAccess => Set<RepositoryAccess>();
     public DbSet<Push> Pushes => Set<Push>();
     public DbSet<PushedRef> PushedRefs => Set<PushedRef>();
+    public DbSet<RepoImport> RepoImports => Set<RepoImport>();
     public DbSet<Webhook> Webhooks => Set<Webhook>();
     public DbSet<BranchRule> BranchRules => Set<BranchRule>();
     public DbSet<BranchRuleUser> BranchRuleUsers => Set<BranchRuleUser>();
@@ -60,6 +61,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             push.HasOne<Repository>().WithMany().HasForeignKey(p => p.RepositoryId).OnDelete(DeleteBehavior.Cascade);
             push.HasOne(p => p.User).WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Restrict);
             push.HasMany(p => p.Refs).WithOne(r => r.Push).HasForeignKey(r => r.PushId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<RepoImport>(import =>
+        {
+            import.HasKey(i => i.RepositoryId);
+            import.HasOne<Repository>().WithOne().HasForeignKey<RepoImport>(i => i.RepositoryId).OnDelete(DeleteBehavior.Cascade);
         });
 
         model.Entity<Webhook>(hook => hook.HasOne<Repository>().WithMany().HasForeignKey(h => h.RepositoryId).OnDelete(DeleteBehavior.Cascade));

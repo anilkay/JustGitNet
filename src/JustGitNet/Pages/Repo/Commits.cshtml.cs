@@ -1,13 +1,16 @@
 using System.Globalization;
 using JustGitNet.Access;
+using JustGitNet.Accounts;
+using JustGitNet.Data;
 using JustGitNet.Git;
+using JustGitNet.Outside;
 using JustGitNet.Repos;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
 namespace JustGitNet.Pages.Repo;
 
-public sealed class CommitsModel(AccessService access, RepoService repos, GitReader reader, IOptions<AppOptions> options)
+public sealed class CommitsModel(AccessService access, RepoService repos, GitReader reader, IOptions<AppOptions> options, ImportService imports)
     : RepoPageModel(access, repos, reader, options)
 {
     /// <summary>The branch shown, or null while the repository is empty.</summary>
@@ -20,6 +23,37 @@ public sealed class CommitsModel(AccessService access, RepoService repos, GitRea
 
     public int PageNumber { get; private set; } = 1;
 
+    /// <summary>Only looked up for an empty repository.</summary>
+    public RepoImport? Import { get; private set; }
+
+    public string? Error { get; private set; }
+
+    public string? Address { get; private set; }
+
+    /// <summary>For the form that an empty repository has.</summary>
+    public async Task<IActionResult> OnPostImportAsync(string owner, string repo, string? address, string? username, string? token, CancellationToken ct)
+    {
+        if (!await LoadAsync(owner, repo, ct))
+        {
+            return NotFound();
+        }
+
+        var result = await imports.StartAsync(HttpContext.CurrentUser(), Access.Repo.Id, address, username, token);
+        if (result.Status == OpStatus.Invalid && Branches.Count == 0)
+        {
+            (Error, Address) = (result.Message, address);
+            Import = await imports.FindAsync(Access.Repo.Id, ct);
+            return Page();
+        }
+
+        return result.Status switch
+        {
+            OpStatus.Forbidden => StatusCode(StatusCodes.Status403Forbidden),
+            OpStatus.NotFound => NotFound(),
+            _ => Redirect(Path),
+        };
+    }
+
     public async Task<IActionResult> OnGetAsync(string owner, string repo, string? branch, CancellationToken ct)
     {
         if (!await LoadAsync(owner, repo, ct))
@@ -31,6 +65,7 @@ public sealed class CommitsModel(AccessService access, RepoService repos, GitRea
         Branch = string.IsNullOrEmpty(branch) ? Branches.FirstOrDefault() : Branches.FirstOrDefault(b => b.Name == branch);
         if (Branch is null)
         {
+            Import = await imports.FindAsync(Access.Repo.Id, ct);
             return string.IsNullOrEmpty(branch) ? Page() : NotFound();
         }
 

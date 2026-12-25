@@ -42,7 +42,9 @@ wait_healthy() {
 }
 
 start() {
-    "$ENGINE" run -d --name "$NAME" -v "$NAME:/data" -p "127.0.0.1:$PORT:8080" "$IMAGE" >/dev/null
+    # It may call itself, which stands in for another git server below.
+    "$ENGINE" run -d --name "$NAME" -v "$NAME:/data" -p "127.0.0.1:$PORT:8080" \
+        -e "JustGitNet__AllowedPrivateNetworks__0=127.0.0.0/8" "$IMAGE" >/dev/null
     wait_healthy "$NAME"
 }
 
@@ -127,6 +129,13 @@ git -C "$WORK/first" push -q origin v1.0
 browse "$URL/ali/proje/tags" | grep -q "İlk sürüm" || fail "the tag is not listed"
 browse -o "$WORK/v1.0.zip" "$URL/ali/proje/archive?tag=v1.0"
 [ "$(head -c 2 "$WORK/v1.0.zip")" = PK ] || fail "the archive is not a zip file"
+
+step "imports from another git server"
+[ "$(status "$URL/repos/new" --data-urlencode "Name=kopya" --data-urlencode "address=http://127.0.0.1:8080/ali/proje.git" \
+    --data-urlencode "username=ali" --data-urlencode "token=$ACCESS" \
+    --data-urlencode "__RequestVerificationToken=$(token /repos/new)")" = 302 ] || fail "the import was not started"
+for _ in $(seq 40); do browse "$URL/ali/kopya" > "$WORK/import"; grep -q "aktarılıyor" "$WORK/import" || break; sleep 0.5; done
+grep -q "İlk commit" "$WORK/import" || fail "the import did not bring the commits"
 
 step "searches all branches"
 browse "$URL/ali/proje/search?branch=*&q=D%C3%9CNYA" | grep -q "<mark>dünya</mark>" || fail "the search does not find a word in other letters"

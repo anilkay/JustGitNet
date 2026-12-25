@@ -7,14 +7,31 @@
 }
 @section Head {
     <link rel="stylesheet" href="~/css/files.css" asp-append-version="true">
+    @if (Model.Import is { Error: null })
+    {
+        <meta http-equiv="refresh" content="3">
+    }
 }
 <partial name="_RepoHeader" model="Model" />
-@if (Model.Branch is not { } branch)
+@if (Model.Import is { Error: null } running)
+{
+<aside class="lesson">
+    <h2>İçe aktarma ne yapar?</h2>
+    <p>Repo, geçmişiyle birlikte kopyalanır; bütün commit'ler kimliklerini korur. Var olan clone'unuzu buraya bağlamanız yeter: <code>git remote set-url origin</code> ve yeni adres.</p>
+</aside>
+    <div class="card" role="status">
+        <h2>İçe aktarılıyor…</h2>
+        <p class="muted">@(new Uri(running.Url).Host) adresinden alınıyor. Bu sayfa kendiliğinden yenilenir; kapatsanız da işlem sürer.</p>
+        <p class="hint">Başlangıç: <partial name="_Time" model="running.StartedAt" /></p>
+    </div>
+}
+else if (Model.Branch is not { } branch)
 {
 <aside class="lesson">
     <h2>İlk push</h2>
     <p><strong>remote</strong>, reponun sunucudaki adresidir; alışılmış adı <code>origin</code>'dir. <code>-u</code>, branch'inizi sunucudakine bağlar: sonra yalnızca <code>git push</code> yazmanız yeter.</p>
 </aside>
+    <partial name="_Message" model="@(Model.Error ?? (Model.Import is { Error: { } reason } ? $"İçe aktarılamadı: {reason}" : null))" />
     <div class="card">
         <h2>Bu repo henüz boş</h2>
         <p class="muted">Var olan bir projeyi göndermek için:</p>
@@ -24,6 +41,16 @@ git push -u origin main</code></pre>
         <pre><code>git clone @Model.CloneUrl</code></pre>
         <p class="hint">Git kullanıcı adınızı ve şifre sorar. Şifre yerine <a href="/account#tokens">Hesabım</a> sayfasından aldığınız erişim token'ını girin.</p>
     </div>
+    @if (Model.Access.Level == RepoLevel.Full)
+    {
+        <details class="card" open="@(Model.Error is not null || Model.Import is not null)">
+            <summary>Başka bir sunucudan içe aktar</summary>
+            <form method="post" asp-page-handler="Import">
+                <partial name="_ImportFields" model="@(Model.Address ?? Model.Import?.Url ?? "")" />
+                <button type="submit">İçe aktar</button>
+            </form>
+        </details>
+    }
 }
 else
 {

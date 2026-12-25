@@ -125,6 +125,17 @@ public sealed class PushedRef
     public string? KeptAs { get; set; }
 }
 
+/// <summary>A repository that is being filled from another server, or where that has failed. Gone when it is done.</summary>
+public sealed class RepoImport
+{
+    public int RepositoryId { get; set; }
+    public required string Url { get; set; }
+    public DateTimeOffset StartedAt { get; set; }
+
+    /// <summary>Null as long as it is going on.</summary>
+    public string? Error { get; set; }
+}
+
 /// <summary>An address that hears of each push.</summary>
 public sealed class Webhook
 {

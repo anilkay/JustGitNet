@@ -1,0 +1,14 @@
+@model string
+<label for="address">Clone adresi</label>
+<input id="address" name="address" type="url" value="@Model" maxlength="@JustGitNet.Outside.OutsideGuard.MaxLength" autocomplete="off" placeholder="https://github.com/ali/proje.git">
+<div class="inline-form">
+    <div>
+        <label for="remote-username">Kullanıcı adı</label>
+        <input id="remote-username" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="gerekmeyebilir">
+    </div>
+    <div class="grow">
+        <label for="remote-token">Token</label>
+        <input id="remote-token" name="token" type="password" autocomplete="off" placeholder="yalnızca özel repo için">
+    </div>
+</div>
+<p class="hint">Bütün branch'ler ve tag'ler, geçmişleriyle birlikte alınır. Token yalnızca bu işlem için kullanılır, saklanmaz. Issue'lar, pull request'ler ve Git LFS dosyaları gelmez.</p>

@@ -15,6 +15,10 @@
         <label for="name">Repo adı</label>
         <input id="name" name="Name" value="@Model.Name" maxlength="@Names.MaxRepoNameLength" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="name-hint" required autofocus>
         <p id="name-hint" class="hint">Harf, rakam, nokta, tire ve alt çizgi. Repoyu yalnızca siz ve izin verdikleriniz görür; yöneticiler tüm repoları görür.</p>
+        <details open="@(Model.Address is { Length: > 0 })">
+            <summary>Başka bir sunucudan içe aktar</summary>
+            <partial name="_ImportFields" model="@(Model.Address ?? "")" />
+        </details>
         <button type="submit">Oluştur</button>
     </form>
 </div>

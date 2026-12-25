@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225060750_Webhooks";
+    public override string LastMigrationId => "20261225061423_Imports";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -171,6 +171,26 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("PushId");
 
                 b.ToTable("PushedRefs");
+            });
+
+        modelBuilder.Entity("JustGitNet.Data.RepoImport", b =>
+            {
+                b.Property<int>("RepositoryId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Error")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("StartedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Url")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("RepositoryId");
+
+                b.ToTable("RepoImports");
             });
 
         modelBuilder.Entity("JustGitNet.Data.Repository", b =>
@@ -384,6 +404,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Push");
+            });
+
+        modelBuilder.Entity("JustGitNet.Data.RepoImport", b =>
+            {
+                b.HasOne("JustGitNet.Data.Repository", null)
+                    .WithOne()
+                    .HasForeignKey("JustGitNet.Data.RepoImport", "RepositoryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("JustGitNet.Data.Repository", b =>
