@@ -1,0 +1,10 @@
+@{
+    var active = Context.Request.Path.Value;
+}
+<h1>Yönetim</h1>
+<nav class="tabs" aria-label="Yönetim">
+    @foreach (var (address, name) in new[] { ("/admin/users", "Kullanıcılar"), ("/admin/storage", "Disk"), ("/admin/log", "İşlem kaydı") })
+    {
+        <a href="@address" aria-current="@(address.Equals(active, StringComparison.OrdinalIgnoreCase) ? "page" : null)">@name</a>
+    }
+</nav>

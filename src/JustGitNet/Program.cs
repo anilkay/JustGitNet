@@ -64,6 +64,7 @@ services.AddSingleton<BackupService>();
 services.AddSingleton<LoginThrottle>();
 services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 services.AddScoped<AccountService>();
+services.AddScoped<AuditLog>();
 services.AddScoped<AccessTokenService>();
 services.AddScoped<AccessService>();
 services.AddScoped<PermissionService>();

@@ -19,6 +19,7 @@ public sealed class AccountService(
     LoginThrottle throttle,
     IPasswordHasher<User> hasher,
     TimeProvider time,
+    AuditLog audit,
     ILogger<AccountService> logger)
 {
     public const int MinPasswordLength = 10;
@@ -100,6 +101,7 @@ public sealed class AccountService(
             return OpResult.Invalid(taken);
         }
 
+        await audit.WriteAsync($"{username} kullanıcısını oluşturdu{(isAdmin ? " (yönetici)" : "")}");
         logger.LogInformation("User {Username} created (admin: {IsAdmin})", username, isAdmin);
         return OpResult.Ok;
     }
@@ -113,7 +115,7 @@ public sealed class AccountService(
 
         return hasher.VerifyHashedPassword(user, user.PasswordHash, current) == PasswordVerificationResult.Failed
             ? OpResult.Invalid("Mevcut şifre hatalı.")
-            : await SetPasswordAsync(user, next);
+            : await SetPasswordAsync(user, next, "kendi şifresini değiştirdi", user);
     }
 
     /// <summary>For an account that may be in the wrong hands, so its access tokens go too.</summary>
@@ -125,7 +127,7 @@ public sealed class AccountService(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync();
-        var result = await SetPasswordAsync(user, next);
+        var result = await SetPasswordAsync(user, next, $"{user.Username} kullanıcısının şifresini sıfırladı", actor: null);
         if (result.Status == OpStatus.Ok)
         {
             await db.AccessTokens.Where(t => t.UserId == userId).ExecuteDeleteAsync();
@@ -136,10 +138,10 @@ public sealed class AccountService(
     }
 
     public Task<OpResult> SetAdminAsync(int userId, bool value) =>
-        ChangeAsync(userId, LastAdminRole, "admin", value, user => user.IsAdmin = value);
+        ChangeAsync(userId, LastAdminRole, value ? "kullanıcısını yönetici yaptı" : "kullanıcısının yöneticiliğini aldı", user => user.IsAdmin = value);
 
     public Task<OpResult> SetActiveAsync(int userId, bool value) =>
-        ChangeAsync(userId, LastAdmin, "active", value, user =>
+        ChangeAsync(userId, LastAdmin, value ? "kullanıcısını etkinleştirdi" : "kullanıcısını devre dışı bıraktı", user =>
         {
             user.IsActive = value;
             user.SecurityStamp = NewStamp();
@@ -151,7 +153,7 @@ public sealed class AccountService(
 
     private static string NewStamp() => Guid.NewGuid().ToString("N");
 
-    private async Task<OpResult> SetPasswordAsync(User user, string password)
+    private async Task<OpResult> SetPasswordAsync(User user, string password, string text, User? actor)
     {
         if (password.Length < MinPasswordLength)
         {
@@ -160,13 +162,14 @@ public sealed class AccountService(
 
         user.PasswordHash = hasher.HashPassword(user, password);
         user.SecurityStamp = NewStamp();
+        await audit.AddAsync(text, actor);
         await db.SaveChangesAsync();
         logger.LogInformation("Password of {Username} changed", user.Username);
         return OpResult.Ok;
     }
 
     /// <summary>Applies a change unless it would leave the application without an active admin.</summary>
-    private async Task<OpResult> ChangeAsync(int userId, string lastAdminMessage, string what, bool value, Action<User> change)
+    private async Task<OpResult> ChangeAsync(int userId, string lastAdminMessage, string what, Action<User> change)
     {
         // SQLite takes the write lock here, so two admins cannot remove each other at the same time.
         await using var transaction = await db.Database.BeginTransactionAsync();
@@ -186,9 +189,10 @@ public sealed class AccountService(
             return OpResult.Invalid(lastAdminMessage);
         }
 
+        await audit.AddAsync($"{user.Username} {what}");
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
-        logger.LogInformation("User {Username}: {What} set to {Value}", user.Username, what, value);
+        logger.LogInformation("User {Username} is now admin: {IsAdmin}, active: {IsActive}", user.Username, user.IsAdmin, user.IsActive);
         return OpResult.Ok;
     }
 }

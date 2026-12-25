@@ -19,6 +19,7 @@ public sealed class ImportService(
     JobQueue jobs,
     MirrorService mirrors,
     IOptions<AppOptions> options,
+    AuditLog audit,
     TimeProvider time,
     ILogger<ImportService> logger)
 {
@@ -95,6 +96,7 @@ public sealed class ImportService(
         await db.RepoImports.Where(i => i.RepositoryId == repoId).ExecuteDeleteAsync();
         var import = new RepoImport { RepositoryId = repoId, Url = remote.Address.AbsoluteUri, StartedAt = time.GetUtcNow() };
         db.Add(import);
+        await audit.AddAsync($"{remote.Address.Host} adresinden içe aktarmayı başlattı", actor, repoId);
         await db.SaveChangesAsync();
         db.Entry(import).State = EntityState.Detached;
         logger.LogInformation("{Actor} imports {Host} into repository {Id}", actor.Username, remote.Address.Host, repoId);

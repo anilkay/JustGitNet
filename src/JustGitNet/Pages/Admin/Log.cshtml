@@ -1,0 +1,47 @@
+@page "/admin/log"
+@model JustGitNet.Pages.Admin.LogModel
+@{
+    ViewData["Title"] = "İşlem kaydı";
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/files.css" asp-append-version="true">
+}
+<partial name="_AdminTabs" />
+<aside class="lesson">
+    <h2>Burada ne yazar?</h2>
+    <p>Kim hangi hesabı, izni, token'ı ya da ayarı değiştirdi. Push'lar burada değil, her reponun kendi <strong>Push'lar</strong> sayfasındadır: git yalnızca kodu bilir, izinleri bu sunucu tutar.</p>
+</aside>
+<form class="search" method="get" action="/admin/log" role="search">
+    <input type="search" name="q" value="@Model.Search" aria-label="Kayıtta ara" placeholder="Kullanıcı, repo ya da işlem" maxlength="100">
+    <button type="submit" class="secondary">Ara</button>
+</form>
+@if (Model.Log.Entries.Count == 0)
+{
+    <div class="card empty"><h2>@(string.IsNullOrEmpty(Model.Search) ? "Henüz kayıt yok" : "Uyan kayıt yok")</h2></div>
+}
+else
+{
+    <ol class="card rows log">
+        @foreach (var entry in Model.Log.Entries)
+        {
+            <li>
+                <partial name="_Avatar" model="@(entry.Actor ?? "?")" />
+                <span class="log-text"><strong>@(entry.Actor ?? "Sunucu komutu")</strong> @entry.Text@if (entry.RepoName is { } name) {<text> </text><span class="muted">· @if (Model.Known.Contains(name)) {<a href="/@name">@name</a>} else {@name}</span>}</span>
+                <span class="row-end muted"><partial name="_Time" model="entry.At" /></span>
+            </li>
+        }
+    </ol>
+}
+@if (Model.PageNumber > 1 || Model.Log.HasNext)
+{
+    <nav class="pager" aria-label="Sayfalar">
+        @if (Model.PageNumber > 1)
+        {
+            <a class="button secondary" href="@Model.LinkTo(Model.PageNumber - 1)" rel="prev">← Daha yeni</a>
+        }
+        @if (Model.Log.HasNext)
+        {
+            <a class="button secondary next" href="@Model.LinkTo(Model.PageNumber + 1)" rel="next">Daha eski →</a>
+        }
+    </nav>
+}

@@ -23,6 +23,7 @@ It is meant for a small team that wants its code on its own server:
 - import of a repository with its whole history from GitHub or any other git server
 - a mirror that sends every change to a second git server
 - webhooks with the message format of GitHub, to start a CI job or a deployment after a push
+- a log for admins of who changed which account, permission, token or setting
 - weekly packing of repositories, and a page that shows admins what takes up the space
 - a teaching mode that explains each page, for those new to git
 - one container and one data folder; no database server, no internet access needed

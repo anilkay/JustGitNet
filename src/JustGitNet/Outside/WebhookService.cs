@@ -8,7 +8,7 @@ namespace JustGitNet.Outside;
 
 /// <summary>Adds and removes the addresses that hear of each push. Every method checks the acting user itself.</summary>
 public sealed class WebhookService(
-    AppDbContext db, AccessService access, SecretBox box, JobQueue jobs, WebhookPayloads payloads, TimeProvider time, ILogger<WebhookService> logger)
+    AppDbContext db, AccessService access, SecretBox box, JobQueue jobs, WebhookPayloads payloads, AuditLog audit, TimeProvider time, ILogger<WebhookService> logger)
 {
     public const int MaxPerRepo = 10;
 
@@ -40,6 +40,7 @@ public sealed class WebhookService(
         var secret = RandomNumberGenerator.GetString(Characters, SecretLength);
         var hook = new Webhook { RepositoryId = repoId, Url = address.AbsoluteUri, ProtectedSecret = box.Close(secret), CreatedAt = time.GetUtcNow() };
         db.Add(hook);
+        await audit.AddAsync($"{address.Host} adresine webhook ekledi", actor, repoId);
         await db.SaveChangesAsync();
 
         // Only the host: the rest of such an address is often a secret itself.
@@ -54,8 +55,10 @@ public sealed class WebhookService(
             return refusal;
         }
 
+        var url = await db.Webhooks.Where(h => h.Id == webhookId && h.RepositoryId == repoId).Select(h => h.Url).SingleOrDefaultAsync();
         if (await db.Webhooks.Where(h => h.Id == webhookId && h.RepositoryId == repoId).ExecuteDeleteAsync() > 0)
         {
+            await audit.WriteAsync($"{new Uri(url!).Host} adresindeki webhook'u kaldırdı", actor, repoId);
             logger.LogInformation("{Actor} removed webhook {Id} of repository {Repo}", actor.Username, webhookId, repoId);
         }
 

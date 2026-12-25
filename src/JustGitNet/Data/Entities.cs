@@ -218,3 +218,21 @@ public sealed class BranchRuleUser
     public User User { get; set; } = null!;
     public bool CanForce { get; set; }
 }
+
+/// <summary>
+/// One change to accounts, permissions or settings. It has names and no ids, so that it still says the same when what it tells
+/// of is gone. It is written once and never changed.
+/// </summary>
+public sealed class AuditEntry
+{
+    public int Id { get; set; }
+    public DateTimeOffset At { get; set; }
+
+    /// <summary>Null for a command on the server itself.</summary>
+    public string? Actor { get; set; }
+
+    /// <summary>"owner/repo", as it was called then.</summary>
+    public string? RepoName { get; set; }
+
+    public required string Text { get; set; }
+}

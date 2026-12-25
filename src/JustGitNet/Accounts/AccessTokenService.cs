@@ -15,7 +15,7 @@ public sealed record TokenLogin(User User, int? RepositoryId, bool IsReadOnly)
 /// <summary>
 /// Tokens that users create for themselves. They are the only thing git and agents may use, and open nothing else. Attempts are not limited: a token cannot be guessed, and no password is checked here.
 /// </summary>
-public sealed class AccessTokenService(AppDbContext db, AccessService access, TimeProvider time, ILogger<AccessTokenService> logger)
+public sealed class AccessTokenService(AppDbContext db, AccessService access, AuditLog audit, TimeProvider time, ILogger<AccessTokenService> logger)
 {
     public const int MaxPerUser = 50;
     public const int MaxNameLength = 50;
@@ -57,6 +57,7 @@ public sealed class AccessTokenService(AppDbContext db, AccessService access, Ti
             CreatedAt = time.GetUtcNow(),
         };
         db.AccessTokens.Add(entry);
+        await audit.AddAsync($"“{name}” adlı token'ı oluşturdu ({(repositoryId is null ? "bütün repolar" : "tek repo")}{(isReadOnly ? ", salt okunur" : "")})", user, repositoryId);
         await db.SaveChangesAsync();
         logger.LogInformation("Access token {TokenId} created for {Username} (repository: {RepositoryId}, read-only: {IsReadOnly})", entry.Id, user.Username, repositoryId, isReadOnly);
         return (OpResult.Ok, token);
@@ -68,8 +69,15 @@ public sealed class AccessTokenService(AppDbContext db, AccessService access, Ti
     /// <summary>Does nothing when the token is already gone or belongs to someone else.</summary>
     public async Task RevokeAsync(int userId, int tokenId)
     {
-        if (await db.AccessTokens.Where(t => t.Id == tokenId && t.UserId == userId).ExecuteDeleteAsync() > 0)
+        if (await db.AccessTokens.Include(t => t.Repository!.Owner).SingleOrDefaultAsync(t => t.Id == tokenId && t.UserId == userId) is not { } token)
         {
+            return;
+        }
+
+        if (await db.AccessTokens.Where(t => t.Id == tokenId).ExecuteDeleteAsync() > 0)
+        {
+            db.Entry(token).State = EntityState.Detached;
+            await audit.WriteAsync($"“{token.Name}” adlı token'ı iptal etti", await db.Users.FindAsync(userId), token.RepositoryId);
             logger.LogInformation("Access token {TokenId} of user {UserId} revoked", tokenId, userId);
         }
     }

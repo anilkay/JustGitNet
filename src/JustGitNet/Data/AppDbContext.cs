@@ -19,6 +19,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Webhook> Webhooks => Set<Webhook>();
     public DbSet<BranchRule> BranchRules => Set<BranchRule>();
     public DbSet<BranchRuleUser> BranchRuleUsers => Set<BranchRuleUser>();
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {

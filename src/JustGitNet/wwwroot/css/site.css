@@ -351,6 +351,10 @@ kbd { min-width: 1.75rem; padding: .125rem .5rem; text-align: center; font: .875
 .find-window li:hover a { background: var(--surface-2); }
 .find-window li[aria-selected] a { background: var(--surface-2); box-shadow: inset 4px 0 var(--sign-mark); }
 
+.log > li { padding-block: .625rem; }
+.log .avatar { align-self: flex-start; }
+.log-text { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+
 /* Numbers of a repository */
 .numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 1rem; margin: 0; }
 .numbers > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }

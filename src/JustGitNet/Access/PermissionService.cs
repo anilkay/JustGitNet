@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace JustGitNet.Access;
 
 /// <summary>Changes who may do what in a repository. Every method checks the acting user itself.</summary>
-public sealed class PermissionService(AppDbContext db, AccessService access, ILogger<PermissionService> logger)
+public sealed class PermissionService(AppDbContext db, AccessService access, AuditLog audit, ILogger<PermissionService> logger)
 {
     private const string NeedsWriteAccess = "Bu kullanıcının yazma izni yok.";
 
@@ -25,6 +25,7 @@ public sealed class PermissionService(AppDbContext db, AccessService access, ILo
             }
 
             var grant = await db.RepositoryAccess.FindAsync(repoId, user.Id);
+            var before = grant?.Level;
             if (level is null)
             {
                 if (grant is not null)
@@ -59,6 +60,16 @@ public sealed class PermissionService(AppDbContext db, AccessService access, ILo
                     .ExecuteDeleteAsync();
             }
 
+            if (level != before)
+            {
+                await RecordAsync(actor, repo, level switch
+                {
+                    null => $"{user.Username} kullanıcısının erişimini kaldırdı",
+                    AccessLevel.Write => $"{user.Username} kullanıcısına yazma izni verdi",
+                    _ => $"{user.Username} kullanıcısına okuma izni verdi",
+                });
+            }
+
             Log(actor, repo, "access of {Target} set to {Level}", user.Username, level?.ToString() ?? "none");
             return OpResult.Ok;
         });
@@ -71,6 +82,11 @@ public sealed class PermissionService(AppDbContext db, AccessService access, ILo
             if (grant is not { Level: AccessLevel.Write })
             {
                 return OpResult.Invalid(NeedsWriteAccess);
+            }
+
+            if (grant.CanForce != value)
+            {
+                await RecordAsync(actor, repo, $"{await NameOfAsync(userId)} kullanıcısının force yetkisini {(value ? "açtı" : "kapattı")}");
             }
 
             grant.CanForce = value;
@@ -96,16 +112,18 @@ public sealed class PermissionService(AppDbContext db, AccessService access, ILo
             }
 
             db.Add(new BranchRule { RepositoryId = repoId, Pattern = pattern });
+            await RecordAsync(actor, repo, $"{pattern} branch kuralını ekledi");
             Log(actor, repo, "rule {Pattern} added", pattern);
             return OpResult.Ok;
         });
 
     public Task<OpResult> RemoveRuleAsync(User actor, int repoId, int ruleId) =>
-        ChangeRuleAsync(actor, repoId, ruleId, adminOnly: false, (repo, rule) =>
+        ChangeRuleAsync(actor, repoId, ruleId, adminOnly: false, async (repo, rule) =>
         {
             db.Remove(rule);
+            await RecordAsync(actor, repo, $"{rule.Pattern} branch kuralını kaldırdı");
             Log(actor, repo, "rule {Pattern} removed", rule.Pattern);
-            return Task.FromResult(OpResult.Ok);
+            return OpResult.Ok;
         });
 
     public Task<OpResult> SetRuleUserAsync(User actor, int repoId, int ruleId, int userId, bool listed) =>
@@ -121,10 +139,12 @@ public sealed class PermissionService(AppDbContext db, AccessService access, ILo
                 }
 
                 db.Add(new BranchRuleUser { BranchRuleId = ruleId, UserId = userId });
+                await RecordAsync(actor, repo, $"{await NameOfAsync(userId)} kullanıcısını {rule.Pattern} kuralına ekledi");
             }
             else if (!listed && entry is not null)
             {
                 db.Remove(entry);
+                await RecordAsync(actor, repo, $"{await NameOfAsync(userId)} kullanıcısını {rule.Pattern} kuralından çıkardı");
             }
 
             Log(actor, repo, "rule {Pattern}: user {Target} listed set to {Value}", rule.Pattern, userId, listed);
@@ -137,6 +157,11 @@ public sealed class PermissionService(AppDbContext db, AccessService access, ILo
             if (await db.BranchRuleUsers.FindAsync(ruleId, userId) is not { } entry)
             {
                 return OpResult.Invalid("Bu kullanıcı kuralda yok.");
+            }
+
+            if (entry.CanForce != value)
+            {
+                await RecordAsync(actor, repo, $"{await NameOfAsync(userId)} kullanıcısının {rule.Pattern} kuralındaki force yetkisini {(value ? "açtı" : "kapattı")}");
             }
 
             entry.CanForce = value;
@@ -174,6 +199,11 @@ public sealed class PermissionService(AppDbContext db, AccessService access, ILo
 
         return result;
     }
+
+    private Task RecordAsync(User actor, Repository repo, string text) =>
+        audit.AddAsync(text, actor, repo.Id, $"{repo.Owner.Username}/{repo.Name}");
+
+    private Task<string> NameOfAsync(int userId) => db.Users.Where(u => u.Id == userId).Select(u => u.Username).SingleAsync();
 
     private void Log(User actor, Repository repo, string message, params object?[] values)
     {

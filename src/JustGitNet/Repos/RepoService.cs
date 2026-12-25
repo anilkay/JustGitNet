@@ -16,6 +16,7 @@ public sealed class RepoService(
     AccessService access,
     GitRunner git,
     IOptions<AppOptions> options,
+    AuditLog audit,
     TimeProvider time,
     ILogger<RepoService> logger)
 {
@@ -54,6 +55,7 @@ public sealed class RepoService(
                 throw new InvalidOperationException($"git init failed: {result.Error.Trim()}");
             }
 
+            await audit.WriteAsync("repoyu oluşturdu", owner, repo.Id);
             await transaction.CommitAsync();
         }
         catch
@@ -92,8 +94,19 @@ public sealed class RepoService(
             return OpResult.Invalid("Repo sahibinin bu adda başka bir reposu var.");
         }
 
+        var old = await db.Repositories.AsNoTracking().Include(r => r.Owner).SingleAsync(r => r.Id == repoId);
         await db.Repositories.Where(r => r.Id == repoId)
             .ExecuteUpdateAsync(set => set.SetProperty(r => r.Name, name).SetProperty(r => r.Description, description));
+        if (old.Name != name)
+        {
+            await audit.WriteAsync($"reponun adını {name} yaptı", actor, repoId, $"{old.Owner.Username}/{old.Name}");
+        }
+
+        if (old.Description != description)
+        {
+            await audit.WriteAsync("reponun açıklamasını değiştirdi", actor, repoId);
+        }
+
         await transaction.CommitAsync();
         logger.LogInformation("{Actor} described repository {Id} as {Repo}", actor.Username, repoId, name);
         return OpResult.Ok;
@@ -107,7 +120,12 @@ public sealed class RepoService(
             return refusal;
         }
 
-        await db.Repositories.Where(r => r.Id == repoId).ExecuteUpdateAsync(set => set.SetProperty(r => r.IsArchived, value));
+        if (await db.Repositories.Where(r => r.Id == repoId && r.IsArchived != value).ExecuteUpdateAsync(set => set.SetProperty(r => r.IsArchived, value)) == 0)
+        {
+            return OpResult.Ok;
+        }
+
+        await audit.WriteAsync(value ? "repoyu arşivledi" : "repoyu arşivden çıkardı", actor, repoId);
         logger.LogInformation("{Actor} set archived of repository {Id} to {Value}", actor.Username, repoId, value);
         return OpResult.Ok;
     }
@@ -136,6 +154,7 @@ public sealed class RepoService(
 
         // The record goes first: from then on nobody can reach the folder.
         await db.Repositories.Where(r => r.Id == repoId).ExecuteDeleteAsync();
+        await audit.WriteAsync("repoyu sildi", actor, repoName: fullName);
         await GitFolder.DeleteAsync(PathOf(repoId), logger);
         logger.LogInformation("{Actor} deleted repository {Repo} ({Id})", actor.Username, fullName, repoId);
         return OpResult.Ok;

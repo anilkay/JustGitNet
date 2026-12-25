@@ -20,6 +20,7 @@ public sealed class MirrorService(
     SecretBox box,
     JobQueue jobs,
     MirrorTiming timing,
+    AuditLog audit,
     TimeProvider time,
     ILogger<MirrorService> logger)
 {
@@ -71,6 +72,7 @@ public sealed class MirrorService(
             IsPending = true,
         };
         db.Add(mirror);
+        await audit.AddAsync($"repoyu {remote.Address.Host} sunucusuna aynalamaya başladı", actor, repoId);
         await db.SaveChangesAsync();
         db.Entry(mirror).State = EntityState.Detached;
         logger.LogInformation("{Actor} mirrors repository {Id} to {Host}", actor.Username, repoId, remote.Address.Host);
@@ -85,7 +87,11 @@ public sealed class MirrorService(
             return refusal;
         }
 
-        await db.Mirrors.Where(m => m.RepositoryId == repoId).ExecuteDeleteAsync();
+        if (await db.Mirrors.Where(m => m.RepositoryId == repoId).ExecuteDeleteAsync() > 0)
+        {
+            await audit.WriteAsync("aynayı kaldırdı", actor, repoId);
+        }
+
         await ForgetSentAsync(repos.PathOf(repoId));
         logger.LogInformation("{Actor} ended the mirror of repository {Id}", actor.Username, repoId);
         return OpResult.Ok;

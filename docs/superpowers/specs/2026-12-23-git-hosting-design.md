@@ -277,6 +277,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/settings` | Name and description, access, branch rules, force permissions (only an admin can change them), webhooks, the mirror, archiving and deleting the repository |
 | `/account` | Change password, access tokens, turning the git line on or off |
 | `/journey` | The user's own git line |
+| `/admin/log` | Who changed accounts, tokens, permissions and settings |
 | `/admin/storage` | Free space, size of each repository, a button that packs one |
 | `/admin/users` | Add users, reset passwords, admin role, deactivation |
 
@@ -436,6 +437,7 @@ justgitnet-data/
 - `Webhook`: Id, RepositoryId, Url, ProtectedSecret, CreatedAt, LastSentAt, LastStatus, LastError
 - `BranchRule`: Id, RepositoryId, Pattern; (RepositoryId, Pattern) unique
 - `BranchRuleUser`: BranchRuleId, UserId, CanForce; (BranchRuleId, UserId) unique
+- `AuditEntry`: Id, At, Actor, RepoName, Text (no references, see "Log of changes")
 
 **Backup:** `JustGitNet admin backup <file>` writes one `tar.gz` while the application is running; `-` means the standard output. `JustGitNet admin restore <file>` fills an empty data folder from it.
 
@@ -445,6 +447,14 @@ justgitnet-data/
 - A repository git cannot read does not stop the backup. It is reported, the exit code is 1, and a restore makes an empty repository in its place.
 - A restore refuses a data folder that holds anything, a damaged or incomplete file, and a file from a newer version. It takes only the names listed above from the file, and moves nothing into place before everything has been checked. An older backup gets the current tables.
 - A file written by the application itself is readable only by its owner, never replaces another one, and gets its name when it is complete.
+
+**Log of changes:**
+
+- Recorded are: users created, activated and deactivated, the admin role, passwords changed and reset, tokens created and revoked, repositories created, renamed, described, archived and deleted, access, force permission and branch rules, webhooks, mirrors and imports. Each entry has the time, the user, the repository as it was called then, and what was done. A change that changes nothing is not recorded.
+- Pushes are not in it, because each repository has a record of its own (section 5.1). Failed logins are in the application's log only: otherwise anyone could fill the table.
+- **[Decision]** Entries hold names and texts instead of references, so they still say the same after a repository is gone. They never hold a password, a token or more of an outside address than its host.
+- What a command on the server did is shown as such, without a user.
+- Only admins can read it. Nothing on the pages changes or deletes an entry, and there is no time limit: a small team makes few of them. Someone with access to the server can still change the database.
 
 **Settings:** Data folder, git path, maximum push size, public address, trusted proxy networks, private networks the server may call.
 
@@ -556,6 +566,7 @@ Tests connect a real `git` client to the running application.
 42. The page of a commit shows a changed picture before and after, whatever characters its path has, and each file can be opened from there. Side by side shows the same lines as one below the other.
 43. The window finds a file of the chosen branch by letters of its path, with the keyboard alone, also when the path has spaces or letters outside ASCII. Those who cannot read a repository cannot get its list of paths.
 44. The statistics count commits by person, week and hour correctly, also when a commit's clock was wrong, and do not count files of others as code of the repository.
+45. Every change to accounts, permissions, tokens and settings appears once in the log of changes, with the user who made it, and stays there when the repository is deleted. No secret appears in it, and only admins can open it.
 
 ## 11. Left to the developer
 

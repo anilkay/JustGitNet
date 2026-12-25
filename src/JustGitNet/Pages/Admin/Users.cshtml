@@ -1,7 +1,7 @@
 @page "/admin/users"
 @model JustGitNet.Pages.Admin.UsersModel
 @{ ViewData["Title"] = "Kullanıcılar"; }
-<h1>Kullanıcılar</h1>
+<partial name="_AdminTabs" />
 <aside class="lesson">
     <h2>Hesaplar ve commit'ler</h2>
     <p>Buradaki hesap, kimin girip push yapabileceğini belirler. Commit'teki ad ise kişinin kendi git ayarından gelir (<code>git config user.name</code>); git bu adı doğrulamaz.</p>
