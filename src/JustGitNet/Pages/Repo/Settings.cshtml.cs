@@ -24,6 +24,11 @@ public sealed class SettingsModel(
     private readonly RepoService _repos = repos;
     private readonly AppOptions _options = options.Value;
 
+    /// <summary>What was typed, or what is stored.</summary>
+    public string NewName { get; private set; } = "";
+
+    public string Description { get; private set; } = "";
+
     public IReadOnlyList<Webhook> Webhooks { get; private set; } = [];
 
     /// <summary>Shown once, right after the webhook was added.</summary>
@@ -60,6 +65,21 @@ public sealed class SettingsModel(
 
     public async Task<IActionResult> OnGetAsync(string owner, string repo, CancellationToken ct) =>
         await RefuseAsync(owner, repo, ct) ?? await ShowAsync(ct);
+
+    public async Task<IActionResult> OnPostDescribeAsync(string owner, string repo, string? name, string? description, CancellationToken ct)
+    {
+        if (await RefuseAsync(owner, repo, ct) is { } refusal)
+        {
+            return refusal;
+        }
+
+        (NewName, Description) = (name?.Trim() ?? "", description?.Trim() ?? "");
+        var result = await _repos.DescribeAsync(HttpContext.CurrentUser(), Access.Repo.Id, NewName, Description);
+        return await AnswerAsync(result, $"/{Access.Repo.Owner.Username}/{NewName}/settings#general", ct);
+    }
+
+    public Task<IActionResult> OnPostArchiveAsync(string owner, string repo, bool? value, CancellationToken ct) =>
+        ChangeAsync(owner, repo, ct, "archive", value is not { } archived ? null : (user, id) => _repos.SetArchivedAsync(user, id, archived));
 
     public Task<IActionResult> OnPostSetAccessAsync(string owner, string repo, string? username, AccessLevel? level, CancellationToken ct)
     {
@@ -177,6 +197,11 @@ public sealed class SettingsModel(
     private async Task<IActionResult> ShowAsync(CancellationToken ct)
     {
         var id = Access.Repo.Id;
+        if (NewName.Length == 0)
+        {
+            (NewName, Description) = (Access.Repo.Name, Access.Repo.Description);
+        }
+
         Grants = await db.RepositoryAccess.AsNoTracking()
             .Include(grant => grant.User)
             .Where(grant => grant.RepositoryId == id)

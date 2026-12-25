@@ -10,6 +10,9 @@ namespace JustGitNet.Pages;
 
 public sealed class IndexModel(AccessService access, Journey journey, PushLog pushes, StorageService storage) : PageModel
 {
+    /// <summary>From here on there is a field to find one.</summary>
+    public const int ManyRepos = 6;
+
     private const int MaxPushes = 8;
 
     public IReadOnlyList<RepoAccess> Repos { get; private set; } = [];

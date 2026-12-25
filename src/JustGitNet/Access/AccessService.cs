@@ -32,7 +32,7 @@ public sealed class AccessService(AppDbContext db)
     /// <summary>Reads the rules once and returns the answer for any branch, existing or not.</summary>
     public async Task<Func<string, BranchRights>> BranchRightsAsync(User user, RepoAccess access, CancellationToken ct = default)
     {
-        if (access.Level == RepoLevel.Read)
+        if (access.Level == RepoLevel.Read || access.Repo.IsArchived)
         {
             return _ => default;
         }
@@ -64,7 +64,8 @@ public sealed class AccessService(AppDbContext db)
                 Grant = db.RepositoryAccess.SingleOrDefault(a => a.RepositoryId == repo.Id && a.UserId == user.Id),
             })
             .Where(row => user.IsAdmin || row.Repo.OwnerId == user.Id || row.Grant != null)
-            .OrderBy(row => row.Owner.Username)
+            .OrderBy(row => row.Repo.IsArchived)
+            .ThenBy(row => row.Owner.Username)
             .ThenBy(row => row.Repo.Name)
             .ToListAsync(ct);
 

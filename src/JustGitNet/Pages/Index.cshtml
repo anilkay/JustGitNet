@@ -23,12 +23,24 @@
 }
 else
 {
-    <ul class="card rows">
+    @if (Model.Repos.Count >= IndexModel.ManyRepos)
+    {
+        <input type="search" class="js-only" data-filter="#repos" aria-label="Repoları süz" placeholder="Repoları süz" autocomplete="off">
+        <p class="muted" id="repos-none" role="status" hidden>Uyan repo yok.</p>
+    }
+    <ul class="card rows" id="repos">
         @foreach (var item in Model.Repos)
         {
             <li>
                 <a class="row-title" href="/@item.Repo.Owner.Username/@item.Repo.Name"><span class="muted">@item.Repo.Owner.Username/</span>@item.Repo.Name</a>
-                <span class="tag">@IndexModel.LevelName(item.Level)</span>
+                @if (item.Repo.IsArchived)
+                {
+                    <span class="tag">arşiv</span>
+                }
+                else
+                {
+                    <span class="tag">@IndexModel.LevelName(item.Level)</span>
+                }
                 <span class="row-end muted">
                     @if (item.Repo.LastPushAt is { } pushed)
                     {
@@ -39,6 +51,10 @@ else
                         <text>Henüz push yok</text>
                     }
                 </span>
+                @if (item.Repo.Description.Length > 0)
+                {
+                    <span class="row-detail muted">@item.Repo.Description</span>
+                }
             </li>
         }
     </ul>

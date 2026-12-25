@@ -62,6 +62,11 @@ public sealed class ImportService(
             return OpResult.Forbidden;
         }
 
+        if (found.Repo.IsArchived)
+        {
+            return OpResult.Invalid("Bu repo arşivlendi.");
+        }
+
         var (remote, error) = RemoteRepo.Parse(address, username, token);
         if (remote is null)
         {

@@ -14,16 +14,24 @@ public sealed class NewModel(RepoService repos, ImportService imports) : PageMod
     /// <summary>Where the content comes from, if the repository shall not begin empty.</summary>
     public string? Address { get; private set; }
 
+    public string? Description { get; private set; }
+
     public string? Error { get; private set; }
 
-    public async Task<IActionResult> OnPostAsync(string? address, string? username, string? token)
+    public async Task<IActionResult> OnPostAsync(string? description, string? address, string? username, string? token)
     {
         var user = HttpContext.CurrentUser();
         var name = Name?.Trim() ?? "";
-        Address = address;
+        (Address, Description) = (address, description);
         var (result, repo) = string.IsNullOrWhiteSpace(address)
             ? await repos.CreateAsync(user, name)
             : await imports.CreateAsync(user, name, address, username, token);
+        if (repo is not null && !string.IsNullOrWhiteSpace(description))
+        {
+            // The field takes no more than the service does, so this only fails for a request that was made by hand.
+            await repos.DescribeAsync(user, repo.Id, name, description.Trim());
+        }
+
         if (repo is null)
         {
             Error = result.Message;

@@ -12,6 +12,22 @@
 </aside>
 <partial name="_Message" model="Model.Error" />
 
+<section class="card" id="general">
+    <h2>Genel</h2>
+    <form method="post" asp-page-handler="Describe">
+        <label for="description">Açıklama</label>
+        <input id="description" name="description" value="@Model.Description" maxlength="@JustGitNet.Repos.RepoService.MaxDescriptionLength" autocomplete="off" placeholder="Bu repo ne işe yarar?">
+        <div class="inline-form">
+            <div class="grow">
+                <label for="repo-name">Repo adı</label>
+                <input id="repo-name" name="name" value="@Model.NewName" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="name-hint" required>
+            </div>
+            <button type="submit">Kaydet</button>
+        </div>
+    </form>
+    <p id="name-hint" class="hint">Ad değişirse clone adresi de değişir ve eskisi çalışmaz. Clone'u olan herkes <code>git remote set-url origin</code> ile yeni adresi yazmalı.</p>
+</section>
+
 <section class="card" id="access">
     <h2>Erişim</h2>
     <p class="muted">Repo sahibi <strong>@Model.Access.Repo.Owner.Username</strong> ve yöneticiler her zaman tam yetkilidir.</p>
@@ -267,6 +283,15 @@
         </form>
     </details>
     <p id="mirror-hint" class="hint">Hedefte boş bir repo açın. Orada başkasının eklediği commit'lerin üzerine yazılmaz, onun yerine burada uyarı görünür. Hedef herkese açıksa buradaki kod da herkese açılır. Token şifrelenerek saklanır.</p>
+</section>
+
+<section class="card" id="archive">
+    <h2>@(Model.Access.Repo.IsArchived ? "Arşivden çıkar" : "Arşivle")</h2>
+    <p class="muted">@(Model.Access.Repo.IsArchived ? "Bu repo arşivde: okunabilir ama kimse push yapamaz." : "Biten bir proje için: repo okunabilir ve clone'lanabilir kalır, ama kimse push yapamaz. İstediğiniz zaman geri açabilirsiniz.")</p>
+    <form method="post" asp-page-handler="Archive">
+        <input type="hidden" name="value" value="@(Model.Access.Repo.IsArchived ? "false" : "true")">
+        <button type="submit" class="secondary">@(Model.Access.Repo.IsArchived ? "Arşivden çıkar" : "Arşivle")</button>
+    </form>
 </section>
 
 <section class="card danger-zone">

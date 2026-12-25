@@ -15,6 +15,8 @@
         <label for="name">Repo adı</label>
         <input id="name" name="Name" value="@Model.Name" maxlength="@Names.MaxRepoNameLength" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="name-hint" required autofocus>
         <p id="name-hint" class="hint">Harf, rakam, nokta, tire ve alt çizgi. Repoyu yalnızca siz ve izin verdikleriniz görür; yöneticiler tüm repoları görür.</p>
+        <label for="description">Açıklama <span class="muted">(isteğe bağlı)</span></label>
+        <input id="description" name="description" value="@Model.Description" maxlength="@JustGitNet.Repos.RepoService.MaxDescriptionLength" autocomplete="off">
         <details open="@(Model.Address is { Length: > 0 })">
             <summary>Başka bir sunucudan içe aktar</summary>
             <partial name="_ImportFields" model="@(Model.Address ?? "")" />

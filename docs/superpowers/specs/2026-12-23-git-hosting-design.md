@@ -26,7 +26,7 @@ A git-only hosting application that lets a small team keep its code on its own s
 - Editing files or merging on the web; searching several repositories at once, commit messages or the past
 - SSH, Git LFS, two-factor authentication, external login (OAuth/LDAP)
 - Open registration, sending email, publicly readable hosted repositories
-- Renaming a repository or transferring its ownership
+- Transferring the ownership of a repository
 - A general-purpose REST API; writing over MCP
 
 Releases with files or notes of their own are out of scope too; the interface lists the tags that git has.
@@ -138,6 +138,9 @@ A rule is a branch name or pattern plus the list of users who may push to the ma
 - Repository name: ASCII letters, digits, `-`, `_`, `.`; 1-100 characters; starts with a letter or digit and cannot end with `.git`. It is shown as typed, ignores case in addresses, and is unique per owner on that basis (`JustGitNet` and `justgitnet` are the same repository).
 - Stored on disk as `repos/{id}.git`. A name supplied by a user never becomes part of a file path.
 - **Creation:** `git init --bare --template= -b main`. If any step fails, neither a database record nor a folder is left behind.
+- **Description:** One line of up to 200 characters, set by the owner or an admin when creating the repository or later. It is shown on the home page and above the pages of the repository.
+- **Renaming:** By the owner or an admin. Everything stays with the repository, because the folder is named after its id. **[Decision]** The old address leads nowhere: a redirect would stop working without notice as soon as someone creates a repository with the old name.
+- **Archiving:** An archived repository can be read, cloned and searched as before, but nobody, admins included, can push to it, undo a push or import into it. The refusal says why. The owner or an admin takes it out of the archive again. On the home page archived repositories come last.
 - **Deletion:** Permanent. The user types `owner/repo` to confirm. The record is deleted first, then the folder. If the folder cannot be deleted, the error is logged and the repository is inaccessible anyway. Git objects are read-only on Windows, so that attribute is cleared before deletion.
 - **Default branch:** Initially `main`. If `HEAD` points to a branch that does not exist after a push, the first of `main`, `master` or the alphabetically first branch is chosen. Otherwise a repository whose first push was `master` would clone empty.
 - The default branch cannot be deleted by a push, even with force permission (git's own behavior).
@@ -255,8 +258,8 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | Page | Content |
 |---|---|
 | `/login` | Username, password |
-| `/` | Accessible repositories: name, access, time of last push; "Yeni repo" button; the newest 8 pushes to them |
-| `/repos/new` | Repository name, or the address of a repository on another server to begin with |
+| `/` | Accessible repositories: name, access, description, time of last push; from six repositories on, a field that filters the list while typing; "Yeni repo" button; the newest 8 pushes to them |
+| `/repos/new` | Repository name and description, or the address of a repository on another server to begin with |
 | `/{owner}/{repo}` | Commit history |
 | `/{owner}/{repo}/commit/{id}` | One commit and what it changed |
 | `/{owner}/{repo}/files/{path}` | A folder with its README, or a file with its line |
@@ -269,7 +272,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/merge-preview` | What merging one branch into another would change |
 | `/{owner}/{repo}/cherry` | Commits of one branch that another lacks |
 | `/{owner}/{repo}/cherry-pick/{id}` | What taking one commit into a branch would change |
-| `/{owner}/{repo}/settings` | Access, branch rules, force permissions (only an admin can change them), webhooks, the mirror and deleting the repository |
+| `/{owner}/{repo}/settings` | Name and description, access, branch rules, force permissions (only an admin can change them), webhooks, the mirror, archiving and deleting the repository |
 | `/account` | Change password, access tokens, turning the git line on or off |
 | `/journey` | The user's own git line |
 | `/admin/storage` | Free space, size of each repository, a button that packs one |
@@ -405,7 +408,7 @@ justgitnet-data/
 - `User`: Id, Username (unique), PasswordHash, SecurityStamp, IsAdmin, IsActive, IsJourneyOff, CreatedAt
 - `AccessToken`: Id, UserId, RepositoryId (empty for all repositories), IsReadOnly, Name, Hash (unique), CreatedAt, LastUsedAt
 - `StationVisit`: UserId, Station, ReachedAt, IsSeen; (UserId, Station) unique
-- `Repository`: Id, OwnerId, Name, CreatedAt, LastPushAt, MaintainedAt; (OwnerId, Name) unique
+- `Repository`: Id, OwnerId, Name, Description, IsArchived, CreatedAt, LastPushAt, MaintainedAt; (OwnerId, Name) unique
 - `Push`: Id, RepositoryId, UserId, PushedAt, MoreRefs, IsUndo, IsUnchecked (the check for secrets was skipped)
 - `PushedRef`: Id, PushId, RefName, OldId, NewId, Change, Added, Lost, KeptAs (the hidden ref, or null)
 - `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
@@ -530,6 +533,7 @@ Tests connect a real `git` client to the running application.
 38. An import brings the same branches, tags and default branch as the source. A wrong token, a redirect and an address in a closed network are explained on the page, and the token appears nowhere.
 39. A mirror has the same branches and tags after a push, a force push, a deletion and an undo, and also after a restart in between. A branch that someone else has changed there is left as it is and named on the settings page.
 40. Packing a repository loses no commit, not even one that only an undo could bring back.
+41. A renamed repository keeps its commits, permissions and record of pushes. An archived one refuses pushes from everyone, over git and on the page of pushes, and can still be cloned.
 
 ## 11. Left to the developer
 

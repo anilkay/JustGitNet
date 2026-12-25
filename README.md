@@ -10,6 +10,7 @@ It is meant for a small team that wants its code on its own server:
 - every repository is private; its owner gives others read or write access
 - rules for who may push to which branch, including branches that do not exist yet
 - force pushes and branch deletion only for those an admin allows
+- descriptions, renaming, and an archive for finished repositories: still readable, no longer writable
 - the latest pushes to your repositories on the home page
 - a list of tags with their messages, and a zip file of any branch, tag or commit
 - a search in the code, file names and commit messages of one branch or of all of them

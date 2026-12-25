@@ -203,9 +203,9 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
 
     private async Task<bool> MayPushAsync(User user, RepoAccess repo, string refName, bool needsForce)
     {
-        if (repo.Level < RepoLevel.Write || !refName.StartsWith(BranchPrefix, StringComparison.Ordinal))
+        if (repo.Level < RepoLevel.Write || repo.Repo.IsArchived || !refName.StartsWith(BranchPrefix, StringComparison.Ordinal))
         {
-            return repo.Level >= RepoLevel.Write;
+            return repo.Level >= RepoLevel.Write && !repo.Repo.IsArchived;
         }
 
         var rights = (await access.BranchRightsAsync(user, repo))(refName[BranchPrefix.Length..]);
@@ -260,7 +260,7 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
         LoggedRef Judge(PushedRef change)
         {
             var hasPage = change.NewId is not null && commits.Contains(change.NewId) && !lost.Contains(change.NewId);
-            if (change.KeptAs is null || !objects.ContainsKey(change.KeptAs) || repo.Level < RepoLevel.Write)
+            if (change.KeptAs is null || !objects.ContainsKey(change.KeptAs) || repo.Level < RepoLevel.Write || repo.Repo.IsArchived)
             {
                 return new LoggedRef(change, CanUndo: false, CanRescue: false, hasPage);
             }

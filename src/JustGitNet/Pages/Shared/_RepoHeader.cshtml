@@ -6,7 +6,11 @@
     var query = ViewData["Branch"] is BranchInfo { IsDefault: false } branch ? "?branch=" + Uri.EscapeDataString(branch.Name) : "";
 }
 <div class="repo-head">
-    <h1><span class="muted">@Model.Access.Repo.Owner.Username /</span> <a href="@Model.Path">@Model.Access.Repo.Name</a></h1>
+    <h1><span class="muted">@Model.Access.Repo.Owner.Username /</span> <a href="@Model.Path">@Model.Access.Repo.Name</a>@if (Model.Access.Repo.IsArchived) {<text> </text><span class="tag" title="Okunabilir, ama push yapılamaz">arşiv</span>}</h1>
+    @if (Model.Access.Repo.Description.Length > 0)
+    {
+        <p class="muted">@Model.Access.Repo.Description</p>
+    }
     <div class="clone">
         <code>@Model.CloneUrl</code>
         <button type="button" class="secondary small js-only" data-copy="@Model.CloneUrl" aria-label="Clone adresini kopyala">Kopyala</button>

@@ -19,14 +19,17 @@ public sealed class RepoService(
     TimeProvider time,
     ILogger<RepoService> logger)
 {
+    public const int MaxDescriptionLength = 200;
+
+    private const string BadName = "Repo adı 1-100 karakter olmalı, harf (a-z) veya rakamla başlamalı; nokta, tire ve alt çizgi içerebilir, .git ile bitemez.";
+
     public string PathOf(int repoId) => Path.Combine(options.Value.ReposPath, $"{repoId}.git");
 
     public async Task<(OpResult Result, Repository? Repo)> CreateAsync(User owner, string name)
     {
         if (!Names.IsValidRepoName(name))
         {
-            return (OpResult.Invalid(
-                "Repo adı 1-100 karakter olmalı, harf (a-z) veya rakamla başlamalı; nokta, tire ve alt çizgi içerebilir, .git ile bitemez."), null);
+            return (OpResult.Invalid(BadName), null);
         }
 
         // The write lock taken here makes the check below final.
@@ -63,6 +66,54 @@ public sealed class RepoService(
         logger.LogInformation("{Actor} created repository {Repo} ({Id})", owner.Username, name, repo.Id);
         return (OpResult.Ok, repo);
     }
+
+    /// <summary>Sets the name and the description. With a new name the old address leads nowhere.</summary>
+    public async Task<OpResult> DescribeAsync(User actor, int repoId, string name, string description)
+    {
+        if (await RefuseAsync(actor, repoId) is { } refusal)
+        {
+            return refusal;
+        }
+
+        if (!Names.IsValidRepoName(name))
+        {
+            return OpResult.Invalid(BadName);
+        }
+
+        if (description.Length > MaxDescriptionLength || description.Any(char.IsControl))
+        {
+            return OpResult.Invalid($"Açıklama tek satır ve en fazla {MaxDescriptionLength} karakter olabilir.");
+        }
+
+        // The write lock taken here makes the check below final.
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        if (await db.Repositories.AnyAsync(r => r.Id != repoId && r.Name == name && r.OwnerId == db.Repositories.Single(own => own.Id == repoId).OwnerId))
+        {
+            return OpResult.Invalid("Repo sahibinin bu adda başka bir reposu var.");
+        }
+
+        await db.Repositories.Where(r => r.Id == repoId)
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.Name, name).SetProperty(r => r.Description, description));
+        await transaction.CommitAsync();
+        logger.LogInformation("{Actor} described repository {Id} as {Repo}", actor.Username, repoId, name);
+        return OpResult.Ok;
+    }
+
+    /// <summary>An archived repository can be read as before, but nobody can push to it.</summary>
+    public async Task<OpResult> SetArchivedAsync(User actor, int repoId, bool value)
+    {
+        if (await RefuseAsync(actor, repoId) is { } refusal)
+        {
+            return refusal;
+        }
+
+        await db.Repositories.Where(r => r.Id == repoId).ExecuteUpdateAsync(set => set.SetProperty(r => r.IsArchived, value));
+        logger.LogInformation("{Actor} set archived of repository {Id} to {Value}", actor.Username, repoId, value);
+        return OpResult.Ok;
+    }
+
+    private async Task<OpResult?> RefuseAsync(User actor, int repoId) =>
+        await access.FindAsync(actor, repoId) is not { } found ? OpResult.NotFound : found.Level != RepoLevel.Full ? OpResult.Forbidden : null;
 
     /// <summary>Deletes a repository for good. The confirmation must be its full name, "owner/repo".</summary>
     public async Task<OpResult> DeleteAsync(User actor, int repoId, string confirmation)

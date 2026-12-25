@@ -49,6 +49,8 @@ public sealed partial class GitHttpHandler(
     public const string UploadPack = "git-upload-pack";
     public const string ReceivePack = "git-receive-pack";
 
+    private const string ArchivedMessage = "Bu repo arşivlendi, yalnızca okunabilir. Sahibi ayarlardan arşivden çıkarabilir.";
+
     // A clone or fetch request only lists commit ids.
     private const long MaxUploadPackRequest = 64 * 1024 * 1024;
 
@@ -119,6 +121,12 @@ public sealed partial class GitHttpHandler(
         if (await RefreshAsync(user, found, context.RequestAborted) is not var (currentUser, current) || current.Level < RepoLevel.Write)
         {
             await RefuseAsync(context, StatusCodes.Status403Forbidden, "Bu repoya push yetkiniz yok.");
+            return;
+        }
+
+        if (current.Repo.IsArchived)
+        {
+            await RefuseAsync(context, StatusCodes.Status403Forbidden, ArchivedMessage);
             return;
         }
 
@@ -231,6 +239,12 @@ public sealed partial class GitHttpHandler(
         if (service == ReceivePack && found.Level < RepoLevel.Write)
         {
             await RefuseAsync(context, StatusCodes.Status403Forbidden, "Bu repoya push yetkiniz yok.");
+            return null;
+        }
+
+        if (service == ReceivePack && found.Repo.IsArchived)
+        {
+            await RefuseAsync(context, StatusCodes.Status403Forbidden, ArchivedMessage);
             return null;
         }
 

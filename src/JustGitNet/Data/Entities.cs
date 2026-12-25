@@ -70,6 +70,13 @@ public sealed class Repository
     public int OwnerId { get; set; }
     public User Owner { get; set; } = null!;
     public required string Name { get; set; }
+
+    /// <summary>One line that tells others what this is; empty if nobody wrote one.</summary>
+    public string Description { get; set; } = "";
+
+    /// <summary>Nobody can push any more, not even its owner.</summary>
+    public bool IsArchived { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? LastPushAt { get; set; }
 

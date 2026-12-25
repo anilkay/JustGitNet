@@ -7,6 +7,23 @@ for (const select of document.querySelectorAll("select[data-submit]")) {
     select.addEventListener("change", () => select.form.requestSubmit());
 }
 
+// Hides what does not contain every word typed so far.
+for (const field of document.querySelectorAll("[data-filter]")) {
+    const items = document.querySelectorAll(`${field.dataset.filter} > li`);
+    const none = document.querySelector(`${field.dataset.filter}-none`);
+    const plain = text => text.toLocaleLowerCase("tr").replaceAll("ı", "i");
+    field.addEventListener("input", () => {
+        const words = plain(field.value).split(/\s+/);
+        let shown = 0;
+        for (const item of items) {
+            item.hidden = !words.every(word => plain(item.textContent).includes(word));
+            shown += item.hidden ? 0 : 1;
+        }
+
+        none.hidden = shown > 0;
+    });
+}
+
 // On a narrow screen the train, or the open tab, may stand outside the part of its line that fits.
 for (const map of document.querySelectorAll(".track-map, .tabs")) {
     const here = map.querySelector("[aria-current]");

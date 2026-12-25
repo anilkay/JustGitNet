@@ -124,6 +124,7 @@ main > .message { margin-bottom: 0; }
 .page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; }
 .rows { list-style: none; margin: 0; padding: 0; }
 .rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; padding: .875rem 1.25rem; }
+.rows > li[hidden] { display: none; }
 .rows > li + li { border-top: 1px solid var(--border); }
 .row-title { font-size: 1.125rem; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; min-width: 0; }
 .row-title:hover { text-decoration: underline; }
@@ -145,6 +146,7 @@ html.js .no-js-only, html:not(.js) .js-only { display: none; }
 
 /* Repository */
 .repo-head { display: grid; gap: .875rem; grid-template-columns: minmax(0, 1fr); }
+.repo-head h1 .tag { font: 1rem system-ui, sans-serif; vertical-align: middle; }
 .repo-head h1 .muted { font-weight: 400; }
 .repo-head h1 a { color: inherit; text-decoration: none; }
 .repo-head h1 a:hover { text-decoration: underline; }
