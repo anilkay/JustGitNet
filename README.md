@@ -10,7 +10,7 @@ It is meant for a small team that wants its code on its own server:
 - every repository is private; its owner gives others read or write access
 - rules for who may push to which branch, including branches that do not exist yet
 - force pushes and branch deletion only for those an admin allows
-- pull requests with comments, approvals and a check for conflicts, merged on the web or with git
+- pull requests with comments on single lines, approvals that a branch can demand, what is new since your last look, and a check for conflicts, merged on the web or with git
 - descriptions, renaming, and an archive for finished repositories: still readable, no longer writable
 - the latest pushes to your repositories on the home page
 - changes one below the other or side by side, with coloured code, the changed part of a line marked, and pictures before and after
@@ -24,7 +24,8 @@ It is meant for a small team that wants its code on its own server:
 - read access for agents over MCP, limited to what their token opens
 - import of a repository with its whole history from GitHub or any other git server
 - a mirror that sends every change to a second git server
-- webhooks with the message format of GitHub, to start a CI job or a deployment after a push
+- webhooks with the message format of GitHub, to start a CI job or a deployment after a push, and the results of that job beside
+  the commit
 - a log for admins of who changed which account, permission, token or setting
 - weekly packing of repositories, and a page that shows admins what takes up the space
 - a teaching mode that explains each page, for those new to git
@@ -46,7 +47,8 @@ More: [files and README](docs/screenshots/files.png), [a file's line](docs/scree
 [colours in code](docs/screenshots/colours.png), [search](docs/screenshots/search.png),
 [a commit](docs/screenshots/commit.png), [changes side by side](docs/screenshots/side-by-side.png),
 [statistics](docs/screenshots/stats.png), [finding a file](docs/screenshots/find.png), [branches](docs/screenshots/branches.png),
-[a pull request](docs/screenshots/pull.png),
+[a pull request](docs/screenshots/pull.png), [a comment on a line](docs/screenshots/line-comment.png),
+[what is new since your last look](docs/screenshots/since.png),
 [a merge preview with a conflict](docs/screenshots/merge-preview.png),
 [commits another branch lacks](docs/screenshots/cherry.png), [a cherry-pick preview](docs/screenshots/cherry-pick.png),
 [permissions and branch rules](docs/screenshots/settings.png),
@@ -132,6 +134,10 @@ A rule is a full branch name, or a beginning followed by `*`. The full name wins
 over a shorter one. An empty `*` rule closes every branch that has no rule of its own. Upper and lower case are treated
 as the same. Tags have no rules.
 
+A rule can also ask for a **pull request**, with up to five approvals. Then nobody pushes to such a branch, not even the owner
+or an admin; those listed merge pull requests into it. Only approvals by people with write access count, not the one of whoever
+pushed the last commit, and none from before that commit. If somebody has asked for changes, that person has to approve first.
+
 If one push contains several branches, those you may not push to are refused and the others go through; with `--atomic`
 nothing goes through. Force is the
 exception: when it is missing for any branch in the push, no branch in that push is rewritten. Push the permitted branch
@@ -180,12 +186,18 @@ the same.
 
 After the first push of a branch, git prints the address where a pull request can be opened. Everyone who can read the
 repository may open one, comment, approve it or ask for changes. Merging needs the permission to push to the receiving
-branch, so a branch rule on `main` also decides who can merge into it. Approvals are for information; they are not required.
+branch, so a branch rule on `main` also decides who can merge into it. Approvals are
+for information, unless the rule of the receiving branch asks for them.
 
 "Merge et" makes a merge commit, or a single commit with all changes; that one names everybody else who worked on it in
-`Co-authored-by` lines, as GitHub does. With a conflict the page names the files and shows the
-commands to solve it on your own machine; after the push the pull request can be merged. If you merge with git and push, the
-pull request ends by itself. Comments belong to the pull request as a whole, not to single lines.
+`Co-authored-by` lines, as GitHub does. With a conflict the page names the files and shows the commands to solve it on your
+own machine; after the push the pull request can be merged. If you merge with git and push, the pull request ends by itself.
+
+To comment on a single line, click its number in the changes. The comment moves along when the branch gets new commits, until
+that line itself changes. Others can answer it, and it can be marked as done.
+
+When new commits arrive after your review, "Ne değişti?" shows only what is new to you. It compares what the merge would have
+brought then with what it brings now, so a rebase or a merge from `main` adds no noise.
 
 ## Learning git
 
@@ -241,6 +253,20 @@ answer, there are two more attempts within about a minute.
 
 The server calls public addresses only, over HTTPS. For a CI server in your own network, an admin has to open that network
 with the setting `AllowedPrivateNetworks`. Do not open the network where your databases are.
+
+## Results of a build server
+
+JustGitNet runs nothing itself, but shows what your CI found out: a mark in the list of commits, and the details on the page of
+the commit and of its pull request. The address and the fields are those of GitHub's commit statuses. Use an access token that may
+write, best one for this repository only:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" https://git.example.com/api/v3/repos/ali/proje/statuses/$COMMIT \
+  -d '{"state": "success", "context": "tests", "description": "212 passed", "target_url": "https://ci.example.com/118"}'
+```
+
+The state is `pending`, `success`, `failure` or `error`. A later result with the same `context` replaces the earlier one. The
+results are for information; they do not stop a merge.
 
 ## Agents
 

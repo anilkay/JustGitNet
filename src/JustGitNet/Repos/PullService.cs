@@ -13,7 +13,18 @@ namespace JustGitNet.Repos;
 public sealed record PullSummary(PullRequest Pull, int Comments, int Approvals, int Objections);
 
 /// <summary>What somebody says of the changes. It is outdated once the source has other commits.</summary>
-public sealed record PullReview(User User, bool IsApproval, bool IsOutdated);
+public sealed record PullReview(User User, bool IsApproval, string CommitId, bool IsOutdated);
+
+/// <summary>What a branch rule asks of a pull request into such a branch, and what there is of it.</summary>
+/// <param name="Against">Those whose last word is that something must change. Until they approve, it cannot be merged.</param>
+public sealed record PullDemand(int Needed, int Given, IReadOnlyList<string> Against)
+{
+    public bool IsMet => Given >= Needed && Against.Count == 0;
+
+    public string Problem => Against.Count > 0
+        ? $"{string.Join(", ", Against)} değişiklik istedi. Yeni hâlini onaylayınca merge edilebilir."
+        : $"Merge için {Needed} onay gerekiyor, {(Given == 0 ? "henüz yok" : $"şimdilik {Given} tane var")}.";
+}
 
 /// <summary>
 /// Requests to merge one branch into another, and what is said about them. Merging moves a branch, so it needs the same
@@ -69,6 +80,7 @@ public sealed class PullService(
     /// <summary>With its author and everything said about it, the oldest first.</summary>
     public Task<PullRequest?> FindAsync(int repoId, int number, CancellationToken ct = default) =>
         db.PullRequests.AsNoTracking().Include(p => p.Author).Include(p => p.Events.OrderBy(e => e.Id)).ThenInclude(e => e.User)
+            .Include(p => p.Events).ThenInclude(e => e.DoneBy)
             .SingleOrDefaultAsync(p => p.RepositoryId == repoId && p.Number == number, ct);
 
     /// <summary>The number of the open one for these branches.</summary>
@@ -80,7 +92,7 @@ public sealed class PullService(
     public static IReadOnlyList<PullReview> ReviewsOf(PullRequest pull, string? head) =>
         [.. pull.Events.Where(e => e.Kind is PullEventKind.Approved or PullEventKind.ChangesRequested)
             .GroupBy(e => e.UserId).Select(g => g.Last())
-            .Select(e => new PullReview(e.User, e.Kind == PullEventKind.Approved, IsOutdated: head is not null && e.CommitId != head))];
+            .Select(e => new PullReview(e.User, e.Kind == PullEventKind.Approved, e.CommitId!, IsOutdated: head is not null && e.CommitId != head))];
 
     // ---- Rights ----
 
@@ -94,11 +106,39 @@ public sealed class PullService(
     public static bool CanDelete(User user, RepoAccess repo, PullEvent entry) =>
         !repo.Repo.IsArchived && entry.Kind == PullEventKind.Comment && (entry.UserId == user.Id || repo.Level == RepoLevel.Full);
 
-    /// <summary>The same as for a push to the target, and for the deletion of the source.</summary>
-    public async Task<(bool CanMerge, bool CanDeleteSource)> RightsAsync(User user, RepoAccess repo, PullRequest pull, BranchInfo? source, CancellationToken ct = default)
+    /// <summary>Whether the user may say that nothing is left to do about a comment on a line, or that something is.</summary>
+    public static bool CanFinish(User user, RepoAccess repo, PullRequest pull, PullEvent root) =>
+        CanTalk(repo) && (root.UserId == user.Id || CanManage(user, repo, pull));
+
+    /// <summary>
+    /// The same as for a push to the target, and for the deletion of the source. The demand is what the target's rule asks for,
+    /// and null if it asks for nothing.
+    /// </summary>
+    public async Task<(bool CanMerge, bool CanDeleteSource, PullDemand? Demand)> RightsAsync(
+        User user, RepoAccess repo, PullRequest pull, BranchInfo? source, CancellationToken ct = default)
     {
         var rights = await access.BranchRightsAsync(user, repo, ct);
-        return (rights(pull.Target).CanPush, source is { IsDefault: false } && rights(pull.Source) is { CanPush: true, CanForce: true });
+        var target = rights(pull.Target);
+        return (target.CanMerge, source is { IsDefault: false } && rights(pull.Source) is { CanPush: true, CanForce: true },
+            source is not null && target.Approvals is { } needed ? await JudgeAsync(repo.Repo, pull, source, needed, ct) : null);
+    }
+
+    /// <summary>
+    /// Counts the approvals of what the source has now, by those who may write to the repository. Whoever pushed it does not
+    /// count: otherwise one could merge one's own work through the pull request of somebody else.
+    /// </summary>
+    private async Task<PullDemand> JudgeAsync(Repository repo, PullRequest pull, BranchInfo source, int needed, CancellationToken ct)
+    {
+        var writers = (await db.Users.Where(u => u.IsAdmin || u.Id == repo.OwnerId
+                || db.RepositoryAccess.Any(a => a.RepositoryId == repo.Id && a.UserId == u.Id && a.Level == AccessLevel.Write))
+            .Select(u => u.Id).ToListAsync(ct)).ToHashSet();
+        var name = BranchPrefix + source.Name;
+        var pusher = await db.PushedRefs.Where(r => r.Push.RepositoryId == repo.Id && r.RefName == name && r.NewId == source.Tip)
+            .OrderByDescending(r => r.Id).Select(r => (int?)r.Push.UserId).FirstOrDefaultAsync(ct);
+        var words = ReviewsOf(pull, source.Tip).Where(r => writers.Contains(r.User.Id)).ToList();
+        return new PullDemand(
+            needed, words.Count(r => r is { IsApproval: true, IsOutdated: false } && r.User.Id != pusher),
+            [.. words.Where(r => !r.IsApproval).Select(r => r.User.Username)]);
     }
 
     // ---- Changing ----
@@ -214,19 +254,109 @@ public sealed class PullService(
             return OpResult.Invalid(isReview ? "Neyin değişmesi gerektiğini yazın." : "Yorum boş olamaz.");
         }
 
-        if (clean.Length > MaxTextLength)
+        if (await CheckCommentAsync(pull, clean, canBeEmpty: true) is { } problem)
         {
-            return OpResult.Invalid($"Yorum en fazla {MaxTextLength} karakter olabilir.");
+            return problem;
         }
 
-        if (await db.PullEvents.CountAsync(e => e.PullRequestId == pull.Id) >= MaxEvents)
-        {
-            return OpResult.Invalid("Bu PR'a daha fazla yorum yazılamaz.");
-        }
-
-        await AddAsync(user, pull, kind, clean, isReview ? source!.Tip : null);
+        await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = kind, Text = clean, CommitId = isReview ? source!.Tip : null });
         return OpResult.Ok;
     }
+
+    /// <summary>A comment on one line of the changes.</summary>
+    /// <param name="files">What the pull request changes at this moment.</param>
+    /// <param name="hasMoved">The user saw other commits than those.</param>
+    public async Task<(OpResult Result, int Id)> SayOnLineAsync(
+        User user, RepoAccess repo, PullRequest pull, IReadOnlyList<FileDiff> files, BranchInfo? source, bool hasMoved, string? path, bool? isOld, int line, string? text)
+    {
+        if (!CanTalk(repo))
+        {
+            return (OpResult.Forbidden, 0);
+        }
+
+        if (pull.State != PullState.Open || source is null)
+        {
+            return (OpResult.Invalid("Bu PR artık açık değil."), 0);
+        }
+
+        if (hasMoved)
+        {
+            // The number may stand for another line now.
+            return (OpResult.Invalid("Siz bakarken bu PR'a yeni commit geldi. Son hâline bakıp yeniden deneyin."), 0);
+        }
+
+        if (isOld is not { } side || files.FirstOrDefault(f => f.Path == path) is not { } file || LineTalk.FindLine(file, side, line) is not { } index)
+        {
+            return (OpResult.Invalid("Bu satır artık değişiklikler arasında yok."), 0);
+        }
+
+        var clean = CleanText(text);
+        if (await CheckCommentAsync(pull, clean) is { } problem)
+        {
+            return (problem, 0);
+        }
+
+        var entry = new PullEvent
+        {
+            PullRequestId = pull.Id, UserId = user.Id, Kind = PullEventKind.Comment, Text = clean, CommitId = source.Tip,
+            Path = file.Path, IsOld = side, Line = line, Quote = LineTalk.Quote(file, index),
+        };
+        await AddAsync(entry);
+        return (OpResult.Ok, entry.Id);
+    }
+
+    /// <summary>An answer to a comment on a line.</summary>
+    public async Task<OpResult> AnswerAsync(User user, RepoAccess repo, PullRequest pull, int id, string? text)
+    {
+        if (!CanTalk(repo))
+        {
+            return OpResult.Forbidden;
+        }
+
+        if (!pull.Events.Exists(e => e.Id == id && e.Path is not null))
+        {
+            return OpResult.NotFound;
+        }
+
+        var clean = CleanText(text);
+        if (await CheckCommentAsync(pull, clean) is { } problem)
+        {
+            return problem;
+        }
+
+        try
+        {
+            await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = PullEventKind.Comment, Text = clean, ReplyToId = id });
+            return OpResult.Ok;
+        }
+        catch (DbUpdateException)
+        {
+            return OpResult.Invalid("Yanıtladığınız yorum bu sırada silindi.");
+        }
+    }
+
+    public async Task<OpResult> FinishAsync(User user, RepoAccess repo, PullRequest pull, int id, bool isDone)
+    {
+        if (pull.Events.Find(e => e.Id == id && e.Path is not null) is not { } root)
+        {
+            return OpResult.NotFound;
+        }
+
+        if (!CanFinish(user, repo, pull, root))
+        {
+            return OpResult.Forbidden;
+        }
+
+        int? by = isDone ? user.Id : null;
+        await db.PullEvents.Where(e => e.Id == id).ExecuteUpdateAsync(set => set.SetProperty(e => e.DoneById, by));
+        return OpResult.Ok;
+    }
+
+    private async Task<OpResult?> CheckCommentAsync(PullRequest pull, string text, bool canBeEmpty = false) =>
+        text.Length == 0 && !canBeEmpty ? OpResult.Invalid("Yorum boş olamaz.")
+        : text.Length > MaxTextLength ? OpResult.Invalid($"Yorum en fazla {MaxTextLength} karakter olabilir.")
+        : await db.PullEvents.CountAsync(e => e.PullRequestId == pull.Id) >= MaxEvents ? OpResult.Invalid("Bu PR'a daha fazla yorum yazılamaz.")
+        : null;
 
     public async Task<OpResult> DeleteCommentAsync(User user, RepoAccess repo, PullRequest pull, int id)
     {
@@ -240,8 +370,10 @@ public sealed class PullService(
             return OpResult.Forbidden;
         }
 
-        await db.PullEvents.Where(e => e.Id == id).ExecuteDeleteAsync();
-        return OpResult.Ok;
+        // Of others who have answered, the words would hang in the air.
+        return await db.PullEvents.Where(e => e.Id == id && !db.PullEvents.Any(answer => answer.ReplyToId == id)).ExecuteDeleteAsync() > 0
+            ? OpResult.Ok
+            : OpResult.Invalid("Bu yoruma yanıt verilmiş, bu yüzden silinemez.");
     }
 
     public async Task<OpResult> CloseAsync(User user, RepoAccess repo, string repoPath, PullRequest pull, BranchInfo? source, BranchInfo? target)
@@ -283,7 +415,7 @@ public sealed class PullService(
             return OpResult.Invalid($"Bu iki branch için başka bir PR açık: #{await FindOpenAsync(pull.RepositoryId, pull.Source, pull.Target)}.");
         }
 
-        await AddAsync(user, pull, PullEventKind.Reopened);
+        await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = PullEventKind.Reopened });
         events.AnnouncePull(user, pull.RepositoryId, pull.Number, "reopened");
         return OpResult.Ok;
     }
@@ -292,7 +424,7 @@ public sealed class PullService(
     public async Task<OpResult> MergeAsync(
         User user, RepoAccess repo, string repoPath, PullRequest pull, BranchInfo? source, BranchInfo? target, string? seen, bool squash, bool deleteSource)
     {
-        var (canMerge, canDeleteSource) = await RightsAsync(user, repo, pull, source);
+        var (canMerge, canDeleteSource, demand) = await RightsAsync(user, repo, pull, source);
         if (!canMerge)
         {
             return OpResult.Forbidden;
@@ -306,6 +438,11 @@ public sealed class PullService(
         if (seen != source.Tip)
         {
             return OpResult.Invalid("Siz bakarken bu PR'a yeni commit geldi. Son hâline bakıp yeniden deneyin.");
+        }
+
+        if (demand is { IsMet: false })
+        {
+            return OpResult.Invalid(demand.Problem);
         }
 
         if (await reader.CountMissingAsync(repoPath, source.Tip, target.Tip) is not > 0)
@@ -438,14 +575,14 @@ public sealed class PullService(
             return false;
         }
 
-        await AddAsync(user, pull, state == PullState.Merged ? PullEventKind.Merged : PullEventKind.Closed);
+        await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = state == PullState.Merged ? PullEventKind.Merged : PullEventKind.Closed });
         events.AnnouncePull(user, pull.RepositoryId, pull.Number, "closed");
         return true;
     }
 
-    private async Task AddAsync(User user, PullRequest pull, PullEventKind kind, string text = "", string? commit = null)
+    private async Task AddAsync(PullEvent entry)
     {
-        var entry = new PullEvent { PullRequestId = pull.Id, UserId = user.Id, At = time.GetUtcNow(), Kind = kind, Text = text, CommitId = commit };
+        entry.At = time.GetUtcNow();
         db.Add(entry);
         try
         {

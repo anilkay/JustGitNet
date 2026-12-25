@@ -1,0 +1,49 @@
+@using JustGitNet.Data
+@using JustGitNet.Pages.Repo
+@using JustGitNet.Repos
+@model (LineThread Thread, PullModel Page, bool IsAtLine)
+@{
+    var (thread, page, isAtLine) = Model;
+    var root = thread.Root;
+    var address = $"{page.Path}/pulls/{page.Pull.Number}";
+    var back = isAtLine ? "line" : "talk";
+}
+@foreach (var entry in thread.Answers.Prepend(root))
+{
+    <div class="talk-head">
+        <partial name="_Avatar" model="entry.User.Username" />
+        <strong>@entry.User.Username</strong>
+        <span class="muted"><partial name="_Time" model="entry.At" /></span>
+        @if (page.CanDelete(entry) && (entry != root || thread.Answers.Count == 0))
+        {
+            <form method="post" asp-antiforgery="true" action="@address?handler=DeleteComment">
+                <input type="hidden" name="id" value="@entry.Id">
+                <button type="submit" class="link" aria-label="@entry.User.Username kullanıcısının yorumunu sil">Sil</button>
+            </form>
+        }
+    </div>
+    <div class="markdown">@Html.Raw(PullModel.Format(entry.Text))</div>
+}
+@if (page.CanTalk)
+{
+    <div class="thread-tools">
+        <details class="answer">
+            <summary>Yanıtla</summary>
+            <form method="post" asp-antiforgery="true" action="@address?handler=Reply">
+                <input type="hidden" name="id" value="@root.Id">
+                <input type="hidden" name="back" value="@back">
+                <textarea name="text" rows="3" maxlength="@PullService.MaxTextLength" required aria-label="Yanıtınız"></textarea>
+                <button type="submit" class="small">Yanıtla</button>
+            </form>
+        </details>
+        @if (page.CanFinish(root))
+        {
+            <form method="post" asp-antiforgery="true" action="@address?handler=Done">
+                <input type="hidden" name="id" value="@root.Id">
+                <input type="hidden" name="back" value="@back">
+                <input type="hidden" name="value" value="@(root.DoneBy is null ? "true" : "false")">
+                <button type="submit" class="secondary small">@(root.DoneBy is null ? "Çözüldü" : "Yeniden aç")</button>
+            </form>
+        }
+    </div>
+}

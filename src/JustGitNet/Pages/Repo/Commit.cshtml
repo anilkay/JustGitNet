@@ -42,6 +42,7 @@
         </span>
     </p>
 </section>
+<partial name="_Checks" model="Model.Checks" />
 <div>
     <p class="diff-total"><strong>@Model.Diff.FileCount dosya değişti</strong> <span class="plus">+@Model.Diff.Added</span> <span class="minus">−@Model.Diff.Removed</span></p>
     @if (Model.Commit.Parents.Count > 1)

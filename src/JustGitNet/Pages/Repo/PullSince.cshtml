@@ -1,0 +1,65 @@
+@page "/{owner}/{repo}/pulls/{number:int:min(1)}/since/{commit}"
+@model PullSinceModel
+@{
+    var pull = Model.Pull;
+    var progress = Model.Progress;
+    ViewData["Title"] = $"Ne değişti? · PR #{pull.Number} · {Model.FullName}";
+    ViewData["Tab"] = "pulls";
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/files.css" asp-append-version="true">
+}
+<partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>Yalnızca yenisine bakmak</h2>
+    <p>Bir PR'a ikinci kez bakarken her şeyi baştan okumanız gerekmez. Burada merge'in o günkü sonucu ile bugünkü sonucu karşılaştırılır.</p>
+    <p>Bu yüzden @pull.Target branch'inden gelen değişiklikler görünmez. Branch rebase edilip bütün commit'leri değişmiş olsa da yalnızca gerçekten değişen satırlar görünür.</p>
+    <pre><code>git range-diff @pull.Target @Model.Look.CommitId![..7] @pull.Source</code></pre>
+</aside>
+<section class="card pull-head">
+    <p class="pull-state open"><partial name="_PullMark" model="pull.State" /> <a href="@Model.Path/pulls/@pull.Number">@pull.Title</a> <span class="muted">#@pull.Number</span></p>
+    <h2>@(Model.IsMine ? "Son bakışınızdan beri ne değişti?" : $"{Model.Look.User.Username} baktığından beri ne değişti?")</h2>
+    <p class="meta muted">
+        <partial name="_Avatar" model="Model.Look.User.Username" />
+        <span class="author">@Model.Look.User.Username</span>
+        <partial name="_Time" model="Model.Look.At" />
+        <span><code>@Model.Look.CommitId[..7]</code> → <code>@progress.Tip[..7]</code></span>
+    </p>
+</section>
+@if (progress.Commits.Count > 0)
+{
+    <details class="card commits-of" open="@(progress.Commits.Count <= 10)">
+        <summary>@(progress.HasMore ? $"Son {progress.Commits.Count} yeni commit" : $"{progress.Commits.Count} yeni commit")</summary>
+        <ul class="rows picks">
+            @foreach (var commit in progress.Commits)
+            {
+                <li>
+                    <a class="row-name" href="@Model.Path/commit/@commit.Id">@(commit.Subject.Length > 0 ? commit.Subject : "(mesaj yok)")</a>
+                    <span class="meta muted">
+                        <code>@commit.Id[..7]</code>
+                        <partial name="_Authors" model="commit" />
+                        <partial name="_Time" model="commit.CommittedAt" />
+                    </span>
+                </li>
+            }
+        </ul>
+    </details>
+}
+@if (!progress.IsClean)
+{
+    <div class="message"><p>Merge'de conflict olduğu için branch'in iki hâli doğrudan karşılaştırıldı. @pull.Target branch'inden gelen değişiklikler de görünebilir.</p></div>
+}
+@if (progress.Diff.FileCount == 0)
+{
+    <p class="card">Merge'in sonucu aynı: o zamandan beri dosyalarda bir şey değişmedi.</p>
+}
+else
+{
+    <p class="diff-total"><strong>@progress.Diff.FileCount dosya değişti</strong> <span class="plus">+@progress.Diff.Added</span> <span class="minus">−@progress.Diff.Removed</span></p>
+    <partial name="_Files" model="progress.Diff.Files" />
+    @if (progress.Diff.IsCut)
+    {
+        <div class="message"><p>Değişiklik çok büyük olduğu için tamamı gösterilmiyor.</p></div>
+    }
+}
+<p><a class="button secondary" href="@Model.Path/pulls/@pull.Number">PR'ın tamamına dön</a></p>

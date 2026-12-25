@@ -115,6 +115,7 @@ main > .message { margin-bottom: 0; }
 .card > p + .clone, .card > .clone + p { margin-top: .875rem; }
 .message .clone { margin-top: .5rem; color: var(--text); }
 .message pre { margin-top: .5rem; background: var(--surface); }
+.message.since { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
 .message.error { color: var(--danger); background: var(--danger-bg); }
 .message.success { color: var(--success); background: var(--success-bg); }
 
@@ -155,7 +156,7 @@ html.js .no-js-only, html:not(.js) .js-only { display: none; }
 .repo-head h1 a:hover { text-decoration: underline; }
 .clone { display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .clone code { min-width: 0; padding: .5rem .75rem; overflow-x: auto; white-space: nowrap; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
-button.small { min-height: 2.25rem; padding: .25rem .75rem; font-size: .875rem; }
+button.small, .button.small { min-height: 2.25rem; padding: .25rem .75rem; font-size: .875rem; }
 /* The tabs are stops on a line that ends at the last one. */
 .tabs { position: relative; display: flex; overflow-x: auto; padding: 0 2px; }
 .tabs a { position: relative; flex: none; padding: 1.75rem 2.5rem .5rem 0; color: var(--muted); font-size: 1.0625rem; text-decoration: none; white-space: nowrap; }
@@ -267,6 +268,27 @@ button.hash:hover { background: var(--border); }
 .diff .added .changed { background: light-dark(#b4e6c4, #184d2e); }
 .diff .removed .changed { background: light-dark(#fbc6c1, #6e2a2f); }
 .diff .note td { padding-block: .25rem; color: var(--muted); background: var(--surface-2); user-select: none; }
+.diff .number a { display: block; margin: 0 -.5rem; padding: 0 .5rem; color: inherit; text-decoration: none; }
+.diff .number a:hover, .diff .number a:focus-visible { color: var(--surface); background: var(--accent-fill); outline-offset: -2px; }
+/* A talk between two lines. It keeps to the part of a wide change that can be seen. */
+.file .diff-scroll { container-type: inline-size; }
+.file .diff .said td, .split .file .diff .said td { white-space: normal; }
+.diff .said td { padding: 0; font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--surface-2); border-block: 1px solid var(--border); }
+.said-in { position: sticky; left: 0; box-sizing: border-box; width: 100cqi; padding: .75rem 1rem; }
+.said-in > * { max-width: 48rem; }
+.said-in .markdown, .thread .markdown { padding: .25rem 0 .75rem 2.25rem; border: 0; }
+.thread > summary { width: fit-content; }
+.thread[open] > summary { margin-bottom: .75rem; }
+.thread-tools { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .5rem 1rem; padding-left: 2.25rem; }
+.thread-tools > form > button { margin-top: 0; }
+.thread .markdown + .talk-head { margin-top: .5rem; }
+.answer { flex: 1 1 auto; }
+.answer > summary { width: fit-content; }
+.answer[open] { flex-basis: 100%; }
+.answer form { display: grid; gap: .5rem; justify-items: start; margin-top: .5rem; }
+.answer textarea, .line-form textarea { width: 100%; min-height: 4.5rem; }
+.spot { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; font: 600 .875rem var(--mono); overflow-wrap: anywhere; }
+.quote { margin: .5rem 0 .75rem; border: 1px solid var(--border); border-radius: 6px; }
 .pager { display: flex; justify-content: space-between; gap: 1rem; }
 .pager .next { margin-left: auto; }
 .card > pre { margin: .5rem 0 1rem; }
@@ -368,6 +390,16 @@ kbd { min-width: 1.75rem; padding: .125rem .5rem; text-align: center; font: .875
 .pull-mark.open, .pull-state.open { --mark: var(--success); }
 .pull-mark.merged, .pull-state.merged { --mark: light-dark(#7a3ff2, #c3a1ff); }
 .pull-mark.closed, .pull-state.closed { --mark: var(--danger); }
+.check-mark { flex: none; vertical-align: -.1875rem; fill: none; stroke: var(--mark); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.check-mark.good { --mark: var(--success); }
+.check-mark.bad { --mark: var(--danger); }
+.check-mark.waiting { --mark: light-dark(#8a5a00, #ffc81a); }
+.checks { padding: 0; }
+.checks > summary { padding: .875rem 1.25rem; }
+.checks > ul { border-top: 1px solid var(--border); }
+.checks li { justify-content: flex-start; gap: .25rem .625rem; padding-block: .625rem; }
+.checks .check-text { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.checks li > .meta { flex: 0 0 auto; }
 .pull-line { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .625rem; }
 .rows > li > .pull-mark ~ .pull-line { padding-left: 2.125rem; }
 .route { overflow-wrap: anywhere; }

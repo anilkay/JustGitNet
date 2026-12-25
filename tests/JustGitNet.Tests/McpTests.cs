@@ -102,7 +102,20 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
         await web.PostAsync("/mcppr/proje/pulls/1", "Say", ("kind", "Comment"), ("text", "bakar mısınız"));
 
         Assert.StartsWith("#1  Alan  (main into eski, by mcppr", await AskAsync("mcppr", "list_pull_requests", new { repository = "mcppr/proje" }));
+        await app.WithServiceAsync(async (AppDbContext db) =>
+        {
+            var pull = await db.PullRequests.SingleAsync(p => p.Number == 1 && db.Repositories.Any(r => r.Id == p.RepositoryId && r.Owner.Username == "mcppr"));
+            var root = new PullEvent { PullRequestId = pull.Id, UserId = pull.AuthorId, Kind = PullEventKind.Comment, Text = "Adı kısa", Path = "src/a.cs", Line = 3, Quote = "+    int x;", DoneById = pull.AuthorId };
+            db.Add(root);
+            await db.SaveChangesAsync();
+            db.Add(new PullEvent { PullRequestId = pull.Id, UserId = pull.AuthorId, Kind = PullEventKind.Comment, Text = "Uzattım", ReplyToId = root.Id });
+            var tip = await app.WithServiceAsync(async (JustGitNet.Git.GitReader reader) => (await reader.ListBranchesAsync(Path.Combine(app.DataPath, "repos", $"{pull.RepositoryId}.git"))).Single(b => b.Name == pull.Source).Tip);
+            db.Add(new CommitCheck { RepositoryId = pull.RepositoryId, CommitId = tip, Name = "build", State = CheckState.Failure, Text = "3 errors", UserId = pull.AuthorId });
+            return await db.SaveChangesAsync();
+        });
         var open = await AskAsync("mcppr", "read_pull_request", new { repository = "mcppr/proje", number = 1 });
+        Assert.Matches(@"mcppr wrote \[(\d+)\] on src/a\.cs line 3 after the change, .* \(marked as done by mcppr\)\n> \+    int x;\nAdı kısa\n\n--- mcppr wrote in answer to \[\1\], ", open);
+        Assert.Contains("\ncheck build: failure, 3 errors\n", open);
         foreach (var part in new[] { "#1 Alan\nopen, main into eski", "no conflicts", "Neden\nböyle", "mcppr wrote", "bakar mısınız", "1 commits:", ids[2], "=== src/a.cs: ", "+    int x;" })
         {
             Assert.Contains(part, open);

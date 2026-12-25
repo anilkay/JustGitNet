@@ -15,7 +15,7 @@ namespace JustGitNet.Mcp;
 /// What agents can ask. Every answer comes from the same places as the pages, and none of them changes anything. All of them
 /// are limited in length: an agent pays for each word, and can ask for the next part.
 /// </summary>
-public sealed class McpTools(AccessService access, RepoService repos, GitReader reader, FileReader files, CodeSearch search, PullService pulls)
+public sealed class McpTools(AccessService access, RepoService repos, GitReader reader, FileReader files, CodeSearch search, PullService pulls, CheckService checks)
 {
     /// <summary>About what clients accept in one answer.</summary>
     public const int MaxLength = 60_000;
@@ -458,7 +458,7 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
 
     private async Task<string> ShowCommitAsync(Call call)
     {
-        var (path, _) = await OpenAsync(call);
+        var (path, access) = await OpenAsync(call);
         var (id, _) = await FindCommitAsync(path, call.Text("commit"), call.Ct);
         var commit = (await reader.FindCommitAsync(path, id, call.Ct))!;
         var diff = await reader.ReadDiffAsync(path, commit, call.Ct);
@@ -467,6 +467,7 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         answer.Add($"commit {commit.Info.Id}");
         answer.Add($"parents {(commit.Parents.Count == 0 ? "none, this is a first commit" : string.Join(' ', commit.Parents))}");
         answer.Add($"author {commit.Info.Author}{With(commit.Info)}, {Time(commit.Info.CommittedAt)}");
+        await AddChecksAsync(answer, access.Repo.Id, id, call.Ct);
         answer.Add("");
         answer.Add(commit.Info.Subject);
         if (commit.Body.Length > 0)
@@ -577,6 +578,11 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             });
         }
 
+        if (from is not null)
+        {
+            await AddChecksAsync(answer, access.Repo.Id, from, call.Ct);
+        }
+
         if (pull.Description.Length > 0)
         {
             answer.Add("");
@@ -593,7 +599,10 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
                 _ => entry.Kind.ToString().ToLowerInvariant(),
             };
             answer.Add("");
-            answer.Add($"--- {entry.User.Username} {deed}, {Time(entry.At)}{(entry.CommitId is { } id ? $", at commit {id}" : "")}");
+            var place = entry.Path is not null ? $" [{entry.Id}] on {entry.Path} line {entry.Line} {(entry.IsOld ? "before" : "after")} the change"
+                : entry.ReplyToId is { } answered ? $" in answer to [{answered}]" : "";
+            answer.Add($"--- {entry.User.Username} {deed}{place}, {Time(entry.At)}{(entry.CommitId is { } id ? $", at commit {id}" : "")}{(entry.DoneBy is { } by ? $" (marked as done by {by.Username})" : "")}");
+            _ = entry.Quote.Split('\n').Where(line => line.Length > 0).All(line => answer.Add($"> {line}"));
             _ = entry.Text.Split('\n').Where(line => entry.Text.Length > 0).All(answer.Add);
         }
 
@@ -650,6 +659,15 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         return start <= count
             ? (start, (int)Math.Min(start - 1L + call.Number("line_count", DefaultLines), count))
             : throw new Refusal($"The file has only {count} lines{(count == FileReader.MaxLines ? " that can be read here" : "")}.");
+    }
+
+    /// <summary>What other programs, such as a build server, found out about a commit.</summary>
+    private async Task AddChecksAsync(Answer answer, int repoId, string commit, CancellationToken ct)
+    {
+        foreach (var check in (await checks.ListAsync(repoId, [commit], ct))[commit])
+        {
+            answer.Add($"check {check.Name}: {check.State.ToString().ToLowerInvariant()}{(check.Text.Length > 0 ? $", {check.Text}" : "")}{(check.Link is null ? "" : $" ({check.Link})")}");
+        }
     }
 
     private static string Line(CommitInfo commit) => $"{commit.Id}  {Time(commit.CommittedAt)}  {commit.Author}{With(commit)}: {(commit.Subject.Length > 0 ? commit.Subject : "(no message)")}";

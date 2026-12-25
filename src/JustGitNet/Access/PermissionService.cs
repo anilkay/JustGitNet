@@ -169,6 +169,30 @@ public sealed class PermissionService(AppDbContext db, AccessService access, Aud
             return OpResult.Ok;
         });
 
+    /// <param name="approvals">Null if commits may be pushed to such a branch without a pull request.</param>
+    public Task<OpResult> SetRuleApprovalsAsync(User actor, int repoId, int ruleId, int? approvals) =>
+        ChangeRuleAsync(actor, repoId, ruleId, adminOnly: false, async (repo, rule) =>
+        {
+            if (approvals is < 0 or > BranchPattern.MaxApprovals)
+            {
+                return OpResult.Invalid($"En çok {BranchPattern.MaxApprovals} onay istenebilir.");
+            }
+
+            if (rule.Approvals != approvals)
+            {
+                await RecordAsync(actor, repo, approvals switch
+                {
+                    null => $"{rule.Pattern} kuralında doğrudan push'a izin verdi",
+                    0 => $"{rule.Pattern} kuralında PR'ı zorunlu yaptı",
+                    { } count => $"{rule.Pattern} kuralında PR'ı ve {count} onayı zorunlu yaptı",
+                });
+            }
+
+            rule.Approvals = approvals;
+            Log(actor, repo, "rule {Pattern}: approvals set to {Value}", rule.Pattern, approvals);
+            return OpResult.Ok;
+        });
+
     private Task<OpResult> ChangeRuleAsync(
         User actor, int repoId, int ruleId, bool adminOnly, Func<Repository, BranchRule, Task<OpResult>> change) =>
         ChangeAsync(actor, repoId, adminOnly, async repo =>

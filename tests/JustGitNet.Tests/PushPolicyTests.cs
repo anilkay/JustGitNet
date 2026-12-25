@@ -53,6 +53,16 @@ public class PushPolicyTests
     }
 
     [Fact]
+    public void A_branch_that_changes_only_by_pull_requests_can_only_be_made()
+    {
+        var pull = new BranchRights { OnlyByPull = true, Approvals = 0 };
+        AssertDenied(Decide(Update("refs/heads/main"), pull), "refs/heads/main", "main branch'i yalnızca PR ile değişir. Başka bir branch'e push'layıp PR açın.");
+        AssertDenied(Decide(Delete("refs/heads/main"), pull), "refs/heads/main", "main branch'i yalnızca PR ile değişir, silinemez.");
+        Assert.Empty(Decide(Create("refs/heads/main"), pull).Denied);
+        AssertDenied(Decide(Create("refs/heads/main"), new BranchRights { Approvals = 0 }), "refs/heads/main", "main branch'ine push yetkiniz yok.");
+    }
+
+    [Fact]
     public void Tags_follow_write_access_alone()
     {
         Assert.Empty(Decide(Update("refs/tags/v1"), None).Denied);

@@ -6,6 +6,9 @@ namespace JustGitNet.Access;
 /// <summary>A branch rule's pattern: a branch name, or a prefix followed by a single "*" at the end.</summary>
 public static class BranchPattern
 {
+    /// <summary>The most a rule can ask for before a pull request is merged.</summary>
+    public const int MaxApprovals = 5;
+
     public const int MaxLength = 200;
 
     private static readonly SearchValues<char> Forbidden = SearchValues.Create(" ~^:?*[\\");

@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225072546_PullRequests";
+    public override string LastMigrationId => "20261225192618_RulesAndChecks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -92,6 +92,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER");
 
+                b.Property<int?>("Approvals")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("Pattern")
                     .IsRequired()
                     .HasColumnType("TEXT")
@@ -124,6 +127,49 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId");
 
                 b.ToTable("BranchRuleUsers");
+            });
+
+        modelBuilder.Entity("JustGitNet.Data.CommitCheck", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("At")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("CommitId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Link")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("RepositoryId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("State")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId");
+
+                b.HasIndex("RepositoryId", "CommitId", "Name")
+                    .IsUnique();
+
+                b.ToTable("CommitChecks");
             });
 
         modelBuilder.Entity("JustGitNet.Data.Mirror", b =>
@@ -172,10 +218,29 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("CommitId")
                     .HasColumnType("TEXT");
 
+                b.Property<int?>("DoneById")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsOld")
+                    .HasColumnType("INTEGER");
+
                 b.Property<int>("Kind")
                     .HasColumnType("INTEGER");
 
+                b.Property<int?>("Line")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Path")
+                    .HasColumnType("TEXT");
+
                 b.Property<int>("PullRequestId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Quote")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("ReplyToId")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("Text")
@@ -187,7 +252,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("DoneById");
+
                 b.HasIndex("PullRequestId");
+
+                b.HasIndex("ReplyToId");
 
                 b.HasIndex("UserId");
 
@@ -546,6 +615,23 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("User");
             });
 
+        modelBuilder.Entity("JustGitNet.Data.CommitCheck", b =>
+            {
+                b.HasOne("JustGitNet.Data.Repository", null)
+                    .WithMany()
+                    .HasForeignKey("RepositoryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("JustGitNet.Data.User", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
         modelBuilder.Entity("JustGitNet.Data.Mirror", b =>
             {
                 b.HasOne("JustGitNet.Data.Repository", null)
@@ -557,17 +643,29 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("JustGitNet.Data.PullEvent", b =>
             {
+                b.HasOne("JustGitNet.Data.User", "DoneBy")
+                    .WithMany()
+                    .HasForeignKey("DoneById")
+                    .OnDelete(DeleteBehavior.Restrict);
+
                 b.HasOne("JustGitNet.Data.PullRequest", null)
                     .WithMany("Events")
                     .HasForeignKey("PullRequestId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
+                b.HasOne("JustGitNet.Data.PullEvent", null)
+                    .WithMany()
+                    .HasForeignKey("ReplyToId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
                 b.HasOne("JustGitNet.Data.User", "User")
                     .WithMany()
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+
+                b.Navigation("DoneBy");
 
                 b.Navigation("User");
             });

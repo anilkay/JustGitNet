@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 
 namespace JustGitNet.Pages.Repo;
 
-public sealed class PullModel(AccessService access, RepoService repos, GitReader reader, IOptions<AppOptions> options, PullService pulls)
+public sealed class PullModel(AccessService access, RepoService repos, GitReader reader, IOptions<AppOptions> options, PullService pulls, CheckService checks)
     : RepoPageModel(access, repos, reader, options)
 {
     private const int MaxCommits = 100;
@@ -36,11 +36,26 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
     /// <summary>Whether the commits have pages: those that no branch or tag leads to have none.</summary>
     public bool HasCommitPages { get; private set; }
 
+    /// <summary>The commit this user said something about last, if the source has moved on since.</summary>
+    public string? LastLook { get; private set; }
+
+    /// <summary>Those of the commits that came after it.</summary>
+    public IReadOnlySet<string> NewCommits { get; private set; } = new HashSet<string>();
+
+    /// <summary>What other programs found out about the commits.</summary>
+    public ILookup<string, CommitCheck> Checks { get; private set; } = Array.Empty<CommitCheck>().ToLookup(_ => "");
+
+    /// <summary>The same of the last commit.</summary>
+    public IReadOnlyList<CommitCheck> LastChecks { get; private set; } = [];
+
     public IReadOnlyList<PullReview> Reviews { get; private set; } = [];
 
     public bool CanMerge { get; private set; }
 
     public bool CanDeleteSource { get; private set; }
+
+    /// <summary>What the rule of the target asks for.</summary>
+    public PullDemand? Demand { get; private set; }
 
     public bool CanManage => PullService.CanManage(HttpContext.CurrentUser(), Access, Pull);
 
@@ -53,14 +68,78 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
     /// <summary>What the user had typed when something went wrong.</summary>
     public string Typed { get; private set; } = "";
 
+    public IReadOnlyList<FileDiff> Files => (Preview?.Diff ?? Diff)?.Files ?? [];
+
+    /// <summary>What was said about single lines.</summary>
+    public LineTalk Lines { get; private set; } = null!;
+
+    /// <summary>The line that a form for a comment is open at, and what is in it.</summary>
+    public LinePlace? Writing { get; private set; }
+
+    public string LineTyped { get; private set; } = "";
+
+    public bool CanWriteOnLines => Preview is not null && PullService.CanTalk(Access);
+
+    public bool CanTalk => PullService.CanTalk(Access);
+
+    public bool CanFinish(PullEvent root) => PullService.CanFinish(HttpContext.CurrentUser(), Access, Pull, root);
+
     /// <summary>Links lead to other sites or into this one, and pictures from elsewhere are links, as in a README.</summary>
     public static string Format(string text) => Markdown.ToHtml(text, LinkFrom, _ => null);
 
     private static string? LinkFrom(string address) =>
         Uri.TryCreate(address, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) ? address : null;
 
-    public async Task<IActionResult> OnGetAsync(string owner, string repo, int number, CancellationToken ct) =>
-        await FindAsync(owner, repo, number, ct) ? await ShowAsync(ct) : NotFound();
+    /// <param name="at">The line to write a comment on, as LineTalk.Address has it.</param>
+    public async Task<IActionResult> OnGetAsync(string owner, string repo, int number, string? at, CancellationToken ct)
+    {
+        if (!await FindAsync(owner, repo, number, ct))
+        {
+            return NotFound();
+        }
+
+        var page = await ShowAsync(ct);
+        Writing = CanWriteOnLines ? LineTalk.FindAddress(Files, at) : null;
+        return page;
+    }
+
+    public async Task<IActionResult> OnPostSayOnLineAsync(
+        string owner, string repo, int number, string? path, string? side, int line, string? text, string? head, string? into, CancellationToken ct)
+    {
+        var id = 0;
+        bool? isOld = side switch { "old" => true, "new" => false, _ => null };
+        var page = await ChangeAsync(owner, repo, number, ct, async () =>
+        {
+            var preview = Pull.State == PullState.Open && Source is not null && Target is not null
+                ? await Reader.PreviewMergeAsync(DiskPath, Source, Target, ct)
+                : null;
+            (var result, id) = await pulls.SayOnLineAsync(
+                HttpContext.CurrentUser(), Access, Pull, preview?.Diff.Files ?? [], Source, hasMoved: head != Source?.Tip || into != Target?.Tip, path, isOld, line, text);
+            return result;
+        }, () => $"#s{id}");
+
+        if (Error is not null)
+        {
+            // The form opens again where it was, if that place is still there.
+            var file = Files.ToList().FindIndex(f => f.Path == path);
+            Writing = CanWriteOnLines && file >= 0 && isOld is { } old && LineTalk.FindLine(Files[file], old, line) is { } index ? new LinePlace(file, index) : null;
+            (LineTyped, Typed) = Writing is null ? ("", text ?? "") : (text ?? "", "");
+        }
+
+        return page;
+    }
+
+    public Task<IActionResult> OnPostReplyAsync(string owner, string repo, int number, int id, string? text, string? back, CancellationToken ct)
+    {
+        Typed = text ?? "";
+        return ChangeAsync(owner, repo, number, ct, () => pulls.AnswerAsync(HttpContext.CurrentUser(), Access, Pull, id, text), () => AnchorOf(id, back));
+    }
+
+    public Task<IActionResult> OnPostDoneAsync(string owner, string repo, int number, int id, bool value, string? back, CancellationToken ct) =>
+        ChangeAsync(owner, repo, number, ct, () => pulls.FinishAsync(HttpContext.CurrentUser(), Access, Pull, id, value), () => AnchorOf(id, back));
+
+    /// <summary>Back to the line, or to the place in the talk.</summary>
+    private static string AnchorOf(int id, string? back) => $"#{(back == "line" ? 's' : 'y')}{id}";
 
     public Task<IActionResult> OnPostSayAsync(string owner, string repo, int number, PullEventKind kind, string? text, string? head, CancellationToken ct)
     {
@@ -97,7 +176,7 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
         return true;
     }
 
-    private async Task<IActionResult> ChangeAsync(string owner, string repo, int number, CancellationToken ct, Func<Task<OpResult>> change)
+    private async Task<IActionResult> ChangeAsync(string owner, string repo, int number, CancellationToken ct, Func<Task<OpResult>> change, Func<string>? anchor = null)
     {
         if (!await FindAsync(owner, repo, number, ct))
         {
@@ -108,7 +187,7 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
         switch (result.Status)
         {
             case OpStatus.Ok:
-                return Redirect($"{Path}/pulls/{number}");
+                return Redirect($"{Path}/pulls/{number}{anchor?.Invoke()}");
             case OpStatus.Invalid:
                 Error = result.Message;
                 return await FindAsync(owner, repo, number, ct) ? await ShowAsync(ct) : NotFound();
@@ -116,6 +195,17 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
                 return StatusCode(StatusCodes.Status403Forbidden);
             default:
                 return NotFound();
+        }
+    }
+
+    private async Task LookBackAsync(BranchInfo source, BranchInfo target, CancellationToken ct)
+    {
+        var user = HttpContext.CurrentUser();
+        if (user.Id != Pull.AuthorId
+            && Pull.Events.LastOrDefault(e => e.UserId == user.Id && e.CommitId is not null)?.CommitId is { } last && last != source.Tip
+            && await Reader.ListNewAsync(DiskPath, last, source, target, MaxCommits, ct) is var (commits, _))
+        {
+            (LastLook, NewCommits) = (last, commits.Select(c => c.Id).ToHashSet());
         }
     }
 
@@ -129,7 +219,8 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
                 Preview = await Reader.PreviewMergeAsync(DiskPath, Source, Target, ct);
                 (Commits, HasMoreCommits) = await Reader.ListBetweenAsync(DiskPath, Source.Tip, Target.Tip, MaxCommits, ct);
                 HasCommitPages = true;
-                (CanMerge, CanDeleteSource) = await pulls.RightsAsync(HttpContext.CurrentUser(), Access, Pull, Source, ct);
+                await LookBackAsync(Source, Target, ct);
+                (CanMerge, CanDeleteSource, Demand) = await pulls.RightsAsync(HttpContext.CurrentUser(), Access, Pull, Source, ct);
             }
         }
         else if (Pull is { BaseId: { } start, HeadId: { } end })
@@ -143,6 +234,10 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
             }
         }
 
+        var last = Pull.State == PullState.Open ? Source?.Tip : Pull.HeadId;
+        Checks = await checks.ListAsync(Access.Repo.Id, [.. Commits.Select(c => c.Id), .. last is null ? Array.Empty<string>() : [last]], ct);
+        LastChecks = [.. Checks[last ?? ""]];
+        Lines = LineTalk.Of(Pull, Files);
         return Page();
     }
 }

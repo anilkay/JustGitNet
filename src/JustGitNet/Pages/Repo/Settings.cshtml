@@ -96,6 +96,10 @@
         <div class="rule">
             <div class="rule-head">
                 <h3><code>@rule.Pattern</code></h3>
+                @if (rule.Approvals is { } needed)
+                {
+                    <span class="tag accent">@(needed == 0 ? "yalnızca PR ile" : $"PR ve {needed} onay")</span>
+                }
                 @if (Model.IsForMissingBranch(rule))
                 {
                     <span class="tag">branch henüz yok</span>
@@ -107,7 +111,7 @@
             </div>
             @if (rule.Users.Count == 0)
             {
-                <p class="muted">Bu branch'lere yalnızca sahip ve yönetici push yapabilir.</p>
+                <p class="muted">Bu branch'lere yalnızca sahip ve yönetici @(rule.Approvals is null ? "push yapabilir" : "PR merge edebilir").</p>
             }
             else
             {
@@ -155,6 +159,17 @@
                     <button type="submit" class="secondary">Kurala ekle</button>
                 </form>
             }
+            <form method="post" asp-page-handler="SetRuleApprovals" class="inline-form compact">
+                <input type="hidden" name="ruleId" value="@rule.Id">
+                <select name="approvals" aria-label="@rule.Pattern branch'ine commit'ler nasıl gelsin?">
+                    <option value="push" selected="@(rule.Approvals is null)">Doğrudan push yapılabilir</option>
+                    @for (var count = 0; count <= BranchPattern.MaxApprovals; count++)
+                    {
+                        <option value="@count" selected="@(rule.Approvals == count)">@(count == 0 ? "Yalnızca PR ile" : $"Yalnızca PR ile, {count} onayla")</option>
+                    }
+                </select>
+                <button type="submit" class="secondary" aria-label="@rule.Pattern için bu seçimi kaydet">Kaydet</button>
+            </form>
         </div>
     }
     <form method="post" asp-page-handler="AddRule" class="inline-form">
@@ -171,6 +186,7 @@
         <button type="submit">Kural ekle</button>
     </form>
     <p id="pattern-hint" class="hint">Tam ad (<code>main</code>) ya da sonunda <code>*</code> olan bir başlangıç (<code>release/*</code>). Branch'in var olması gerekmez. Birden çok kural uyarsa en belirgin olanı geçerlidir.</p>
+    <p class="hint">"Yalnızca PR ile" seçilirse o branch'e kimse push yapamaz, sahip ve yönetici de. Kuraldakiler PR'ları merge edebilir. Yazma izni olanların onayı sayılır; PR'ı açanın, son commit'i push'layanın ve branch'in eski hâli için verilen onaylar sayılmaz.</p>
 </section>
 
 <section class="card" id="webhooks">

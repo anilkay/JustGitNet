@@ -43,8 +43,19 @@ public static class PushPolicy
             }
 
             var branch = command.RefName[BranchPrefix.Length..];
-            var (canPush, canForce) = rights(branch);
-            if (command.IsDelete && !(canPush && canForce))
+            var right = rights(branch);
+            var (canPush, canForce) = right;
+            if (right.OnlyByPull)
+            {
+                // Somebody has to make the branch before there can be a pull request into it.
+                if (!command.IsCreate)
+                {
+                    denied.Add(new DeniedRef(command.RefName, command.IsDelete
+                        ? $"{branch} branch'i yalnızca PR ile değişir, silinemez."
+                        : $"{branch} branch'i yalnızca PR ile değişir. Başka bir branch'e push'layıp PR açın."));
+                }
+            }
+            else if (command.IsDelete && !(canPush && canForce))
             {
                 denied.Add(new DeniedRef(command.RefName, $"{branch} branch'ini silme yetkiniz yok."));
             }

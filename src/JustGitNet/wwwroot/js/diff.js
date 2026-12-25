@@ -28,6 +28,7 @@
     });
     isWide.addEventListener("change", show);
     show();
+    writeOnLines();
 
     const fold = document.querySelector("[data-diff-fold]");
     fold?.addEventListener("click", () => {
@@ -45,6 +46,12 @@
     unfold();
 
     function unfold() {
+        // Side by side, the row with this id is hidden and another one shows the same.
+        const said = /^#(s\d+|yaz)$/.test(location.hash) && [...document.querySelectorAll(`${location.hash}, [data-at="${location.hash.slice(1)}"]`)].find(place => place.offsetParent);
+        if (said) {
+            said.scrollIntoView({ block: "center" });
+        }
+
         const file = /^#f\d+$/.test(location.hash) && document.querySelector(location.hash);
         if (file && !file.open) {
             file.open = true;
@@ -91,7 +98,17 @@
                 added.push(row);
             } else {
                 flush();
-                if (row.className === "note") {
+                if (row.className === "said") {
+                    const said = row.cloneNode(true);
+                    for (const place of [said, ...said.querySelectorAll("[id]")]) {
+                        if (place.id) {
+                            place.dataset.at = place.id;
+                            place.removeAttribute("id");
+                        }
+                    }
+
+                    body.append(said);
+                } else if (row.className === "note") {
                     const note = body.insertRow();
                     note.className = "note";
                     const cell = note.insertCell();
@@ -123,10 +140,84 @@
                 at.className = `number ${side ? side.className : "nothing"}`;
                 text.className = side ? side.className : "nothing";
                 if (side) {
-                    at.textContent = side.cells[number].textContent;
+                    const link = side.cells[number].querySelector("a");
+                    at.append(link ? link.cloneNode(true) : side.cells[number].textContent);
                     text.append(...side.cells[3].cloneNode(true).childNodes);
                 }
             }
         }
+    }
+    // In a pull request the number of a line leads to a form for a comment. Here it opens without loading the page again.
+    function writeOnLines() {
+        const template = document.getElementById("line-form");
+        if (!template) {
+            return;
+        }
+
+        // One stop for the Tab key in each file; the arrow keys go from line to line.
+        const linksOf = place => [...place.querySelectorAll("td.number a")].filter(link => link.offsetParent);
+        const reset = () => {
+            for (const table of tables) {
+                linksOf(table).forEach((link, index) => link.tabIndex = index === 0 ? 0 : -1);
+            }
+        };
+        reset();
+        button.addEventListener("click", reset);
+        document.addEventListener("keydown", event => {
+            const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+            const link = step && event.target.closest?.("td.number a");
+            if (link) {
+                event.preventDefault();
+                const links = linksOf(link.closest("table"));
+                const next = links[links.indexOf(link) + step];
+                if (next) {
+                    link.tabIndex = -1;
+                    next.tabIndex = 0;
+                    next.focus();
+                }
+            }
+        });
+
+        document.addEventListener("click", event => {
+            const closing = event.target.closest("[data-close-form]");
+            if (closing) {
+                event.preventDefault();
+                const row = closing.closest("tr");
+                row.previousElementSibling?.querySelector("td.number a")?.focus();
+                row.remove();
+                return;
+            }
+
+            const link = event.target.closest("td.number a");
+            if (!link || event.ctrlKey || event.metaKey || event.shiftKey) {
+                return;
+            }
+
+            event.preventDefault();
+            let row = link.closest("tr");
+            while (row.nextElementSibling?.className === "said") {
+                row = row.nextElementSibling;
+            }
+
+            if (!row.querySelector(".line-form")) {
+                const [, side, line] = /-([no])(\d+)/.exec(link.getAttribute("href"));
+                const place = document.createElement("tr");
+                const cell = place.insertCell();
+                const inner = document.createElement("div");
+                place.className = "said";
+                cell.colSpan = 4;
+                inner.className = "said-in";
+                inner.append(template.content.cloneNode(true));
+                cell.append(inner);
+                row.after(place);
+                const form = inner.querySelector("form");
+                form.elements.path.value = link.closest("table").dataset.path;
+                form.elements.side.value = side === "o" ? "old" : "new";
+                form.elements.line.value = line;
+                row = place;
+            }
+
+            row.querySelector("textarea").focus();
+        });
     }
 }

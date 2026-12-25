@@ -1,3 +1,4 @@
+using System.Globalization;
 using JustGitNet.Access;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
@@ -117,6 +118,15 @@ public sealed class SettingsModel(
         ChangeAsync(owner, repo, ct, "rules", value is not { } force
             ? null
             : (user, id) => permissions.SetRuleForceAsync(user, id, ruleId, userId, force));
+
+    /// <param name="approvals">"push" or a number.</param>
+    public Task<IActionResult> OnPostSetRuleApprovalsAsync(string owner, string repo, int ruleId, string? approvals, CancellationToken ct)
+    {
+        int? count = int.TryParse(approvals, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
+        return ChangeAsync(owner, repo, ct, "rules", count is null && approvals != "push"
+            ? null
+            : (user, id) => permissions.SetRuleApprovalsAsync(user, id, ruleId, count));
+    }
 
     public async Task<IActionResult> OnPostAddWebhookAsync(string owner, string repo, string? url, CancellationToken ct)
     {

@@ -1,0 +1,16 @@
+@using JustGitNet.Data
+@using JustGitNet.Pages.Repo
+@using JustGitNet.Repos
+@model (LineThread Thread, PullModel Page, bool IsAtLine)
+@* A comment on a line and its answers. It is shown twice: at the line, and in the talk. *@
+@if (Model.Thread.Root.DoneBy is { } by)
+{
+    <details class="thread">
+        <summary>@by.Username çözüldü dedi</summary>
+        <partial name="_LineThreadBody" model="Model" />
+    </details>
+}
+else
+{
+    <div class="thread"><partial name="_LineThreadBody" model="Model" /></div>
+}

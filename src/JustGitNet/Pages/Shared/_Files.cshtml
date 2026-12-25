@@ -3,6 +3,10 @@
 @{
     // Known for a commit. What a preview would make exists nowhere.
     var sides = ViewData["Sides"] as DiffSides;
+
+    // Only in a pull request: what was said about single lines, and links to say more.
+    var pull = ViewData["Pull"] as JustGitNet.Pages.Repo.PullModel;
+    var canWrite = pull is { CanWriteOnLines: true };
 }
 @if (Model.Count > 0)
 {
@@ -73,7 +77,7 @@
         {
             var html = DiffHtml.Of(file);
             <div class="diff-scroll" tabindex="0" role="region" aria-label="@file.Path değişiklikleri">
-                <table class="diff">
+                <table class="diff" data-path="@(canWrite ? file.Path : null)">
                     @foreach (var (index, line) in file.Lines.Index())
                     {
                         @if (line.Kind == DiffLineKind.Note)
@@ -82,7 +86,19 @@
                         }
                         else
                         {
-                            <tr class="@(line.Kind switch { DiffLineKind.Added => "added", DiffLineKind.Removed => "removed", _ => null })"><td class="number">@line.Old</td><td class="number">@line.New</td><td class="sign">@(line.Kind switch { DiffLineKind.Added => "+", DiffLineKind.Removed => "−", _ => "" })</td><td>@Html.Raw(html[index])</td></tr>
+                            <tr class="@(line.Kind switch { DiffLineKind.Added => "added", DiffLineKind.Removed => "removed", _ => null })"><td class="number">@if (canWrite && line.New is null) {@WriteLink(at, line)} else {@line.Old}</td><td class="number">@if (canWrite && line.New is not null) {@WriteLink(at, line)} else {@line.New}</td><td class="sign">@(line.Kind switch { DiffLineKind.Added => "+", DiffLineKind.Removed => "−", _ => "" })</td><td>@Html.Raw(html[index])</td></tr>
+                            @if (pull is not null)
+                            {
+                                foreach (var thread in pull.Lines.At(at, index))
+                                {
+                                    <tr class="said"><td colspan="4"><div class="said-in" id="s@(thread.Root.Id)"><partial name="_LineThread" model="(thread, pull, true)" /></div></td></tr>
+                                }
+
+                                if (pull.Writing is { } place && place == new JustGitNet.Repos.LinePlace(at, index))
+                                {
+                                    <tr class="said" id="yaz"><td colspan="4"><div class="said-in"><partial name="_LineForm" model="(pull, file.Path, line)" /></div></td></tr>
+                                }
+                            }
                         }
                     }
                 </table>
@@ -97,4 +113,12 @@
             <p class="file-note muted">Uzun olduğu için yalnızca başı gösteriliyor.</p>
         }
     </details>
+}
+@if (canWrite)
+{
+    <template id="line-form"><partial name="_LineForm" model="(pull!, null as string, null as DiffLine)" /></template>
+}
+@functions {
+    private static Microsoft.AspNetCore.Html.IHtmlContent WriteLink(int file, DiffLine line) => new Microsoft.AspNetCore.Html.HtmlString(
+        $"<a href=\"?at={JustGitNet.Repos.LineTalk.Address(file, line)}#yaz\" title=\"Bu satıra yorum yaz\">{line.New ?? line.Old}</a>");
 }

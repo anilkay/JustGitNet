@@ -14,7 +14,16 @@ public enum RepoLevel
 
 public sealed record RepoAccess(Repository Repo, RepoLevel Level, bool CanForce);
 
-public readonly record struct BranchRights(bool CanPush, bool CanForce);
+public readonly record struct BranchRights(bool CanPush, bool CanForce)
+{
+    /// <summary>The user would have the right to push, but this branch takes commits through pull requests only.</summary>
+    public bool OnlyByPull { get; init; }
+
+    /// <summary>How many approvals such a pull request needs. Known to those without any right too; null if none is asked for.</summary>
+    public int? Approvals { get; init; }
+
+    public bool CanMerge => CanPush || OnlyByPull;
+}
 
 /// <summary>Answers what a user may do. The web pages and git both ask here, and nowhere else.</summary>
 public sealed class AccessService(AppDbContext db)
@@ -32,25 +41,28 @@ public sealed class AccessService(AppDbContext db)
     /// <summary>Reads the rules once and returns the answer for any branch, existing or not.</summary>
     public async Task<Func<string, BranchRights>> BranchRightsAsync(User user, RepoAccess access, CancellationToken ct = default)
     {
-        if (access.Level == RepoLevel.Read || access.Repo.IsArchived)
+        if (access.Repo.IsArchived)
         {
             return _ => default;
-        }
-
-        if (access.Level == RepoLevel.Full)
-        {
-            return _ => new BranchRights(CanPush: true, CanForce: true);
         }
 
         var rules = await db.BranchRules.AsNoTracking()
             .Include(r => r.Users.Where(u => u.UserId == user.Id))
             .Where(r => r.RepositoryId == access.Repo.Id)
             .ToListAsync(ct);
-        return branch => BranchPattern.FindBest(rules, branch) switch
+        return branch =>
         {
-            null => new BranchRights(CanPush: true, access.CanForce),
-            { Users: [var entry] } => new BranchRights(CanPush: true, entry.CanForce),
-            _ => default,
+            var rule = BranchPattern.FindBest(rules, branch);
+            var rights = (access.Level, rule) switch
+            {
+                (RepoLevel.Full, _) => new BranchRights(CanPush: true, CanForce: true),
+                (RepoLevel.Write, null) => new BranchRights(CanPush: true, access.CanForce),
+                (RepoLevel.Write, { Users: [var entry] }) => new BranchRights(CanPush: true, entry.CanForce),
+                _ => default,
+            };
+
+            // This holds for the owner and admins too. They can change the rule, and then it is on record.
+            return rule?.Approvals is { } approvals ? new BranchRights { OnlyByPull = rights.CanPush, Approvals = approvals } : rights;
         };
     }
 

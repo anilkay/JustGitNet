@@ -4,6 +4,7 @@ using System.Text.Unicode;
 using JustGitNet;
 using JustGitNet.Access;
 using JustGitNet.Accounts;
+using JustGitNet.Api;
 using JustGitNet.Backup;
 using JustGitNet.Data;
 using JustGitNet.Git;
@@ -72,6 +73,7 @@ services.AddScoped<RepoService>();
 services.AddScoped<PushLog>();
 services.AddSingleton<Merger>();
 services.AddScoped<PullService>();
+services.AddScoped<CheckService>();
 services.AddScoped<Journey>();
 services.AddScoped<GitHttpHandler>();
 services.AddSingleton<McpLimiter>();
@@ -143,7 +145,8 @@ app.UseStatusCodePagesWithReExecute("/error/{0}");
 app.Use((context, next) =>
 {
     // git and agents read the status code itself; an HTML page would only get in their way.
-    if ((context.Request.Path.Value!.Contains(".git/", StringComparison.OrdinalIgnoreCase) || context.Request.Path.StartsWithSegments(McpEndpoints.Path))
+    if ((context.Request.Path.Value!.Contains(".git/", StringComparison.OrdinalIgnoreCase) || context.Request.Path.StartsWithSegments(McpEndpoints.Path)
+            || context.Request.Path.StartsWithSegments(StatusEndpoint.Path + "/repos"))
         && context.Features.Get<IStatusCodePagesFeature>() is { } statusPages)
     {
         statusPages.Enabled = false;
@@ -167,6 +170,7 @@ app.MapGet("/health", async (AppDbContext db, CancellationToken ct) =>
     await db.Database.CanConnectAsync(ct) ? Results.Ok() : Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
 app.MapGitHttp();
 app.MapMcp();
+app.MapStatuses();
 app.MapRazorPages();
 
 app.Run();

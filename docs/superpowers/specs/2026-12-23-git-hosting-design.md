@@ -17,14 +17,14 @@ A git-only hosting application that lets a small team keep its code on its own s
 - A small web interface showing commit history, what a commit changed, files with their history, branches, and what a merge or a cherry-pick would change
 - Pull requests: asking for a merge, talking about it, and merging on the web
 - Read access for agents over MCP
-- Webhooks, which tell other programs about a push
+- Webhooks, which tell other programs about a push, and an address where those say how the commit did
 - Help for those new to git: short lessons on the pages and a personal line of first steps
 - Running as a single container with no external dependencies
 
 ### Out of scope
 
 - Issues, wiki, CI, notifications on the pages, stars, forks
-- Editing files or solving conflicts on the web; comments on single lines, required approvals; searching several repositories at once, commit messages or the past
+- Editing files or solving conflicts on the web; searching several repositories at once, commit messages or the past
 - SSH, Git LFS, two-factor authentication, external login (OAuth/LDAP)
 - Open registration, sending email, publicly readable hosted repositories
 - Transferring the ownership of a repository
@@ -127,7 +127,10 @@ A rule is a branch name or pattern plus the list of users who may push to the ma
 - A rule can be added for a branch that does not exist yet. It takes effect at once: only listed users can create that branch. Deleting a branch does not delete its rule.
 - **[Decision]** On the settings page, an exact-name rule without a matching branch is labelled "branch henüz yok", which also makes typos easy to spot.
 - Repository-level force permission does not apply to a branch that matches a rule; the rule's own force flag does. Only an admin sets this flag too. As at repository level, force permission includes deleting the branch.
-- The repository owner and admins are not affected by rules.
+- The list of a rule does not limit the repository owner and admins.
+- A rule can demand a pull request with 0 to 5 approvals. A matching branch then changes only by merging a pull request on the web: every push that updates, rewrites or deletes it is refused, and so is undoing. Creating it by a push stays possible, for otherwise there would be nothing to open a pull request into. Those listed in the rule may merge.
+- **[Decision]** This demand holds for the owner and admins too. They can take it out of the rule, which the log of changes then shows.
+- **[Decision]** An approval counts if it is of the source's current commit, by somebody who has write access now, and not by whoever pushed that commit; the author cannot approve anyway. A request for changes by somebody with write access holds the merge up until the same person approves.
 - **[Decision]** A pattern is either an exact name or has a single `*` at the end (`release/*`, `*`). When several rules match, the exact name wins, then the longest pattern. For example, if the `*` rule is empty and the `dev` rule lists Ali, Ali can push only to `dev`.
 - **[Decision]** A rule's pattern cannot be edited; the rule is deleted and created again. Otherwise an owner could extend force permission granted by an admin to other branches.
 - **[Decision]** Matching ignores case. On Windows, a push to `MAIN` can overwrite the `main` branch.
@@ -170,7 +173,10 @@ A rule is a branch name or pattern plus the list of users who may push to the ma
 A pull request asks for one branch (the source) to be merged into another (the target) of the same repository. It has a title, a description, and a number that counts from 1 in each repository.
 
 - Everyone who can read the repository may open one, comment, approve it or ask for changes. Nobody reviews their own. The author and those with write access may edit, close and reopen it. In an archived repository nothing can be done.
-- **[Decision]** Merging needs the same permission as a push to the target, branch rules included. Approvals inform; they do not open or lock anything.
+- A comment can be on a single line of the changes, before or after them. It keeps the line and up to three before it. Others answer below it, and who began it or may edit the pull request marks it as done. The page shows it below its line and in the talk.
+- **[Decision]** Such a comment moves with its line when the branch gets new commits, and is found again by its text, not by its number. Once the line has changed, the comment is only in the talk, with the old line and the mark "eski hâli için". Comments that are not done do not stop a merge.
+- **[Decision]** Merging needs the same permission as a push to the target, branch rules included. Approvals only inform, unless the rule of the target demands them (4.1).
+- Whoever said something about an older commit of the source is shown how many commits are new, and gets a page with only the changes since. It compares two merges into the target as it is now, one with the older commit and one with the current one, so that changes of the target, merged or rebased into the source, are left out. With a conflict in either, the two commits themselves are compared. The page opens only for commits that a review or a comment in the pull request is about.
 - **[Decision]** Two ways to merge: a merge commit, which is always made, or a single commit with all changes (squash) whose author is the author of the source's last commit. The committer is the user who merged. The message holds the title and the number, and a `Co-authored-by` line for everybody else who worked on the commits.
 - Deleting the source after the merge is offered to those who could delete it with git. The default branch is never offered.
 - Nothing is merged when there is a conflict, when the source has changed since the user loaded the page, or when the target moves at the same moment. An approval of a source that has changed is refused in the same way, and older ones are marked as given to an earlier state.
@@ -178,7 +184,7 @@ A pull request asks for one branch (the source) to be merged into another (the t
 - If a push with git brings the source into the target, the pull request counts as merged. If one of its branches is deleted, it is closed, and can be reopened when the branch is back.
 - **[Decision]** Only one can be open for the same two branches.
 - When one ends, hidden refs (`refs/justgitnet/pulls/{number}/...`) keep its commits, so its changes stay visible after the branch is gone.
-- Texts are Markdown of at most 20,000 characters, without pictures; links lead only to `http`, `https` and `mailto` addresses. Comments can be deleted by who wrote them, by the owner and by admins; approvals and requests for changes stay.
+- Texts are Markdown of at most 20,000 characters, without pictures; links lead only to `http`, `https` and `mailto` addresses. Comments can be deleted by who wrote them, by the owner and by admins, as long as nobody has answered them; approvals and requests for changes stay.
 - The first push of a new branch prints the address where a pull request can be opened.
 
 ## 6. Git access
@@ -250,6 +256,12 @@ An owner or admin adds up to 10 addresses to a repository. After each push that 
 - The user who pushes does not wait for any of this. The settings page shows how the last attempt went, and a button sends a `ping`.
 - **[Decision]** Waiting messages are kept in memory only. Those not sent before the server stops are lost.
 
+#### Results of other programs
+
+- `POST /api/v3/repos/{owner}/{repo}/statuses/{commit}` saves how a commit did, with the fields of GitHub's commit statuses: `state` (`pending`, `success`, `failure`, `error`), `context`, `description`, `target_url`. It needs an access token with write access, and never takes the web session.
+- There is one result for each `context` of a commit; a later one replaces it. A commit can have 50. The commit must be on a branch or tag, and is named by its full id. Links are `http` or `https` only.
+- **[Decision]** The results inform and do not stop a merge. Nothing is run on the server.
+
 ### 6.5 Import
 
 A repository can begin with the content of one on another git server, given its clone address and, if needed, a token.
@@ -294,6 +306,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/stats` | Numbers of one branch: languages, commits by week, day and hour, and who wrote them |
 | `/{owner}/{repo}/file-list` | The paths of all files as JSON, for the window that finds a file |
 | `/{owner}/{repo}/search` | Finds a text in the files and file names of one branch or all |
+| `/{owner}/{repo}/pulls/{number}/since/{commit}` | What is new in a pull request since somebody looked at that commit |
 | `/{owner}/{repo}/merge-preview` | What merging one branch into another would change |
 | `/{owner}/{repo}/cherry` | Commits of one branch that another lacks |
 | `/{owner}/{repo}/cherry-pick/{id}` | What taking one commit into a branch would change |
@@ -457,14 +470,15 @@ justgitnet-data/
 - `StationVisit`: UserId, Station, ReachedAt, IsSeen; (UserId, Station) unique
 - `Repository`: Id, OwnerId, Name, Description, IsArchived, CreatedAt, LastPushAt, MaintainedAt; (OwnerId, Name) unique
 - `PullRequest`: Id, RepositoryId, Number, Title, Description, Source, Target, AuthorId, CreatedAt, State, EndedAt, BaseId, HeadId, MergeId; (RepositoryId, Number) unique, and (RepositoryId, Source, Target) unique among open ones
-- `PullEvent`: Id, PullRequestId, UserId, At, Kind (comment, approval, request for changes, merge, closing, reopening), Text, CommitId
+- `PullEvent`: Id, PullRequestId, UserId, At, Kind (comment, approval, request for changes, merge, closing, reopening), Text, CommitId; for a comment on a line Path, IsOld, Line, Quote, DoneById; ReplyToId for an answer to one
 - `Push`: Id, RepositoryId, UserId, PushedAt, MoreRefs, PullNumber, IsUndo, IsUnchecked (the check for secrets was skipped)
 - `PushedRef`: Id, PushId, RefName, OldId, NewId, Change, Added, Lost, KeptAs (the hidden ref, or null)
 - `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
 - `RepoImport`: RepositoryId, Url, StartedAt, Error (null while it runs); deleted when it is done
 - `Mirror`: RepositoryId, Url, Username, ProtectedToken, CreatedAt, IsPending, LastSyncAt, LastError
 - `Webhook`: Id, RepositoryId, Url, ProtectedSecret, CreatedAt, LastSentAt, LastStatus, LastError
-- `BranchRule`: Id, RepositoryId, Pattern; (RepositoryId, Pattern) unique
+- `CommitCheck`: Id, RepositoryId, CommitId, Name, State, Text, Link, UserId, At; (RepositoryId, CommitId, Name) unique
+- `BranchRule`: Id, RepositoryId, Pattern, Approvals (null if pushes are allowed); (RepositoryId, Pattern) unique
 - `BranchRuleUser`: BranchRuleId, UserId, CanForce; (BranchRuleId, UserId) unique
 - `AuditEntry`: Id, At, Actor, RepoName, Text (no references, see "Log of changes")
 
@@ -601,6 +615,10 @@ Tests connect a real `git` client to the running application.
 48. What a user has not seen is neither merged nor approved: a commit pushed after the page was loaded stops both.
 49. A merge made with git ends the pull request too, and its changes stay visible after the branch is deleted.
 50. Whoever a commit's message names in a `Co-authored-by` line, a person or a tool like Claude Code, is shown beside its author wherever the author is, and counted in the statistics. Such a line counts only where git itself takes it for one: in the last paragraph of the message.
+51. A comment on a line stays with that line when lines are added before it, and is never shown at another line. It can be written with the keyboard, and without JavaScript.
+52. After a review, a rebase of the source or a merge of the target into it shows no changes as new; one more commit shows only its own.
+53. Nobody, the owner and admins included, gets a commit into a branch whose rule demands an approval without an approval that counts: not by a push, by force, by deleting the branch, by undoing, or by approving what they pushed themselves.
+54. A build server can save a result with a token that may write to the repository, and with no other. It appears with the commit and with its pull request, and text and links in it cannot run anything in a browser.
 
 ## 11. Left to the developer
 

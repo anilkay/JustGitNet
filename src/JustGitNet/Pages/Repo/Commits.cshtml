@@ -1,4 +1,5 @@
 @page "/{owner}/{repo}"
+@using JustGitNet.Repos
 @model CommitsModel
 @{
     ViewData["Title"] = Model.FullName;
@@ -101,6 +102,10 @@ else
                             @foreach (var tag in Model.Tags[commit.Id].Take(3))
                             {
                                 <a class="tag accent" href="@Model.Path/tags" title="Tag">@tag</a>
+                            }
+                            @if (Model.Checks[commit.Id].Any())
+                            {
+                                <partial name="_CheckMark" model="CheckService.Sum(Model.Checks[commit.Id])" />
                             }
                             <button type="button" class="hash" data-copy="@commit.Id" title="@commit.Id" aria-label="@commit.Id[..7], tam kimliği kopyala">@commit.Id[..7]</button>
                             <partial name="_Authors" model="commit" />

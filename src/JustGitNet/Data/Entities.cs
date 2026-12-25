@@ -200,8 +200,54 @@ public sealed class PullEvent
     public PullEventKind Kind { get; set; }
     public string Text { get; set; } = "";
 
-    /// <summary>The last commit of the source that a review is about.</summary>
+    /// <summary>The last commit of the source that a review or a comment on a line is about.</summary>
     public string? CommitId { get; set; }
+
+    /// <summary>Of a comment on a single line: the file, and the line's number before or after the change.</summary>
+    public string? Path { get; set; }
+
+    public bool IsOld { get; set; }
+    public int? Line { get; set; }
+
+    /// <summary>The line and what stood before it, as LineTalk.Quote writes them.</summary>
+    public string Quote { get; set; } = "";
+
+    /// <summary>The comment on a line that this one answers.</summary>
+    public int? ReplyToId { get; set; }
+
+    /// <summary>Who has said that nothing is left to do about a comment on a line.</summary>
+    public int? DoneById { get; set; }
+
+    public User? DoneBy { get; set; }
+}
+
+/// <summary>From the best to the worst, so that the greatest is the word for several.</summary>
+public enum CheckState
+{
+    Success,
+    Pending,
+    Failure,
+}
+
+/// <summary>What another program found out about a commit.</summary>
+public sealed class CommitCheck
+{
+    public int Id { get; set; }
+    public int RepositoryId { get; set; }
+    public required string CommitId { get; set; }
+
+    /// <summary>What was checked, such as "build". There is one result of each name.</summary>
+    public required string Name { get; set; }
+
+    public CheckState State { get; set; }
+    public string Text { get; set; } = "";
+    public string? Link { get; set; }
+
+    /// <summary>Whose token it came with.</summary>
+    public int UserId { get; set; }
+
+    public User User { get; set; } = null!;
+    public DateTimeOffset At { get; set; }
 }
 
 /// <summary>A repository that is being filled from another server, or where that has failed. Gone when it is done.</summary>
@@ -277,6 +323,13 @@ public sealed class BranchRule
     public int Id { get; set; }
     public int RepositoryId { get; set; }
     public required string Pattern { get; set; }
+
+    /// <summary>
+    /// How many approvals a pull request needs before it can be merged into such a branch, which then takes no commits in
+    /// any other way. Null if it does.
+    /// </summary>
+    public int? Approvals { get; set; }
+
     public List<BranchRuleUser> Users { get; set; } = [];
 }
 

@@ -19,6 +19,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<RepoImport> RepoImports => Set<RepoImport>();
     public DbSet<Mirror> Mirrors => Set<Mirror>();
     public DbSet<Webhook> Webhooks => Set<Webhook>();
+    public DbSet<CommitCheck> CommitChecks => Set<CommitCheck>();
     public DbSet<BranchRule> BranchRules => Set<BranchRule>();
     public DbSet<BranchRuleUser> BranchRuleUsers => Set<BranchRuleUser>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -78,7 +79,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             pull.HasMany(p => p.Events).WithOne().HasForeignKey(e => e.PullRequestId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        model.Entity<PullEvent>(entry => entry.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict));
+        model.Entity<PullEvent>(entry =>
+        {
+            entry.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+            entry.HasOne(e => e.DoneBy).WithMany().HasForeignKey(e => e.DoneById).OnDelete(DeleteBehavior.Restrict);
+            entry.HasOne<PullEvent>().WithMany().HasForeignKey(e => e.ReplyToId).OnDelete(DeleteBehavior.Cascade);
+        });
 
         model.Entity<RepoImport>(import =>
         {
@@ -99,6 +105,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             access.HasKey(a => new { a.RepositoryId, a.UserId });
             access.HasOne<Repository>().WithMany().HasForeignKey(a => a.RepositoryId).OnDelete(DeleteBehavior.Cascade);
             access.HasOne(a => a.User).WithMany().HasForeignKey(a => a.UserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        model.Entity<CommitCheck>(check =>
+        {
+            check.HasIndex(c => new { c.RepositoryId, c.CommitId, c.Name }).IsUnique();
+            check.HasOne<Repository>().WithMany().HasForeignKey(c => c.RepositoryId).OnDelete(DeleteBehavior.Cascade);
+            check.HasOne(c => c.User).WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         model.Entity<BranchRule>(rule =>

@@ -10,6 +10,8 @@
     ViewData["From"] = pull.Source;
     ViewData["To"] = pull.Target;
     ViewData["Sides"] = Model.Sides;
+    ViewData["Pull"] = Model;
+    var openThreads = Model.Lines.Threads.Count(thread => thread.Root.DoneById is null);
 }
 @section Head {
     <link rel="stylesheet" href="~/css/files.css" asp-append-version="true">
@@ -18,6 +20,7 @@
 <aside class="lesson">
     <h2>PR'a bakmak</h2>
     <p><strong>Onayla</strong>, "bence merge edilebilir" demektir. <strong>Değişiklik iste</strong> ise neyin düzelmesi gerektiğini söyler. Branch'e yeni commit gelirse eski onaylar "eski hâli için" diye işaretlenir.</p>
+    <p>Değişikliklerde bir satırın numarasına basınca o satıra yorum yazarsınız. Satır değişene kadar yorum onunla birlikte taşınır.</p>
     <p>Merge commit'i branch'in bütün commit'lerini olduğu gibi getirir. <strong>Tek commit</strong> (squash) hepsini bir commit'te toplar; küçük düzeltmelerle dolu bir branch için uygundur.</p>
     <pre><code>git switch @pull.Target
 git merge --no-ff @pull.Source</code></pre>
@@ -57,6 +60,13 @@ git merge --no-ff @pull.Source</code></pre>
         </details>
     }
 </section>
+@if (Model.LastLook is { } last)
+{
+    <div class="message since">
+        <p><strong>@(Model.NewCommits.Count > 0 ? $"Son bakışınızdan beri {Model.NewCommits.Count} yeni commit var." : "Branch son bakışınızdan beri değişti.")</strong></p>
+        <a class="button small secondary" href="@Model.Path/pulls/@pull.Number/since/@last">Ne değişti?</a>
+    </div>
+}
 @if (Model.Commits.Count > 0)
 {
     <details class="card commits-of" open="@(Model.Commits.Count <= 10)">
@@ -75,21 +85,50 @@ git merge --no-ff @pull.Source</code></pre>
                         <span class="row-name">@subject</span>
                     }
                     <span class="meta muted">
+                        @if (Model.Checks[commit.Id].Any())
+                        {
+                            <partial name="_CheckMark" model="CheckService.Sum(Model.Checks[commit.Id])" />
+                        }
                         <code>@commit.Id[..7]</code>
                         <partial name="_Authors" model="commit" />
                         <partial name="_Time" model="commit.CommittedAt" />
+                        @if (Model.NewCommits.Contains(commit.Id))
+                        {
+                            <span class="tag accent">yeni</span>
+                        }
                     </span>
                 </li>
             }
         </ul>
     </details>
 }
-<h2>Konuşma</h2>
+<h2 id="konusma">Konuşma</h2>
 @if (pull.Events.Count > 0)
 {
     <ol class="talk">
-        @foreach (var entry in pull.Events)
+        @foreach (var entry in pull.Events.Where(e => e.ReplyToId is null))
         {
+            if (entry.Path is not null)
+            {
+                var isPlaced = Model.Lines.Placed.Contains(entry.Id);
+                <li id="y@(entry.Id)" class="card">
+                    <p class="spot">
+                        @if (isPlaced)
+                        {
+                            <a href="#s@(entry.Id)">@entry.Path</a>
+                        }
+                        else
+                        {
+                            <span>@entry.Path</span>
+                            <span class="tag" title="Bu satır sonra değişti ya da artık değişiklikler arasında yok">eski hâli için</span>
+                        }
+                    </p>
+                    <partial name="_Quote" model="entry" />
+                    <partial name="_LineThread" model="(Model.Lines.Threads.First(thread => thread.Root.Id == entry.Id), Model, false)" />
+                </li>
+                continue;
+            }
+
             var (deed, tone) = entry.Kind switch
             {
                 PullEventKind.Approved => ("onayladı", "good"),
@@ -151,12 +190,17 @@ git merge --no-ff @pull.Source</code></pre>
                         <span class="tag @(review.IsApproval ? "good" : "danger")">@(review.IsApproval ? "onayladı" : "değişiklik istedi")</span>
                         @if (review.IsOutdated)
                         {
-                            <span class="tag" title="Sonra branch'e yeni commit geldi">eski hâli için</span>
+                            <a class="tag" href="@Model.Path/pulls/@pull.Number/since/@review.CommitId" title="Sonra branch'e yeni commit geldi. O zamandan beri ne değişti?">eski hâli için</a>
                         }
                     </li>
                 }
             </ul>
         }
+        @if (openThreads > 0)
+        {
+            <p class="muted"><a href="#konusma">@openThreads satır konuşması açık.</a> Merge etmeye engel değildir.</p>
+        }
+        <partial name="_Checks" model="Model.LastChecks" />
         @if (Model.Preview is not { } preview)
         {
             <div class="message error"><p><strong>@(Model.Source is null ? pull.Source : pull.Target) branch'i artık yok.</strong> Yeniden push'lanana kadar bu PR merge edilemez.</p></div>
@@ -176,7 +220,18 @@ git push</code></pre>
             }
             else if (preview is { Ahead: > 0, IsRelated: true })
             {
-                @if (Model.CanMerge)
+                if (Model.Demand is { Needed: > 0 } or { IsMet: false })
+                {
+                    <div class="message @(Model.Demand.IsMet ? "success" : null)">
+                        <p><strong>@(Model.Demand.IsMet ? $"Gereken {Model.Demand.Needed} onay var." : Model.Demand.Problem)</strong></p>
+                        @if (!Model.Demand.IsMet)
+                        {
+                            <p class="hint">@pull.Target branch'inin kuralı bunu istiyor. PR'ı açanın, son commit'i push'layanın, yazma izni olmayanların ve eski hâli için verilen onaylar sayılmaz.</p>
+                        }
+                    </div>
+                }
+
+                if (Model.CanMerge && Model.Demand is not { IsMet: false })
                 {
                     <form class="card" method="post" asp-page-handler="Merge">
                         <input type="hidden" name="head" value="@head">
@@ -192,9 +247,9 @@ git push</code></pre>
                         <button type="submit">Merge et</button>
                     </form>
                 }
-                else
+                else if (!Model.CanMerge)
                 {
-                    <p class="muted">@pull.Target branch'ine push yetkisi olan biri merge edebilir.</p>
+                    <p class="muted">@(Model.Demand is null ? $"{pull.Target} branch'ine push yetkisi olan biri merge edebilir." : $"{pull.Target} kuralındaki kullanıcılar, repo sahibi ve yönetici merge edebilir.")</p>
                 }
             }
         }

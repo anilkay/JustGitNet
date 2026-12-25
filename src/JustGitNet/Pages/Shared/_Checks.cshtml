@@ -1,0 +1,27 @@
+@model IReadOnlyList<CommitCheck>
+@* What other programs found out about one commit. *@
+@if (Model.Count > 0)
+{
+    var bad = Model.Count(check => check.State == CheckState.Failure);
+    var waiting = Model.Count(check => check.State == CheckState.Pending);
+    <details class="card checks" open="@(bad > 0 || waiting > 0 || Model.Count <= 3)">
+        <summary>@(bad > 0 ? $"{Model.Count} kontrolden {bad} tanesi başarısız" : waiting > 0 ? $"{Model.Count} kontrolden {waiting} tanesi sürüyor" : $"{Model.Count} kontrolün hepsi geçti")</summary>
+        <ul class="rows picks">
+            @foreach (var check in Model)
+            {
+                <li>
+                    <partial name="_CheckMark" model="check.State" />
+                    <strong>@check.Name</strong>
+                    <span class="check-text">@check.Text</span>
+                    <span class="meta muted">
+                        <partial name="_Time" model="check.At" />
+                        @if (check.Link is not null)
+                        {
+                            <a href="@check.Link" rel="noopener noreferrer nofollow">Ayrıntı</a>
+                        }
+                    </span>
+                </li>
+            }
+        </ul>
+    </details>
+}

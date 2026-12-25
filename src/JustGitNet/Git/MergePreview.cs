@@ -54,3 +54,8 @@ public sealed record MergePreview(int Ahead, int Behind, bool IsRelated, IReadOn
         return (fields[0], paths.Select(path => new MergeConflict(path, kinds.GetValueOrDefault(path, ConflictKind.Other))).ToList());
     }
 }
+
+/// <summary>What has changed about a branch that is to be merged since it was at an older commit.</summary>
+/// <param name="Commits">Those that are new, the newest first.</param>
+/// <param name="IsClean">Whether two merges are compared. With a conflict it is the branch itself.</param>
+public sealed record PullProgress(string Tip, IReadOnlyList<CommitInfo> Commits, bool HasMore, CommitDiff Diff, bool IsClean);

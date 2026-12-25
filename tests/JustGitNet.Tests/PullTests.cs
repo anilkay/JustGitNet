@@ -233,7 +233,7 @@ public sealed class PullTests(AppFixture app) : IClassFixture<AppFixture>
         Assert.Contains("yeni commit geldi", await WebClient.TextAsync(await s.Web.PostAsync(page, "Merge", ("head", seen))));
         Assert.Contains("yeni commit geldi", await WebClient.TextAsync(await reviewer.PostAsync(page, "Say", ("kind", "Approved"), ("head", seen))));
         Assert.Equal(main, await TipAsync(s, "main"));
-        Assert.Contains("eski hâli için</span>", await s.Web.GetTextAsync(page));
+        Assert.Contains("eski hâli için</a>", await s.Web.GetTextAsync(page));
     }
 
     [Fact]

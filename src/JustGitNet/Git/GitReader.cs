@@ -51,6 +51,8 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     /// <summary>The newest are listed. More are of no use on a page.</summary>
     public const int MaxTags = 500;
 
+    public const int MaxNewCommits = 100;
+
     private const int MaxTagsLength = 1024 * 1024;
 
     // As long as the longest ref name a push may contain.
@@ -343,6 +345,51 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
         return ids.Where(arrived.Contains).ToHashSet(StringComparer.Ordinal);
     }
 
+    /// <summary>
+    /// The commits, the newest first, that came to a branch since it was at an older one. What the other branch has does
+    /// not count, nor what is the same as before under another id, after a rebase. Null if git no longer has the older one.
+    /// </summary>
+    public async Task<(IReadOnlyList<CommitInfo> Commits, bool HasMore)?> ListNewAsync(
+        string repoPath, string old, BranchInfo branch, BranchInfo into, int limit, CancellationToken ct = default)
+    {
+        if ((await git.RunAsync(["--git-dir", repoPath, "cat-file", "-e", old + "^{commit}"], ct)).ExitCode != 0)
+        {
+            return null;
+        }
+
+        var output = await RunAsync(
+            repoPath, ct, "log", "-z", "--cherry-pick", "--right-only", "--no-merges", $"--format={InfoFormat}",
+            Invariant($"-n{limit + 1}"), $"{old}...{branch.Tip}", "^" + into.Tip, "--");
+        var commits = ReadAll(output).ToList();
+        return ([.. commits.Take(limit)], commits.Count > limit);
+    }
+
+    /// <summary>
+    /// What a merge of the branch would bring now, compared with what it would have brought when the branch was at an
+    /// older commit. So what came from the other branch, by a merge or a rebase, is not in it.
+    /// </summary>
+    public async Task<PullProgress?> ReadProgressAsync(string repoPath, string old, BranchInfo branch, BranchInfo into, CancellationToken ct = default)
+    {
+        if (await ListNewAsync(repoPath, old, branch, into, MaxNewCommits, ct) is not var (commits, hasMore))
+        {
+            return null;
+        }
+
+        await using var objects = await TemporaryObjects.CreateAsync(repoPath, logger, ct);
+        var trees = await Task.WhenAll(MergeAsync(old), MergeAsync(branch.Tip));
+        var isClean = trees is [not null, not null];
+        var result = await CompareAsync(repoPath, isClean ? [trees[0]!, trees[1]!] : [old, branch.Tip], objects.Folder, ct);
+        return new PullProgress(branch.Tip, commits, hasMore, CommitDiff.Parse(result.Output, result.IsCut), isClean);
+
+        // Null if there is a conflict, or nothing in common.
+        async Task<string?> MergeAsync(string tip)
+        {
+            var merge = await git.RunAsync(
+                ["--git-dir", repoPath, "merge-tree", "--write-tree", "--no-messages", into.Tip, tip], ct, objectFolder: objects.Folder);
+            return merge.ExitCode == 0 ? merge.Output.Trim() : null;
+        }
+    }
+
     private async Task<string?> FindCommonAsync(string repoPath, string one, string other, CancellationToken ct)
     {
         // Prints nothing if the two have no common commit. "git merge" refuses to join such branches.
@@ -481,15 +528,15 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     public async Task<bool> HasMergeAsync(string repoPath, string olderId, string newerId, CancellationToken ct = default) =>
         (await RunAsync(repoPath, ct, "rev-list", "--merges", "-n1", newerId, "^" + olderId, "--")).Length > 0;
 
-    internal static string Shorten(string text)
+    internal static string Shorten(string text, int limit = MaxTextLength)
     {
-        if (text.Length <= MaxTextLength)
+        if (text.Length <= limit)
         {
             return text;
         }
 
         // Not in the middle of a character that takes two places.
-        var end = char.IsHighSurrogate(text[MaxTextLength - 1]) ? MaxTextLength - 1 : MaxTextLength;
+        var end = char.IsHighSurrogate(text[limit - 1]) ? limit - 1 : limit;
         return text[..end] + "…";
     }
 

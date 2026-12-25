@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 
 namespace JustGitNet.Pages.Repo;
 
-public sealed class CommitsModel(AccessService access, RepoService repos, GitReader reader, IOptions<AppOptions> options, ImportService imports)
+public sealed class CommitsModel(AccessService access, RepoService repos, GitReader reader, IOptions<AppOptions> options, ImportService imports, CheckService checks)
     : RepoPageModel(access, repos, reader, options)
 {
     /// <summary>The branch shown, or null while the repository is empty.</summary>
@@ -20,6 +20,9 @@ public sealed class CommitsModel(AccessService access, RepoService repos, GitRea
 
     /// <summary>The names of the tags on each commit.</summary>
     public ILookup<string, string> Tags { get; private set; } = Array.Empty<TagInfo>().ToLookup(_ => "", _ => "");
+
+    /// <summary>What other programs found out about each commit.</summary>
+    public ILookup<string, CommitCheck> Checks { get; private set; } = Array.Empty<CommitCheck>().ToLookup(_ => "");
 
     public int PageNumber { get; private set; } = 1;
 
@@ -76,6 +79,7 @@ public sealed class CommitsModel(AccessService access, RepoService repos, GitRea
         }
 
         Commits = await Reader.ListCommitsAsync(DiskPath, Branch.Tip, PageNumber, ct: ct);
+        Checks = await checks.ListAsync(Access.Repo.Id, [.. Commits.Items.Select(c => c.Id)], ct);
         Tags = (await Reader.ListTagsAsync(DiskPath, ct)).Tags.Where(tag => tag.Commit is not null).ToLookup(tag => tag.Commit!, tag => tag.Name);
         return Page();
     }

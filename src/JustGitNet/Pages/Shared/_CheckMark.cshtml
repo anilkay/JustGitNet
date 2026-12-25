@@ -1,0 +1,18 @@
+@model CheckState
+@* A mark with a word: never the color alone. *@
+@{ var (name, text) = Model switch { CheckState.Success => ("good", "Geçti"), CheckState.Pending => ("waiting", "Sürüyor"), _ => ("bad", "Başarısız") }; }
+<svg class="check-mark @name" viewBox="0 0 16 16" width="16" height="16" role="img" aria-label="@text">
+    <title>@text</title>
+    @switch (Model)
+    {
+        case CheckState.Success:
+            <path d="M3 8.5l3.2 3.2L13 5" />
+            break;
+        case CheckState.Pending:
+            <circle cx="8" cy="8" r="4.5" />
+            break;
+        default:
+            <path d="M4 4l8 8M12 4l-8 8" />
+            break;
+    }
+</svg>
