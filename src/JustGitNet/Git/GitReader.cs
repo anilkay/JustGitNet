@@ -197,6 +197,22 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
             .ToList();
     }
 
+    /// <summary>Who wrote the commits up to a tip, and when. The tip must be an id taken from git.</summary>
+    public async Task<CommitStats> CountCommitsAsync(string repoPath, string tip, DateTimeOffset now, CancellationToken ct = default)
+    {
+        // One more than is counted tells whether there are others.
+        var result = await git.RunAsync(
+            ["--git-dir", repoPath, "log", "--format=%an%x00%at%x00%ad", "--date=format:%u %H", Invariant($"-n{CommitStats.MaxCommits + 1}"), tip, "--"], ct, MaxTextLength);
+        if (result.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"git log failed: {result.Error.Trim()}");
+        }
+
+        var lines = result.Output.TrimEnd('\n').Split('\n');
+        var isCut = lines.Length > CommitStats.MaxCommits;
+        return CommitStats.Parse(isCut ? string.Join('\n', lines[..CommitStats.MaxCommits]) : result.Output, now, isCut);
+    }
+
     /// <summary>The newest commits behind these ids whose message matches, whatever the case. The option tells git how to read the pattern.</summary>
     public async Task<IReadOnlyList<CommitMessage>> FindMessagesAsync(
         string repoPath, IReadOnlyCollection<string> tips, string option, string pattern, int limit, CancellationToken ct = default)

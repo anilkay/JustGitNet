@@ -5,7 +5,7 @@
     // Going from one tab to the other keeps the branch.
     var query = ViewData["Branch"] is BranchInfo { IsDefault: false } branch ? "?branch=" + Uri.EscapeDataString(branch.Name) : "";
 }
-<div class="repo-head">
+<div class="repo-head" data-repo="@Model.Path" data-branch="@((ViewData["Branch"] as BranchInfo)?.Name)">
     <h1><span class="muted">@Model.Access.Repo.Owner.Username /</span> <a href="@Model.Path">@Model.Access.Repo.Name</a>@if (Model.Access.Repo.IsArchived) {<text> </text><span class="tag" title="Okunabilir, ama push yapılamaz">arşiv</span>}</h1>
     @if (Model.Access.Repo.Description.Length > 0)
     {
@@ -21,6 +21,7 @@
         <a href="@Model.Path/branches" aria-current="@(active == "branches" ? "page" : null)">Branch'ler (@Model.Branches.Count)</a>
         <a href="@Model.Path/tags" aria-current="@(active == "tags" ? "page" : null)">Tag'ler</a>
         <a href="@Model.Path/pushes" aria-current="@(active == "pushes" ? "page" : null)">Push'lar</a>
+        <a href="@Model.Path/stats@(query)" aria-current="@(active == "stats" ? "page" : null)">İstatistik</a>
         <a href="@Model.Path/search@(query)" aria-current="@(active == "search" ? "page" : null)">Ara</a>
         @if (Model.Access.Level == RepoLevel.Full)
         {

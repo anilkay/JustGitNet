@@ -253,7 +253,7 @@ An owner or admin can name a repository on another server that follows this one.
 
 ## 7. Interface
 
-Plain, server-rendered pages. The interface language is Turkish. JavaScript is used only for the copy button, branch selection, the theme button, teaching mode and scrolling a file's line to its train. **[Decision]** The light/dark theme follows the device until the user switches it with the button in the header; the browser remembers the choice. **[Decision]** The look follows a transit map: branches are lines, commits are stations, the tabs of a repository are stops on a line. No fonts are loaded; headings use a road-sign typeface where the device has one. Pages are readable on a phone.
+Plain, server-rendered pages. The interface language is Turkish. JavaScript is used only for the copy button, branch selection, filtering the repositories, the theme button, teaching mode, changes side by side, the keyboard, the window that finds a file and scrolling a file's line to its train. **[Decision]** The light/dark theme follows the device until the user switches it with the button in the header; the browser remembers the choice. **[Decision]** The look follows a transit map: branches are lines, commits are stations, the tabs of a repository are stops on a line. No fonts are loaded; headings use a road-sign typeface where the device has one. Pages are readable on a phone.
 
 | Page | Content |
 |---|---|
@@ -268,6 +268,8 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/pushes` | Who pushed what and when, with buttons to undo |
 | `/{owner}/{repo}/tags` | Tags with their messages, newest first |
 | `/{owner}/{repo}/archive` | All files of a branch, tag or commit as one zip file |
+| `/{owner}/{repo}/stats` | Numbers of one branch: languages, commits by week, day and hour, and who wrote them |
+| `/{owner}/{repo}/file-list` | The paths of all files as JSON, for the window that finds a file |
 | `/{owner}/{repo}/search` | Finds a text in the files and file names of one branch or all |
 | `/{owner}/{repo}/merge-preview` | What merging one branch into another would change |
 | `/{owner}/{repo}/cherry` | Commits of one branch that another lacks |
@@ -349,6 +351,19 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 - For a merge it shows what `git cherry-pick -m 1` does: everything the merged branch brought, as one commit.
 - It says so when the branch already contains the commit, and when the commit would change nothing there.
 - Nothing can be picked here.
+
+**Finding a file:** A button on the page of files, or the key `t` on any page of a repository, opens a window that finds a file while its name is typed. The letters may be apart, as long as their order is right; matches in the file's own name come first.
+
+- The browser gets the list of paths once per page and does the search, so typing causes no requests. The list has at most 20,000 paths, and the window says when some are missing.
+
+**Keys:** `/` goes to the search, `g` and a letter to a tab of the repository, `?` shows all of them. They do nothing while something is being typed, and every place they lead to can also be reached without them.
+
+**Statistics:** For one branch: the number of commits, people and files, the languages, the commits of each week of the last year, a timetable with a dot for each hour of the week, and the 15 people with the most commits.
+
+- Languages are told apart by file names and measured in bytes. Data, settings and prose count only when there is nothing else; folders such as `node_modules` and `vendor` and minified files never do. Five are named, the others are added up.
+- **[Decision]** Nothing is stored. Git is asked each time, for the newest 20,000 commits at most and 10 seconds at most; the page says when it stopped there.
+- The hours are those of the author's own clock, as git keeps them. Names are shown as in the commits, so one person with two names is counted twice.
+- **[Decision]** Lines added and removed per person are not shown: they reward the wrong thing. The lesson of the page says that few commits do not mean little work.
 
 **Teaching mode:** A button in the header shows one short lesson on each page: what the page shows, the idea behind it and the matching git command. The lessons are part of every page and hidden until asked for; the browser remembers the choice.
 
@@ -539,6 +554,8 @@ Tests connect a real `git` client to the running application.
 40. Packing a repository loses no commit, not even one that only an undo could bring back.
 41. A renamed repository keeps its commits, permissions and record of pushes. An archived one refuses pushes from everyone, over git and on the page of pushes, and can still be cloned.
 42. The page of a commit shows a changed picture before and after, whatever characters its path has, and each file can be opened from there. Side by side shows the same lines as one below the other.
+43. The window finds a file of the chosen branch by letters of its path, with the keyboard alone, also when the path has spaces or letters outside ASCII. Those who cannot read a repository cannot get its list of paths.
+44. The statistics count commits by person, week and hour correctly, also when a commit's clock was wrong, and do not count files of others as code of the repository.
 
 ## 11. Left to the developer
 

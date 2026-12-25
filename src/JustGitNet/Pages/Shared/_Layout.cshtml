@@ -15,6 +15,10 @@
     @await RenderSectionAsync("Head", required: false)
     <script src="~/js/theme.js" asp-append-version="true"></script>
     <script src="~/js/site.js" asp-append-version="true" defer></script>
+    @if (user is not null)
+    {
+        <script src="~/js/keys.js" asp-append-version="true" defer></script>
+    }
 </head>
 <body>
     <a class="skip" href="#content">İçeriğe geç</a>
@@ -29,6 +33,9 @@
                     </button>
                     <button type="button" class="theme js-only" data-teach-toggle aria-label="Öğretme modu" title="Öğretme modu: sayfaları açıklayan notlar">
                         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5 19 8l-9 4.500L1 8z" fill="currentColor"></path><path d="M4.500 11v3.500c1.500 1.500 3.500 2 5.500 2s4-.5 5.500-2V11" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path></svg>
+                    </button>
+                    <button type="button" class="theme js-only keys" data-show-keys aria-label="Klavye kısayolları" title="Klavye kısayolları: ?">
+                        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1.500" y="4.500" width="17" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect><path d="M5 8h1m3 0h1m3 0h1M6 12h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg>
                     </button>
                     @if (user.IsAdmin)
                     {

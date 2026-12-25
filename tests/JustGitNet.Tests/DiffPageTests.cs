@@ -47,8 +47,8 @@ public class DiffPageTests(AppFixture app) : IClassFixture<AppFixture>
 
         Assert.Contains($"<img src=\"/resim/proje/raw/{picture}?commit={first}\"", html);
         Assert.Contains($"<img src=\"/resim/proje/raw/{picture}?commit={second}\"", html);
-        Assert.Contains($"/files/a.txt?commit={first}\">Silinmeden önceki", html);
-        Assert.Contains($"/files/b.txt?commit={second}\">Dosyayı aç", html);
+        Assert.Contains($"/files/a.txt?commit={first}\" title=\"Silinmeden önceki", html);
+        Assert.Contains($"/files/b.txt?commit={second}\" title=\"Bu commit'teki hali\">Dosyayı aç", html);
         Assert.Contains("href=\"#f3\"", html);
         Assert.Contains("id=\"f3\"", html);
         Assert.DoesNotContain("Önce<", beginning);

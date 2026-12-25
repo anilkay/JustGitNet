@@ -29,6 +29,9 @@ public sealed class Language
 
     public Grammar Grammar { get; init; }
 
+    /// <summary>Not data, settings or prose.</summary>
+    public bool IsCode => Grammar is not (Grammar.Yaml or Grammar.Settings or Grammar.Markdown) && Name is not ("JSON" or "XML");
+
     public FrozenSet<string> Keywords { get; init; } = [];
 
     /// <summary>Words that are values: true, null.</summary>

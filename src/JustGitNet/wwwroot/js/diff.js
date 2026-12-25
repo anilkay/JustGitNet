@@ -62,6 +62,17 @@
                 table.append(split(lines));
             }
 
+            // The first line can be one cell, which would leave the widths to chance.
+            table.querySelector("colgroup")?.remove();
+            if (isSplit) {
+                const columns = document.createElement("colgroup");
+                for (let i = 0; i < 4; i++) {
+                    columns.append(document.createElement("col"));
+                }
+
+                table.prepend(columns);
+            }
+
             lines.hidden = isSplit;
             if (table.tBodies[1]) {
                 table.tBodies[1].hidden = !isSplit;

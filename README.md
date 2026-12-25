@@ -14,6 +14,8 @@ It is meant for a small team that wants its code on its own server:
 - the latest pushes to your repositories on the home page
 - changes one below the other or side by side, with coloured code, the changed part of a line marked, and pictures before and after
 - a list of tags with their messages, and a zip file of any branch, tag or commit
+- a window that finds a file while you type its name, and shortcuts for the keyboard (press `?`)
+- statistics of a branch: languages, commits of the last year, and a timetable of the hours they were written in
 - a search in the code, file names and commit messages of one branch or of all of them
 - a check that refuses a push with a key or token in it, before it is too late
 - a record of who pushed what and when, with a button that undoes a force push or a deletion for 90 days

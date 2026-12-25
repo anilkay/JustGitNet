@@ -1,0 +1,161 @@
+@page "/{owner}/{repo}/stats"
+@model StatsModel
+@{
+    ViewData["Title"] = $"İstatistik · {Model.FullName}";
+    ViewData["Tab"] = "stats";
+    ViewData["Branch"] = Model.Branch;
+}
+<partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>Bu sayılar nereden geliyor?</h2>
+    <p>Hepsi git geçmişinden okunur: her commit'te yazanın adı ve saati vardır. Az commit az iş demek değildir; bir commit bir satır da olabilir, bir haftalık iş de.</p>
+    <pre><code>git shortlog -sn
+git log --since="1 year ago" --oneline</code></pre>
+</aside>
+@if (Model.Branch is not { } branch)
+{
+    <div class="card empty">
+        <h2>Henüz sayılacak bir şey yok</h2>
+        <p class="muted">İlk push'tan sonra burada görünür.</p>
+        <p><a href="@Model.Path">İlk push nasıl yapılır?</a></p>
+    </div>
+    return;
+}
+<form class="branch-picker" method="get" action="@Model.Path/stats">
+    <label for="branch">Branch</label>
+    <select id="branch" name="branch" data-submit>
+        @foreach (var item in Model.Branches)
+        {
+            <option value="@item.Name" selected="@(item == branch)">@item.Name</option>
+        }
+    </select>
+    <button type="submit" class="secondary no-js-only">Git</button>
+</form>
+@if (Model.Stats is not { } stats)
+{
+    <div class="message"><p>Bu repo çok büyük, sayımı uzun sürdü ve durduruldu.</p></div>
+    return;
+}
+<section class="card" aria-label="Özet">
+    <dl class="numbers">
+        <div><dt>commit</dt><dd>@stats.Commits@(stats.IsCut ? "+" : "")</dd></div>
+        <div><dt>kişi</dt><dd>@stats.People.Count</dd></div>
+        <div><dt>dosya</dt><dd>@Model.FileCount</dd></div>
+        @if (stats.First is { } first && !stats.IsCut)
+        {
+            <div><dt>ilk commit</dt><dd>@StatsModel.DateOf(DateOnly.FromDateTime(first.UtcDateTime))</dd></div>
+        }
+    </dl>
+    @if (stats.IsCut)
+    {
+        <p class="hint">Yalnızca en yeni @stats.Commits commit sayıldı.</p>
+    }
+</section>
+@if (Model.Languages.Count > 0)
+{
+    var x = 0.0;
+    <section class="card">
+        <h2>Diller</h2>
+        <svg class="parts" viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true">
+            @foreach (var (index, (name, share)) in Model.Languages.Index())
+            {
+                <rect class="part-@index" x="@StatsModel.Number(x)" width="@StatsModel.Number(Math.Max(share * 1000 - (index < Model.Languages.Count - 1 ? 2 : 0), 1))" height="14"><title>@name @StatsModel.Percent(share)</title></rect>
+                x += share * 1000;
+            }
+        </svg>
+        <ul class="legend">
+            @foreach (var (index, (name, share)) in Model.Languages.Index())
+            {
+                <li><svg class="part-@index" width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="3"></rect></svg><span>@name <span class="muted">@StatsModel.Percent(share)</span></span></li>
+            }
+        </ul>
+    </section>
+}
+@{
+    var most = stats.Weeks.Max(week => week.Commits);
+    var lastYear = stats.Weeks.Sum(week => week.Commits);
+}
+<section class="card">
+    <h2>Son bir yıl</h2>
+    @if (most == 0)
+    {
+        <p class="muted">Son bir yılda bu branch'e commit gelmemiş.</p>
+    }
+    else
+    {
+        <p class="muted">Haftalara göre @lastYear commit.</p>
+        <p class="weeks-top">@most</p>
+        <ol class="weeks">
+            @foreach (var (index, (monday, commits)) in stats.Weeks.Index())
+            {
+                var height = commits == 0 ? 0 : Math.Max(100.0 * commits / most, 3);
+                <li data-tip="@StatsModel.DateOf(monday) haftası: @commits commit" class="@(index < 8 ? "near-start" : index >= CommitStats.WeekCount - 8 ? "near-end" : null)">
+                    <svg role="img" aria-label="@StatsModel.DateOf(monday) haftası: @commits commit"><rect width="100%" y="@StatsModel.Number(100 - height)%" height="@StatsModel.Number(height)%" rx="2"></rect></svg>
+                    @if (monday.Day <= 7 && index < CommitStats.WeekCount - 1)
+                    {
+                        <span class="month @(monday.Month % 2 == 0 ? "odd" : null)" aria-hidden="true">@StatsModel.MonthOf(monday)</span>
+                    }
+                </li>
+            }
+        </ol>
+    }
+</section>
+@{
+    var busiest = stats.Hours.SelectMany((row, day) => row.Select((commits, hour) => (day, hour, commits))).MaxBy(cell => cell.commits);
+}
+@if (busiest.commits > 0)
+{
+    <section class="card">
+        <h2>Sefer tarifesi</h2>
+        <p class="muted">Commit'lerin yazıldığı gün ve saat. En yoğun sefer: <strong>@StatsModel.Days[busiest.day] @busiest.hour.ToString("00", CultureInfo.InvariantCulture):00</strong>, @busiest.commits commit.</p>
+        <div class="hours-scroll" tabindex="0" role="region" aria-label="Sefer tarifesi">
+            <table class="hours">
+                <thead>
+                    <tr>
+                        <th scope="col"><span class="off-screen">Gün</span></th>
+                        @for (var hour = 0; hour < 24; hour++)
+                        {
+                            <th scope="col">@hour.ToString("00", CultureInfo.InvariantCulture)</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var (day, row) in stats.Hours.Index())
+                    {
+                        <tr>
+                            <th scope="row">@StatsModel.Days[day]</th>
+                            @foreach (var (hour, commits) in row.Index())
+                            {
+                                if (commits == 0)
+                                {
+                                    <td></td>
+                                }
+                                else
+                                {
+                                    <td data-tip="@StatsModel.Days[day] @hour.ToString("00", CultureInfo.InvariantCulture):00, @commits commit" class="@(hour < 4 ? "near-start" : hour > 19 ? "near-end" : null)"><svg width="24" height="28" role="img" aria-label="@commits"><circle cx="12" cy="14" r="@StatsModel.Number(Math.Max(3, 11 * Math.Sqrt((double)commits / busiest.commits)))"></circle></svg></td>
+                                }
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="hint">Saatler, commit'i yazan kişinin kendi saatidir.</p>
+    </section>
+    <h2>Yazanlar</h2>
+    <ul class="card rows people">
+        @foreach (var person in stats.People.Take(StatsModel.MaxPeople))
+        {
+            <li>
+                <partial name="_Avatar" model="person.Name" />
+                <span class="row-name">@(person.Name.Length > 0 ? person.Name : "(adsız)")</span>
+                <meter min="0" max="@stats.People[0].Commits" value="@person.Commits" aria-hidden="true"></meter>
+                <span class="row-end muted">@person.Commits commit</span>
+            </li>
+        }
+    </ul>
+    @if (stats.People.Count > StatsModel.MaxPeople)
+    {
+        <p class="hint">Ve @(stats.People.Count - StatsModel.MaxPeople) kişi daha.</p>
+    }
+}

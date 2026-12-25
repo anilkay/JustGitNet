@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using JustGitNet.Code;
 
 namespace JustGitNet.Git;
 
@@ -12,6 +13,7 @@ public sealed class FileReader(GitRunner git)
     /// <summary>More than this in one folder, or in one file, is of no use on a page.</summary>
     public const int MaxEntries = 1000;
     public const int MaxLines = 5000;
+    public const int MaxPaths = 20_000;
     public const int MaxLength = 1024 * 1024;
 
     private const int MaxListLength = 4 * 1024 * 1024;
@@ -54,6 +56,33 @@ public sealed class FileReader(GitRunner git)
             entries.OrderBy(entry => entry.Kind != EntryKind.Folder).ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase).Take(MaxEntries).ToList(),
             IsCut: result.IsCut || entries.Count > MaxEntries);
     }
+
+    /// <summary>The paths of all files of a commit, for finding one by its name.</summary>
+    public async Task<(IReadOnlyList<string> Paths, bool IsCut)> ListPathsAsync(string repoPath, string commit, CancellationToken ct = default)
+    {
+        var result = await git.RunAsync(["--git-dir", repoPath, "ls-tree", "-r", "-z", "--name-only", commit, "--"], ct, cutAt: MaxListLength);
+        ThrowIfFailed(result, "ls-tree");
+        var paths = result.Output.Split('\0').SkipLast(1).ToList();
+        return (paths.Take(MaxPaths).ToList(), result.IsCut || paths.Count > MaxPaths);
+    }
+
+    /// <summary>How many bytes of each language a commit has, the most first. Prose and data count only if there is nothing else.</summary>
+    public async Task<(IReadOnlyList<(string Name, long Size)> Languages, int FileCount)> MeasureAsync(string repoPath, string commit, CancellationToken ct = default)
+    {
+        var result = await git.RunAsync(["--git-dir", repoPath, "ls-tree", "-r", "-z", "-l", commit, "--"], ct, cutAt: 2 * MaxListLength);
+        ThrowIfFailed(result, "ls-tree");
+        var files = result.Output.Split('\0').SkipLast(1).Select(line => Parse(line, folder: "")).Where(entry => entry.Kind == EntryKind.File).ToList();
+        var known = files.Where(file => !IsForeign(file.Path)).Select(file => (Language: Language.Of(file.Name, ""), file.Size)).Where(file => file.Language is not null).ToList();
+        var code = known.Where(file => file.Language!.IsCode).ToList();
+        return (
+            (code.Count > 0 ? code : known).GroupBy(file => file.Language!.Name, (name, all) => (name, Size: all.Sum(file => file.Size)))
+                .Where(language => language.Size > 0).OrderByDescending(language => language.Size).ThenBy(language => language.name, StringComparer.Ordinal).ToList(),
+            files.Count);
+    }
+
+    /// <summary>Written by others or by a program, by the usual names for it.</summary>
+    private static bool IsForeign(string path) =>
+        path.Split('/').SkipLast(1).Any(folder => folder is "node_modules" or "vendor" or "third_party" or "dist") || path.EndsWith(".min.js", StringComparison.Ordinal) || path.EndsWith(".min.css", StringComparison.Ordinal);
 
     public async Task<FileContent> ReadAsync(string repoPath, TreeEntry file, CancellationToken ct = default)
     {

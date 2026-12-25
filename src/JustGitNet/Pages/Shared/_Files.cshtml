@@ -22,13 +22,16 @@
         <ul>
             @foreach (var (at, item) in Model.Index())
             {
-                <li><a href="#f@(at + 1)">@item.Path</a> <span class="file-counts"><span class="plus">+@item.Added</span> <span class="minus">−@item.Removed</span></span></li>
+                <li><a href="#f@(at + 1)">@item.Path</a> @if (!item.IsBinary) {<span class="file-counts"><span class="plus">+@item.Added</span> <span class="minus">−@item.Removed</span></span>}</li>
             }
         </ul>
     </details>
 }
 @foreach (var (at, file) in Model.Index())
 {
+    var before = file.Change == FileChange.Added ? null : sides?.Before;
+    var after = file.Change == FileChange.Deleted ? null : sides?.After;
+    var isPicture = sides is not null && Picture.TypeOf(file.Path) is not null;
     <details class="card file" id="f@(at + 1)" open>
         <summary>
             <span class="file-name">@if (file.OldPath is not null) {<span class="muted">@file.OldPath → </span>}@file.Path</span>
@@ -44,35 +47,27 @@
                     <span class="tag">adı değişti</span>
                     break;
             }
-            <span class="file-counts"><span class="plus">+@file.Added</span> <span class="minus">−@file.Removed</span></span>
+            @if (!file.IsBinary)
+            {
+                <span class="file-counts"><span class="plus">+@file.Added</span> <span class="minus">−@file.Removed</span></span>
+            }
+            @if ((after ?? before) is { } side)
+            {
+                <a class="file-open" href="@sides!.Link("files", side, file.Path)" title="@(after is null ? "Silinmeden önceki hali" : "Bu commit'teki hali")">Dosyayı aç</a>
+            }
         </summary>
-        @if (sides is not null)
+        @if (isPicture)
         {
-            var before = file.Change == FileChange.Added ? null : sides.Before;
-            var after = file.Change == FileChange.Deleted ? null : sides.After;
-            <p class="file-open">
+            <div class="pictures">
+                @if (before is not null)
+                {
+                    <figure><img src="@sides!.Link("raw", before, file.OldPath ?? file.Path)" alt="" loading="lazy"><figcaption>Önce</figcaption></figure>
+                }
                 @if (after is not null)
                 {
-                    <a href="@sides.Link("files", after, file.Path)">Dosyayı aç</a>
+                    <figure><img src="@sides!.Link("raw", after, file.Path)" alt="" loading="lazy"><figcaption>@(before is null ? "Yeni" : "Sonra")</figcaption></figure>
                 }
-                else if (before is not null)
-                {
-                    <a href="@sides.Link("files", before, file.Path)">Silinmeden önceki halini aç</a>
-                }
-            </p>
-            if (Picture.TypeOf(file.Path) is not null)
-            {
-                <div class="pictures">
-                    @if (before is not null)
-                    {
-                        <figure><img src="@sides.Link("raw", before, file.OldPath ?? file.Path)" alt="" loading="lazy"><figcaption>Önce</figcaption></figure>
-                    }
-                    @if (after is not null)
-                    {
-                        <figure><img src="@sides.Link("raw", after, file.Path)" alt="" loading="lazy"><figcaption>@(before is null ? "Yeni" : "Sonra")</figcaption></figure>
-                    }
-                </div>
-            }
+            </div>
         }
         @if (file.Lines.Count > 0)
         {
@@ -93,7 +88,7 @@
                 </table>
             </div>
         }
-        else
+        else if (!isPicture)
         {
             <p class="file-note muted">@(file.IsBinary ? "Metin değil ya da gösterilemeyecek kadar büyük." : "Satır değişikliği yok.")</p>
         }
