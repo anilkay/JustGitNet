@@ -16,6 +16,7 @@ public sealed class SecretGate : IAsyncDisposable
 
     private const string FolderVariable = "JUSTGITNET_GATE";
     private const string HookName = "pre-receive";
+    private const int MaxReads = 250;
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(20);
 
     private const string Hook = """
@@ -101,7 +102,7 @@ public sealed class SecretGate : IAsyncDisposable
         var (isAllowed, message) = (false, $"Push'ta şifre olup olmadığı kontrol edilemedi. Yine de göndermek için: git push -o {Bypass}");
         try
         {
-            var objects = Path.GetFullPath((await File.ReadAllTextAsync(question, _stop.Token)).TrimEnd('\r', '\n'));
+            var objects = Path.GetFullPath((await ReadAsync(question)).TrimEnd('\r', '\n'));
             var home = Path.GetFullPath(Path.Combine(repoPath, "objects")) + Path.DirectorySeparatorChar;
             if (!objects.StartsWith(home, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             {
@@ -119,6 +120,22 @@ public sealed class SecretGate : IAsyncDisposable
         var answer = Path.Combine(_folder, "answer");
         await File.WriteAllTextAsync(answer + ".tmp", $"{(isAllowed ? "yes" : "no")}\n{(message.Length > 0 ? $"JustGitNet: {message}\n" : "")}", _stop.Token);
         File.Move(answer + ".tmp", answer);
+    }
+
+    /// <summary>On Windows the program that gave the file its name can still hold it for a moment.</summary>
+    private async Task<string> ReadAsync(string question)
+    {
+        for (var turn = 1; ; turn++)
+        {
+            try
+            {
+                return await File.ReadAllTextAsync(question, _stop.Token);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException && turn < MaxReads)
+            {
+                await Task.Delay(Pause, _stop.Token);
+            }
+        }
     }
 
     /// <summary>What the user reads. The secret itself is not repeated: terminals and CI logs are kept.</summary>

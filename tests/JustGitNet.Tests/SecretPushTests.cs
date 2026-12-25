@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using JustGitNet.Data;
 using JustGitNet.Git;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +29,28 @@ public class SecretPushTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
 
     private Task<List<Push>> PushesAsync(Repository repo) => app.WithServiceAsync((AppDbContext db) =>
         db.Pushes.AsNoTracking().Include(p => p.Refs).Where(p => p.RepositoryId == repo.Id).OrderBy(p => p.Id).ToListAsync());
+
+    [Fact]
+    public async Task Question_that_is_still_being_written_is_waited_for()
+    {
+        var owner = await app.AddUserAsync("bekleyen");
+        var path = app.PathOf(await app.AddRepoAsync(owner, "proje"));
+        await using var gate = SecretGate.Open(app.Services.GetRequiredService<SecretScanner>(), "", path, [new string('a', 40)], NullLogger.Instance);
+        var folder = gate.Environment.Values.Single();
+        var objects = Directory.CreateDirectory(Path.Combine(path, "objects", "yeni")).FullName;
+
+        // On Windows "mv" can still hold the file when it already has its name.
+        await using (var question = new FileStream(Path.Combine(folder, "question"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            await question.WriteAsync(System.Text.Encoding.UTF8.GetBytes(objects + "\n"));
+            await question.FlushAsync();
+            await Task.Delay(300);
+        }
+
+        var answer = Path.Combine(folder, "answer");
+        await Eventually.GetAsync(() => Task.FromResult(File.Exists(answer)), exists => exists);
+        Assert.StartsWith("yes", await File.ReadAllTextAsync(answer));
+    }
 
     [Fact]
     public async Task Push_with_a_secret_is_refused_and_says_where_it_is()
