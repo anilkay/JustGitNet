@@ -158,6 +158,20 @@ git ls-remote "$REMOTE" >/dev/null || fail "the packed repository cannot be read
 step "searches all branches"
 browse "$URL/ali/proje/search?branch=*&q=D%C3%9CNYA" | grep -q "<mark>dünya</mark>" || fail "the search does not find a word in other letters"
 
+step "counts commits and lists files"
+browse "$URL/ali/proje/stats" | grep -q "En yoğun sefer" || fail "the statistics do not work"
+browse "$URL/ali/proje/file-list" | grep -q '"oku.txt"' || fail "the list of paths does not work"
+
+step "archives a repository and records it"
+[ "$(status "$URL/ali/kopya/settings?handler=Archive" --data-urlencode "value=true" \
+    --data-urlencode "__RequestVerificationToken=$(token /ali/kopya/settings)")" = 302 ] || fail "the repository was not archived"
+COPY="http://ali:$ACCESS@127.0.0.1:$PORT/ali/kopya.git"
+git ls-remote "$COPY" >/dev/null || fail "the archived repository cannot be read"
+if git -C "$WORK/first" push -q "$COPY" main:refs/heads/yeni 2>/dev/null; then fail "an archived repository took a push"; fi
+browse "$URL/admin/log" > "$WORK/log"
+grep -q "repoyu arşivledi" "$WORK/log" || fail "archiving is not in the log"
+grep -q "Sunucu komutu" "$WORK/log" || fail "the command on the server is not in the log"
+
 step "keeps everything when the container is replaced"
 "$ENGINE" rm -f "$NAME" >/dev/null
 start

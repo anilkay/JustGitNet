@@ -42,7 +42,8 @@ was that day:
 
 More: [files and README](docs/screenshots/files.png), [a file's line](docs/screenshots/file-line.png),
 [colours in code](docs/screenshots/colours.png), [search](docs/screenshots/search.png),
-[a commit](docs/screenshots/commit.png), [branches](docs/screenshots/branches.png),
+[a commit](docs/screenshots/commit.png), [changes side by side](docs/screenshots/side-by-side.png),
+[statistics](docs/screenshots/stats.png), [finding a file](docs/screenshots/find.png), [branches](docs/screenshots/branches.png),
 [a merge preview with a conflict](docs/screenshots/merge-preview.png),
 [commits another branch lacks](docs/screenshots/cherry.png), [a cherry-pick preview](docs/screenshots/cherry-pick.png),
 [permissions and branch rules](docs/screenshots/settings.png),
