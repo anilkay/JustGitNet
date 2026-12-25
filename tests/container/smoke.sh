@@ -146,6 +146,15 @@ MIRROR="http://ali:$ACCESS@127.0.0.1:$PORT/ali/ayna.git"
 for _ in $(seq 40); do [ "$(git ls-remote "$MIRROR")" = "$(git ls-remote "$REMOTE")" ] && break; sleep 0.5; done
 [ "$(git ls-remote "$MIRROR")" = "$(git ls-remote "$REMOTE")" ] || fail "the mirror is not the same"
 
+step "shows the disk and packs a repository"
+browse "$URL/admin/storage" > "$WORK/storage"
+grep -q "<meter" "$WORK/storage" || fail "the free space is not shown"
+[ "$(status "$URL/admin/storage?handler=Maintain" --data-urlencode "repoId=1" \
+    --data-urlencode "__RequestVerificationToken=$(token /admin/storage)")" = 302 ] || fail "packing was not started"
+for _ in $(seq 40); do browse "$URL/admin/storage" > "$WORK/storage"; grep -q "Son sıkıştırma" "$WORK/storage" && break; sleep 0.5; done
+grep -q "Son sıkıştırma" "$WORK/storage" || fail "the repository was not packed"
+git ls-remote "$REMOTE" >/dev/null || fail "the packed repository cannot be read"
+
 step "searches all branches"
 browse "$URL/ali/proje/search?branch=*&q=D%C3%9CNYA" | grep -q "<mark>dünya</mark>" || fail "the search does not find a word in other letters"
 

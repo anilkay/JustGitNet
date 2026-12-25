@@ -1,0 +1,73 @@
+@page "/admin/storage"
+@model JustGitNet.Pages.Admin.StorageModel
+@{
+    ViewData["Title"] = "Disk";
+    var report = Model.Report;
+}
+<h1>Disk</h1>
+<aside class="lesson">
+    <h2>Sıkıştırma ne yapar?</h2>
+    <p>Git her değişikliği önce ayrı bir dosya olarak saklar. Sıkıştırma bunları tek pakette toplar ve benzer sürümlerin yalnızca farkını tutar. Hiçbir commit kaybolmaz.</p>
+    <pre><code>git gc</code></pre>
+</aside>
+<section class="card">
+    @if (report.Disk is { } disk)
+    {
+        <p class="disk @(disk.IsLow ? "low" : null)"><strong>@FileSize.Format(disk.Free)</strong> boş <span class="muted">/ @FileSize.Format(disk.Total)</span></p>
+        <meter min="0" max="100" value="@(100 - (100 * disk.Free / Math.Max(1, disk.Total)))" high="95" optimum="0" aria-label="Diskin dolu olan kısmı"></meter>
+        @if (disk.IsLow)
+        {
+            <p class="message error" role="alert">Diskte az yer kaldı. Yer biterse push'lar ve yedekler başarısız olur.</p>
+        }
+    }
+    <p class="muted">Repolar @FileSize.Format(report.Repos.Sum(r => r.Size)), veritabanı @FileSize.Format(report.DatabaseSize).</p>
+    <p class="hint">Değişen repolar haftada bir kendiliğinden sıkıştırılır. Yeni sıkıştırılmış bir repo bazen hemen küçülmez: git, silinen commit'leri güvenlik için bir süre daha tutar.</p>
+</section>
+@if (report.Repos.Count > 0)
+{
+    <ul class="card rows">
+        @foreach (var repo in report.Repos)
+        {
+            <li>
+                <a class="row-title" href="/@repo.FullName">@repo.FullName</a>
+                <span class="tag">@FileSize.Format(repo.Size)</span>
+                <span class="row-actions">
+                    @if (repo.IsWaiting)
+                    {
+                        <span class="tag accent">sırada</span>
+                    }
+                    else
+                    {
+                        <form method="post" asp-page-handler="Maintain">
+                            <input type="hidden" name="repoId" value="@repo.Id">
+                            <button type="submit" class="secondary small" aria-label="@repo.FullName reposunu sıkıştır">Sıkıştır</button>
+                        </form>
+                    }
+                </span>
+                <span class="row-detail muted">
+                    @if (repo.MaintainedAt is { } last)
+                    {
+                        <text>Son sıkıştırma: <partial name="_Time" model="last" /></text>
+                    }
+                    else
+                    {
+                        <text>Henüz sıkıştırılmadı</text>
+                    }
+                </span>
+            </li>
+        }
+    </ul>
+}
+@if (report.Leftovers.Count > 0)
+{
+    <section class="card">
+        <h2>Sahipsiz klasörler</h2>
+        <p class="muted">Veri klasöründeki <code>repos</code> altında duran ama hiçbir repoya ait olmayan klasörler. İçlerinde birinin işi olabilir; bakmadan silmeyin.</p>
+        <ul class="rows inset">
+            @foreach (var (name, size) in report.Leftovers)
+            {
+                <li><span class="row-name address">@name</span> <span class="tag">@FileSize.Format(size)</span></li>
+            }
+        </ul>
+    </section>
+}

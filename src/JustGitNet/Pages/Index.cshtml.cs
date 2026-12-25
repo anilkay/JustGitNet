@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace JustGitNet.Pages;
 
-public sealed class IndexModel(AccessService access, Journey journey, PushLog pushes) : PageModel
+public sealed class IndexModel(AccessService access, Journey journey, PushLog pushes, StorageService storage) : PageModel
 {
     private const int MaxPushes = 8;
 
@@ -19,9 +19,13 @@ public sealed class IndexModel(AccessService access, Journey journey, PushLog pu
 
     public IReadOnlySet<Station> Reached { get; private set; } = new HashSet<Station>();
 
+    /// <summary>For admins, if there is little space left.</summary>
+    public DiskSpace? LowDisk { get; private set; }
+
     public async Task OnGetAsync(CancellationToken ct)
     {
         var user = HttpContext.CurrentUser();
+        LowDisk = user.IsAdmin && storage.ReadDisk() is { IsLow: true } disk ? disk : null;
         Repos = await access.ListAsync(user, ct);
         var names = Repos.ToDictionary(item => item.Repo.Id, item => $"{item.Repo.Owner.Username}/{item.Repo.Name}");
         Pushes = [.. (await pushes.ListRecentAsync(names.Keys, MaxPushes, ct)).Select(push => (push, names[push.RepositoryId]))];

@@ -10,6 +10,10 @@
     <p>Repo, bir projenin dosyalarını ve bütün geçmişini birlikte tutar. Burada yalnızca erişiminiz olanları görürsünüz.</p>
     <p><strong>Okuma</strong> yetkisiyle clone'layıp bakabilir, <strong>yazma</strong> yetkisiyle push da yapabilirsiniz.</p>
 </aside>
+@if (Model.LowDisk is { } low)
+{
+    <p class="message error" role="alert">Sunucunun diskinde yalnızca @FileSize.Format(low.Free) yer kaldı. <a href="/admin/storage">Neyin yer tuttuğuna bakın</a></p>
+}
 @if (Model.Repos.Count == 0)
 {
     <div class="card empty">

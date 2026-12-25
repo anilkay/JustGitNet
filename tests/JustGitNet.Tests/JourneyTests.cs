@@ -198,7 +198,7 @@ public class JourneyTests(AppFixture app) : IClassFixture<AppFixture>
         using var browser = await WebClient.LoggedInAsync(app, "ogretmen");
         foreach (var page in new[]
                  {
-                     "/", "/repos/new", "/account", "/admin/users", "/ogretmen/bos", "/ogretmen/ders", "/ogretmen/ders/branches",
+                     "/", "/repos/new", "/account", "/admin/users", "/admin/storage", "/ogretmen/bos", "/ogretmen/ders", "/ogretmen/ders/branches",
                      $"/ogretmen/ders/commit/{id}", "/ogretmen/ders/merge-preview", "/ogretmen/ders/cherry",
                      $"/ogretmen/ders/cherry-pick/{id}", "/ogretmen/ders/settings",
                      "/ogretmen/bos/files", "/ogretmen/ders/files", "/ogretmen/ders/files/a.txt", $"/ogretmen/ders/files/a.txt?commit={id}",

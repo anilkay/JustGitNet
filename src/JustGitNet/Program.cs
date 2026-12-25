@@ -87,6 +87,8 @@ services.AddScoped<ImportService>();
 services.AddSingleton<MirrorTiming>();
 services.AddScoped<MirrorService>();
 services.AddSingleton<PushEvents>();
+services.AddSingleton<StorageService>();
+services.AddHostedService<StorageTimer>();
 services.AddSingleton<WebhookTiming>();
 services.AddScoped<WebhookPayloads>();
 services.AddScoped<WebhookSender>();

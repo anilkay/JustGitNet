@@ -19,6 +19,7 @@ It is meant for a small team that wants its code on its own server:
 - import of a repository with its whole history from GitHub or any other git server
 - a mirror that sends every change to a second git server
 - webhooks with the message format of GitHub, to start a CI job or a deployment after a push
+- weekly packing of repositories, and a page that shows admins what takes up the space
 - a teaching mode that explains each page, for those new to git
 - one container and one data folder; no database server, no internet access needed
 
@@ -259,6 +260,11 @@ is not a real one, `git push -o sifre-degil` skips the check for this push, and 
 
 This is a safety net, not a guarantee: a plain `password=...`, binary files and files over 10 MB are not recognised. A key
 that has been anywhere else should be replaced in any case.
+
+## Disk space
+
+Admins find a page "Disk" in the header: free space, the size of every repository, and a button that packs one with `git gc`.
+Repositories that have changed are packed once a week without it. The home page warns admins when less than 2 GB or 5% is free.
 
 ## Backup
 

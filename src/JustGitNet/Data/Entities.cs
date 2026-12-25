@@ -72,6 +72,9 @@ public sealed class Repository
     public required string Name { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? LastPushAt { get; set; }
+
+    /// <summary>When git last tidied it up.</summary>
+    public DateTimeOffset? MaintainedAt { get; set; }
 }
 
 /// <summary>One push that changed something. It is written once and never changed.</summary>

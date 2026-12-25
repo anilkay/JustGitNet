@@ -153,6 +153,13 @@ A rule is a branch name or pattern plus the list of users who may push to the ma
 - **[Decision]** Old commits are kept for 90 days. Hidden refs older than that are removed at the next push to the repository; the record stays.
 - **[Decision]** Of a push that changes more than 200 refs, the first 200 are recorded and can be undone. For the others there is only their number.
 
+### 5.2 Upkeep
+
+- Once a week, a repository that has changed since the last time is packed with `git gc`, one repository after the other. Commits that the record of pushes keeps stay; those older than 90 days are let go here too.
+- Admins see the free space, the size of each repository and of the database, and folders that belong to no repository. Such a folder is named and never deleted, because it may hold someone's work.
+- When less than 2 GB or 5% of the disk is free, admins read it on the home page.
+- **[Decision]** There is no size limit for a user or repository. In a small team the list of sizes is enough.
+
 ## 6. Git access
 
 Git's "smart HTTP" protocol:
@@ -265,6 +272,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/settings` | Access, branch rules, force permissions (only an admin can change them), webhooks, the mirror and deleting the repository |
 | `/account` | Change password, access tokens, turning the git line on or off |
 | `/journey` | The user's own git line |
+| `/admin/storage` | Free space, size of each repository, a button that packs one |
 | `/admin/users` | Add users, reset passwords, admin role, deactivation |
 
 **Commit history**
@@ -397,7 +405,7 @@ justgitnet-data/
 - `User`: Id, Username (unique), PasswordHash, SecurityStamp, IsAdmin, IsActive, IsJourneyOff, CreatedAt
 - `AccessToken`: Id, UserId, RepositoryId (empty for all repositories), IsReadOnly, Name, Hash (unique), CreatedAt, LastUsedAt
 - `StationVisit`: UserId, Station, ReachedAt, IsSeen; (UserId, Station) unique
-- `Repository`: Id, OwnerId, Name, CreatedAt, LastPushAt; (OwnerId, Name) unique
+- `Repository`: Id, OwnerId, Name, CreatedAt, LastPushAt, MaintainedAt; (OwnerId, Name) unique
 - `Push`: Id, RepositoryId, UserId, PushedAt, MoreRefs, IsUndo, IsUnchecked (the check for secrets was skipped)
 - `PushedRef`: Id, PushId, RefName, OldId, NewId, Change, Added, Lost, KeptAs (the hidden ref, or null)
 - `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
@@ -521,6 +529,7 @@ Tests connect a real `git` client to the running application.
 37. After each kind of change a webhook receives a signed message with the new commits, in order, also when the receiver fails at first. Addresses in a private network are never called unless an admin has opened it.
 38. An import brings the same branches, tags and default branch as the source. A wrong token, a redirect and an address in a closed network are explained on the page, and the token appears nowhere.
 39. A mirror has the same branches and tags after a push, a force push, a deletion and an undo, and also after a restart in between. A branch that someone else has changed there is left as it is and named on the settings page.
+40. Packing a repository loses no commit, not even one that only an undo could bring back.
 
 ## 11. Left to the developer
 

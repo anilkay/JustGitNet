@@ -20,32 +20,31 @@ public sealed class JobQueue(IServiceScopeFactory scopes, ILogger<JobQueue> logg
 
     public Task StartAsync(CancellationToken ct) => Task.CompletedTask;
 
-    /// <summary>Never fails, so that it can be called when something else has just been finished.</summary>
-    public void Add(string key, Job job)
+    /// <summary>Never throws, so that it can be called when something else has just been finished. False if the job was left out.</summary>
+    public bool Add(string key, Job job)
     {
         lock (_lock)
         {
             if (_stop.IsCancellationRequested)
             {
-                return;
+                return false;
             }
 
             if (_waiting.TryGetValue(key, out var queue))
             {
-                if (queue.Count < MaxWaiting)
-                {
-                    queue.Enqueue(job);
-                }
-                else
+                if (queue.Count >= MaxWaiting)
                 {
                     logger.LogWarning("Too much is waiting for {Key}; something was left out", key);
+                    return false;
                 }
 
-                return;
+                queue.Enqueue(job);
+                return true;
             }
 
             _waiting[key] = new Queue<Job>([job]);
             Track(Task.Run(() => WorkAsync(key)));
+            return true;
         }
     }
 

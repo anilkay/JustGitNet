@@ -336,7 +336,7 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
     }
 
     /// <summary>The record stays; only undoing ends.</summary>
-    private async Task ForgetOldAsync(int repoId, string repoPath)
+    public async Task ForgetOldAsync(int repoId, string repoPath)
     {
         var limit = time.GetUtcNow().AddDays(-KeptDays);
         var old = await db.PushedRefs.AsNoTracking().Where(r => r.KeptAs != null && r.Push.RepositoryId == repoId && r.Push.PushedAt < limit)
