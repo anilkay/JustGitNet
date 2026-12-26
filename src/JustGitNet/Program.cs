@@ -148,6 +148,13 @@ if (isAdminCommand)
     return await AdminCommands.RunAsync(args, app.Services, AdminCommands.ReadPassword, Console.Out);
 }
 
+await Startup.RequireHookAsync(app.Services);
+
+app.Use((context, next) =>
+{
+    context.RequestServices.GetRequiredService<TrustedNetworks>().Notice(context);
+    return next(context);
+});
 app.UseForwardedHeaders();
 app.UseSecurityHeaders();
 app.UseExceptionHandler("/error/500");

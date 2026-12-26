@@ -6,7 +6,9 @@ namespace JustGitNet.Git;
 
 public sealed record SecretFinding(string Commit, string Path, int Line, string Kind);
 
-/// <summary>Reads changes as "git log -p -U0 --cc" prints them, and looks for secrets in the lines they add.</summary>
+/// <summary>
+/// Reads changes as "git log -p -U0 --cc" prints them, and looks for secrets in the lines they add. Made with a commit and a path, it reads a whole file instead.
+/// </summary>
 public sealed partial class SecretScan
 {
     public const string PrivateKey = "Özel anahtar";
@@ -16,7 +18,14 @@ public sealed partial class SecretScan
 
     private const int BufferSize = 64 * 1024;
 
+    // In UTF-16 every letter of a secret takes two characters here.
+    private const int Overlap = 2 * SecretPatterns.MaxLength;
+
     private readonly List<SecretFinding> _findings = [];
+    private readonly HashSet<string> _hidden = [];
+    private readonly HashSet<string> _texts = [];
+    private readonly IReadOnlySet<string>? _known;
+    private readonly bool _isFile;
     private string _commit = "";
     private string _path = "";
     private bool _isInHunk;
@@ -27,9 +36,25 @@ public sealed partial class SecretScan
     // The line where a private key begins, as long as nothing but its header has followed. Zero if there is none.
     private int _keyStart;
 
+    public SecretScan()
+    {
+    }
+
+    /// <param name="known">Secrets that are no news, as <see cref="Texts"/> has them.</param>
+    public SecretScan(string commit, string path, IReadOnlySet<string>? known = null) => (_commit, _path, _known, _isFile) = (commit, path, known, true);
+
     public IReadOnlyList<SecretFinding> Findings => _findings;
 
-    public bool IsFull => _findings.Count >= MaxFindings;
+    /// <summary>What makes each secret itself.</summary>
+    public IReadOnlySet<string> Texts => _texts;
+
+    /// <summary>The commits with files whose content git does not print: it takes them for binary, or they are too big.</summary>
+    public IReadOnlyCollection<string> Hidden => _hidden;
+
+    /// <summary>False to get all of the texts.</summary>
+    public bool MayStop { get; init; } = true;
+
+    public bool IsFull => MayStop && _findings.Count >= MaxFindings;
 
     /// <summary>Reads to the end, or until it has found enough. A line is never collected as a whole, however long it is.</summary>
     public async Task ReadAsync(TextReader reader, CancellationToken ct = default)
@@ -66,7 +91,7 @@ public sealed partial class SecretScan
                     // Something at the cut could be a half; the next piece begins a little earlier and has it whole.
                     Read(buffer.AsSpan(0, length), isContinued);
                     isContinued = true;
-                    start = length - SecretPatterns.MaxLength;
+                    start = length - Overlap;
                 }
 
                 length -= start;
@@ -81,6 +106,13 @@ public sealed partial class SecretScan
 
     private void Read(ReadOnlySpan<char> text, bool isContinued)
     {
+        if (_isFile)
+        {
+            _line += isContinued ? 0 : 1;
+            Check(text);
+            return;
+        }
+
         if (isContinued)
         {
             if (_isInHunk && _isAdded)
@@ -118,6 +150,10 @@ public sealed partial class SecretScan
             var path = text["+++ ".Length..].TrimEnd('\t');
             _path = (path.StartsWith("b/") ? path[2..] : path).ToString();
         }
+        else if (text.StartsWith("Binary files "))
+        {
+            _hidden.Add(_commit);
+        }
     }
 
     private void ReadContent(ReadOnlySpan<char> text)
@@ -144,12 +180,37 @@ public sealed partial class SecretScan
 
     private void Check(ReadOnlySpan<char> text)
     {
-        foreach (var kind in SecretPatterns.Find(text))
+        if (!text.Contains('\0'))
         {
-            Add(_line, kind);
+            CheckWords(text);
+            CheckKey(text);
+            return;
         }
 
-        CheckKey(text);
+        // Either these stand between the texts in a program, or this is UTF-16, where one is in every plain letter.
+        CheckWords(text);
+        var letters = ArrayPool<char>.Shared.Rent(text.Length);
+        var length = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var isAlone = text[i] == '\0' && (i == 0 || text[i - 1] != '\0') && (i == text.Length - 1 || text[i + 1] != '\0');
+            if (!isAlone)
+            {
+                letters[length++] = text[i];
+            }
+        }
+
+        CheckWords(letters.AsSpan(0, length));
+        CheckKey(letters.AsSpan(0, length));
+        ArrayPool<char>.Shared.Return(letters);
+    }
+
+    private void CheckWords(ReadOnlySpan<char> text)
+    {
+        foreach (var (kind, secret) in SecretPatterns.FindAll(text))
+        {
+            Add(_line, kind, secret);
+        }
     }
 
     /// <summary>The first line of a key alone is in many programs that read keys. With the beginning of a content it is a key.</summary>
@@ -157,9 +218,9 @@ public sealed partial class SecretScan
     {
         if (_keyStart > 0 && _keyStart < _line)
         {
-            if (KeyContentPattern().IsMatch(text))
+            if (KeyContentPattern().Match(text.ToString()) is { Success: true } content)
             {
-                Add(_keyStart, PrivateKey);
+                Add(_keyStart, PrivateKey, content.Groups[1].Value);
                 _keyStart = 0;
             }
             else if (!KeyHeaderPattern().IsMatch(text))
@@ -170,9 +231,9 @@ public sealed partial class SecretScan
 
         if (text.Contains("PRIVATE KEY", StringComparison.Ordinal))
         {
-            if (KeyInOneLinePattern().IsMatch(text))
+            if (KeyInOneLinePattern().Match(text.ToString()) is { Success: true } content)
             {
-                Add(_line, PrivateKey);
+                Add(_line, PrivateKey, content.Groups[1].Value);
             }
             else if (KeyStartPattern().IsMatch(text))
             {
@@ -181,8 +242,14 @@ public sealed partial class SecretScan
         }
     }
 
-    private void Add(int line, string kind)
+    private void Add(int line, string kind, string secret)
     {
+        _texts.Add(secret);
+        if (!MayStop || _known?.Contains(secret) == true)
+        {
+            return;
+        }
+
         var finding = new SecretFinding(_commit, _path, line, kind);
         if (!IsFull && !_findings.Contains(finding))
         {
@@ -196,10 +263,10 @@ public sealed partial class SecretScan
     [GeneratedRegex("-----BEGIN (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----[\\s\"',\\\\+]*$")]
     private static partial Regex KeyStartPattern();
 
-    [GeneratedRegex("-----BEGIN (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----(?:\\\\r|\\\\n|\\s)+[A-Za-z0-9+/]{40}")]
+    [GeneratedRegex("-----BEGIN (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----(?:\\\\r|\\\\n|\\s)+([A-Za-z0-9+/]{40})")]
     private static partial Regex KeyInOneLinePattern();
 
-    [GeneratedRegex("^[\\s\"'+*#/]*[A-Za-z0-9+/]{40}")]
+    [GeneratedRegex("^[\\s\"'+*#/]*([A-Za-z0-9+/]{40})")]
     private static partial Regex KeyContentPattern();
 
     // "Proc-Type: 4,ENCRYPTED", "Version: ..." and the empty line after them.

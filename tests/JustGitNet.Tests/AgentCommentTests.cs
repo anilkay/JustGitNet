@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using JustGitNet.Access;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
 using JustGitNet.Repos;
@@ -243,6 +244,34 @@ public sealed class AgentCommentTests(AppFixture app) : IClassFixture<AppFixture
         });
         Assert.Contains("too many", await RefusedAsync(s, "comment_on_pull_request", new { text = "bir tane daha" }));
         Assert.Equal(HttpStatusCode.Redirect, (await s.Web.PostAsync(s.Page, "Say", ("kind", "Comment"), ("text", "insan"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Leave_room_for_people_also_when_many_write_at_once()
+    {
+        using var s = await PrepareAsync("agentyaris");
+        var repo = await app.WithServiceAsync((AccessService access) => access.FindAsync(s.Owner, s.Repo.Id));
+        var pull = await app.WithServiceAsync(async (AppDbContext db) =>
+        {
+            var found = await db.PullRequests.SingleAsync(p => p.RepositoryId == s.Repo.Id);
+            db.AddRange(Enumerable.Range(1, PullService.MaxAgentEvents - 1).Select(i => new PullEvent { PullRequestId = found.Id, UserId = s.Owner.Id, Kind = PullEventKind.Comment, Text = $"{i}", Agent = "a" }));
+            await db.SaveChangesAsync();
+            return await db.PullRequests.AsNoTracking().SingleAsync(p => p.Id == found.Id);
+        });
+
+        // While somebody else writes, all of them can look but none can save.
+        var results = await app.WithServiceAsync(async (AppDbContext db) =>
+        {
+            await using var other = await db.Database.BeginTransactionAsync();
+            var saying = Enumerable.Range(0, 6).Select(i => Task.Run(() => app.WithServiceAsync((PullService pulls) =>
+                pulls.SayAsync(s.Owner, repo!, pull, PullEventKind.Comment, $"son {i}", null, null, "a")))).ToList();
+            await Task.Delay(1000);
+            await other.RollbackAsync();
+            return await Task.WhenAll(saying);
+        });
+
+        Assert.Single(results, result => result.Status == OpStatus.Ok);
+        Assert.Equal(PullService.MaxAgentEvents, await app.WithServiceAsync((AppDbContext db) => db.PullEvents.CountAsync(e => e.PullRequestId == pull.Id && e.Agent != null)));
     }
 
     [Fact]

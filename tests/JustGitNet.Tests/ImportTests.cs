@@ -212,6 +212,37 @@ public class ImportTests(OutsideFixture app) : IClassFixture<OutsideFixture>, IA
     }
 
     [Fact]
+    public async Task Of_many_attempts_at_the_same_moment_only_so_many_begin()
+    {
+        await using var slow = await Receiver.StartAsync();
+        slow.Answer = (_, context) => Task.Delay(Timeout.Infinite, context.RequestAborted).ContinueWith(_ => { }, TaskScheduler.Default);
+        var repos = new List<Repository>();
+        for (var i = 0; i < 6; i++)
+        {
+            repos.Add(await app.AddRepoAsync(_user, $"yaris{i}"));
+        }
+
+        async Task<int> StartAsync(IEnumerable<int> ids) => (await Task.WhenAll(ids.Select(id => Task.Run(() =>
+            app.WithServiceAsync((ImportService imports) => imports.StartAsync(_user, id, slow.Url + "/a.git", null, null)))))).Count(result => result.Status == OpStatus.Ok);
+
+        Assert.Equal(1, await StartAsync(Enumerable.Repeat(repos[0].Id, 6)));
+        Assert.Equal(ImportService.MaxPerUser - 1, await StartAsync(repos.Skip(1).Select(repo => repo.Id)));
+    }
+
+    [Fact]
+    public async Task What_cannot_begin_any_more_does_not_look_as_if_it_ran()
+    {
+        await using var small = new SmallServer();
+        await small.App.InitializeAsync();
+        var user = await small.App.AddUserAsync("ali");
+        await small.App.Services.GetRequiredService<JobQueue>().StopAsync(CancellationToken.None);
+
+        await small.App.WithServiceAsync((ImportService imports) => imports.CreateAsync(user, "kopya", SourceUrl, null, null));
+
+        Assert.Contains("Yeniden deneyin", (await small.App.WithServiceAsync((AppDbContext db) => db.RepoImports.AsNoTracking().SingleAsync())).Error);
+    }
+
+    [Fact]
     public async Task Only_the_owner_imports_into_a_repository()
     {
         var repo = await app.AddRepoAsync(_other, "hedef");

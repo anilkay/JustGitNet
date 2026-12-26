@@ -83,8 +83,10 @@ HTTPS in front of it (Caddy, nginx, a Cloudflare tunnel, ...) and do not open po
 
 The proxy should
 
-- send `X-Forwarded-For` and `X-Forwarded-Proto`. They are believed only on connections from loopback and private
-  networks; `TrustedProxyNetworks` changes that.
+- send `X-Forwarded-For` and `X-Forwarded-Proto`. **They are believed only if the proxy runs on the same machine, outside of a
+  container, or if you name its network**, for example `-e JustGitNet__TrustedProxyNetworks__0=10.89.0.0/24` for a container
+  network. Otherwise all visitors count as one for the login limit, and cookies and links are those of plain HTTP. The log
+  names the address of a proxy that is not known. Do not name a network that your users are in.
 - keep the original `Host` header, or set `PublicUrl`, so that the clone addresses on the pages are right.
 - allow large request bodies and not collect them first. In nginx: `client_max_body_size 0` and
   `proxy_request_buffering off`.
@@ -101,6 +103,9 @@ Cloudflare's Free and Pro plans refuse requests over 100 MB, so larger pushes fa
 | User | `app` (UID 1654), not root |
 | Health check | `wget -q -O /dev/null http://127.0.0.1:8080/health` |
 
+The application closes `/data` to other users of the machine. The volume must allow programs to run (no `noexec`), because git
+runs a small hook there; otherwise the server does not start.
+
 Only one container at a time may use a volume. Database changes are applied at startup.
 
 ## Settings
@@ -116,7 +121,7 @@ can also go into the `JustGitNet` section of `appsettings.json`.
 | `IdleTimeout` | `00:10:00` | How long a client may stay silent in the middle of a request |
 | `PublicUrl` | taken from the request | Start of the clone addresses, e.g. `https://git.example.com` |
 | `AllowedPrivateNetworks` | none | Private networks the server may call when a user names an address there, e.g. `JustGitNet__AllowedPrivateNetworks__0=10.20.0.0/16` |
-| `TrustedProxyNetworks` | loopback and private networks | Networks whose forwarded headers are believed, e.g. `JustGitNet__TrustedProxyNetworks__0=10.89.0.0/24` |
+| `TrustedProxyNetworks` | loopback | Networks whose forwarded headers are believed, e.g. `JustGitNet__TrustedProxyNetworks__0=10.89.0.0/24` |
 
 ## Who may do what
 
@@ -145,7 +150,9 @@ or an admin; those listed merge pull requests into it. Only approvals by people 
 pushed the last commit, and none from before that commit. If somebody has asked for changes, that person has to approve first.
 
 Such a rule can also name up to 10 **checks**, the results of your build server. All of them must have passed on the last commit
-before anybody can merge. A name nobody ever reports keeps the branch closed until it is taken out of the rule.
+before anybody can merge. A result does not count if it comes from whoever opened the pull request or pushed that commit, unless
+that is the owner or an admin. So give the build server an account of its own, or a token of the owner. A name nobody ever
+reports keeps the branch closed until it is taken out of the rule.
 
 If one push contains several branches, those you may not push to are refused and the others go through; with `--atomic`
 nothing goes through. Force is the
@@ -313,9 +320,9 @@ curl -H "Authorization: Bearer $TOKEN" https://git.example.com/api/v3/repos/ali/
   -d '{"state": "success", "context": "tests", "description": "212 passed", "target_url": "https://ci.example.com/118"}'
 ```
 
-The state is `pending`, `success`, `failure` or `error`. A later result with the same `context` replaces the earlier one. The
-results are for information, unless a [branch rule](#who-may-do-what) names them. Anybody with a token that may write can send one, so
-they protect from mistakes and not from a colleague who cheats.
+The state is `pending`, `success`, `failure` or `error`. A later result with the same `context` replaces the earlier one, if it
+comes from the same user or the owner. The results are for information, unless a [branch rule](#who-may-do-what) names them. Then those
+of the people who wrote the code do not count.
 
 ## Agents
 
@@ -399,7 +406,10 @@ remote:   config/app.env, satır 2 (commit 1a2b3c4): GitHub token'ı
 Take it out of that commit, with `git commit --amend` or `git rebase -i`; a new commit that deletes it is not enough. If it
 is not a real one, `git push -o sifre-degil` skips the check for this push, and the list of pushes shows that.
 
-This is a safety net, not a guarantee: a plain `password=...`, binary files and files over 10 MB are not recognised. A key
+Binary files, files in UTF-16 and big ones are looked at too. If all of it takes longer than five minutes, the push is refused; send it in
+parts, or skip the check as above.
+
+This is a safety net, not a guarantee: a plain `password=...` and what is inside of a zip file are not recognised. A key
 that has been anywhere else should be replaced in any case.
 
 ## Disk space

@@ -18,6 +18,12 @@ public static partial class Startup
     public static async Task InitializeAsync(IServiceProvider services)
     {
         var options = services.GetRequiredService<IOptions<AppOptions>>().Value;
+        if (!DataFolder.Prepare(options.DataPath))
+        {
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(Startup).FullName!).LogWarning(
+                "Other users of this machine can look into {Folder}, and it belongs to somebody else, so this cannot be changed here. Take their rights away: chmod o-rwx", options.DataPath);
+        }
+
         Directory.CreateDirectory(options.ReposPath);
         Directory.CreateDirectory(options.KeysPath);
         await SecretGate.InstallAsync(options.HooksPath);
@@ -38,6 +44,17 @@ public static partial class Startup
     public static string? FindFault(string printed) =>
         VersionPattern().Match(printed) is { Success: true } match && Version.Parse(match.Value) is var version && version < OldestGit
             ? $"git {version} çok eski: en az {OldestGit} gerekiyor. git'i güncelleyin ya da JustGitNet:GitPath ayarına yenisinin tam yolunu yazın." : null;
+
+    /// <summary>For the server, which takes pushes. Without the hook nobody would look for secrets in them.</summary>
+    public static async Task RequireHookAsync(IServiceProvider services)
+    {
+        var options = services.GetRequiredService<IOptions<AppOptions>>().Value;
+        if (!await SecretGate.IsWorkingAsync(services.GetRequiredService<GitRunner>(), options.HooksPath, services.GetRequiredService<ILogger<SecretGate>>()))
+        {
+            throw new InvalidOperationException(
+                $"git, push'larda şifre arayan programı çalıştıramadı: '{options.HooksPath}'. Veri klasörünün diskinde program çalıştırılabilmeli (noexec ile bağlanmış olmamalı) ve sunucuda sh bulunmalı.");
+        }
+    }
 
     private static async Task RequireGitAsync(GitRunner git, string path)
     {

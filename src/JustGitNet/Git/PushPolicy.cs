@@ -20,8 +20,11 @@ public static class PushPolicy
     /// The user asked for all or nothing. Git leaves hidden refs out of that promise, so it is kept here.
     /// </param>
     /// <param name="isAgent">The token is one for agents, which leaves everything but their own branches alone.</param>
-    public static PushDecision Decide(IReadOnlyList<RefCommand> commands, Func<string, BranchRights> rights, bool atomic, bool isAgent = false)
+    /// <param name="taken">On a disk that does not tell large letters from small ones: the refs there are.</param>
+    public static PushDecision Decide(
+        IReadOnlyList<RefCommand> commands, Func<string, BranchRights> rights, bool atomic, bool isAgent = false, IReadOnlyCollection<string>? taken = null)
     {
+        var names = taken?.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var denied = new List<DeniedRef>();
         var denyNonFastForwards = false;
         foreach (var command in commands)
@@ -29,6 +32,13 @@ public static class PushPolicy
             if (command.RefName.StartsWith(PushLog.HiddenPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 denied.Add(new DeniedRef(command.RefName, $"{PushLog.HiddenPrefix} sunucuya ayrılmıştır."));
+                continue;
+            }
+
+            // Such a name leads to the file of the other branch, while git's own checks compare it exactly.
+            if (names is not null && !names.Add(command.RefName) && names.TryGetValue(command.RefName, out var known) && known != command.RefName)
+            {
+                denied.Add(new DeniedRef(command.RefName, $"{command.RefName}: bunun yalnızca büyük/küçük harfi farklı olanı var ({known}). Bu sunucunun diski ikisini ayıramaz."));
                 continue;
             }
 
@@ -79,8 +89,8 @@ public static class PushPolicy
 
         if (atomic && denied.Count > 0)
         {
-            var names = denied.Select(d => d.RefName).ToHashSet(StringComparer.Ordinal);
-            denied.AddRange(commands.Where(command => !names.Contains(command.RefName))
+            var refused = denied.Select(d => d.RefName).ToHashSet(StringComparer.Ordinal);
+            denied.AddRange(commands.Where(command => !refused.Contains(command.RefName))
                 .Select(command => new DeniedRef(command.RefName, $"{command.RefName} gönderilmedi (--atomic).")));
         }
 

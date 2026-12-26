@@ -47,9 +47,12 @@ public sealed class ImportService(
         }
 
         var (result, repo) = await repos.CreateAsync(owner, name);
-        if (repo is not null)
+        if (repo is not null && await BeginAsync(owner, repo.Id, owner.Id, remote) is { Status: not OpStatus.Ok } refusal)
         {
-            await BeginAsync(owner, repo.Id, remote);
+            // Another one has begun at the same moment. The repository is there now, and its page offers to try again.
+            await db.RepoImports.Where(i => i.RepositoryId == repo.Id).ExecuteDeleteAsync();
+            db.Add(new RepoImport { RepositoryId = repo.Id, Url = remote.Address.AbsoluteUri, StartedAt = time.GetUtcNow(), Error = refusal.Message });
+            await db.SaveChangesAsync();
         }
 
         return (result, repo);
@@ -79,23 +82,7 @@ public sealed class ImportService(
             return OpResult.Invalid(error!);
         }
 
-        if (await IsRunningAsync(repoId))
-        {
-            return OpResult.Invalid("Bu repo şu anda içe aktarılıyor.");
-        }
-
-        if (!await IsEmptyAsync(repos.PathOf(repoId)))
-        {
-            return OpResult.Invalid("Yalnızca boş bir repoya içe aktarılabilir.");
-        }
-
-        if (await IsTooMuchAsync(found.Repo.OwnerId))
-        {
-            return TooMuch;
-        }
-
-        await BeginAsync(actor, repoId, remote);
-        return OpResult.Ok;
+        return await BeginAsync(actor, repoId, found.Repo.OwnerId, remote);
     }
 
     private static OpResult TooMuch => OpResult.Invalid($"Aynı anda en fazla {MaxPerUser} repo içe aktarılabilir. Biri bitince yeniden deneyin.");
@@ -106,22 +93,49 @@ public sealed class ImportService(
     private async Task<bool> IsEmptyAsync(string path) =>
         await git.RunAsync(["--git-dir", path, "for-each-ref", "--count=1"]) is { ExitCode: 0, Output: "" };
 
-    private async Task BeginAsync(User actor, int repoId, RemoteRepo remote)
+    private async Task<OpResult> BeginAsync(User actor, int repoId, int ownerId, RemoteRepo remote)
     {
-        await db.RepoImports.Where(i => i.RepositoryId == repoId).ExecuteDeleteAsync();
-        var import = new RepoImport { RepositoryId = repoId, Url = remote.Address.AbsoluteUri, StartedAt = time.GetUtcNow() };
-        db.Add(import);
-        await audit.AddAsync($"{remote.Address.Host} adresinden içe aktarmayı başlattı", actor, repoId);
-        await db.SaveChangesAsync();
-        db.Entry(import).State = EntityState.Detached;
+        // The write lock taken here keeps what is checked true until it is saved, so two clicks do not begin twice.
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            if (await IsRunningAsync(repoId))
+            {
+                return OpResult.Invalid("Bu repo şu anda içe aktarılıyor.");
+            }
+
+            if (!await IsEmptyAsync(repos.PathOf(repoId)))
+            {
+                return OpResult.Invalid("Yalnızca boş bir repoya içe aktarılabilir.");
+            }
+
+            if (await IsTooMuchAsync(ownerId))
+            {
+                return TooMuch;
+            }
+
+            await db.RepoImports.Where(i => i.RepositoryId == repoId).ExecuteDeleteAsync();
+            var import = new RepoImport { RepositoryId = repoId, Url = remote.Address.AbsoluteUri, StartedAt = time.GetUtcNow() };
+            db.Add(import);
+            await audit.AddAsync($"{remote.Address.Host} adresinden içe aktarmayı başlattı", actor, repoId);
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+            db.Entry(import).State = EntityState.Detached;
+        }
+
         logger.LogInformation("{Actor} imports {Host} into repository {Id}", actor.Username, remote.Address.Host, repoId);
 
         // The token stays in memory. If the server stops meanwhile, the user is asked to begin again.
-        jobs.Add($"import:{repoId}", async (services, ct) =>
+        var isAdded = jobs.Add($"import:{repoId}", async (services, ct) =>
         {
             await services.GetRequiredService<ImportService>().RunAsync(repoId, remote, ct);
             return null;
         });
+        if (!isAdded)
+        {
+            await db.RepoImports.Where(i => i.RepositoryId == repoId).ExecuteUpdateAsync(set => set.SetProperty(i => i.Error, "Sunucu şu anda iş almıyor. Yeniden deneyin."));
+        }
+
+        return OpResult.Ok;
     }
 
     private async Task RunAsync(int repoId, RemoteRepo remote, CancellationToken ct)

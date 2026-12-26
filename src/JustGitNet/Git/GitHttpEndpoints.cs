@@ -144,7 +144,10 @@ public sealed partial class GitHttpHandler(
         }
 
         var rights = await access.BranchRightsAsync(currentUser, current, context.RequestAborted);
-        var decision = PushPolicy.Decide(push.Commands, rights, push.Atomic, isAgent: agent is not null);
+        var taken = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? (await git.RunAsync(["--git-dir", path, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/tags"], context.RequestAborted)).Output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            : null;
+        var decision = PushPolicy.Decide(push.Commands, rights, push.Atomic, isAgent: agent is not null, taken);
         if (decision.Denied.Count > MaxDenied || decision.Denied.Sum(d => d.RefName.Length) > MaxDeniedNameLength)
         {
             await RefuseAsync(context, StatusCodes.Status403Forbidden, "Bu push'ta yetkiniz olmayan branch'ler var.");

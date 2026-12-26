@@ -16,7 +16,10 @@ public sealed class CheckService(AppDbContext db, RepoService repos, GitReader r
     /// <summary>How many different checks one commit can have.</summary>
     public const int MaxPerCommit = 50;
 
-    /// <summary>Saves a result. A later one of the same name takes its place.</summary>
+    /// <summary>
+    /// Saves a result. A later one of the same name takes its place, but not that of somebody else: otherwise anybody who may push could turn
+    /// what the build server has found into its opposite. The owner may, and so may anybody if it came from the one who pushed the commit, since that one counts for little.
+    /// </summary>
     public async Task<OpResult> SaveAsync(
         User user, RepoAccess repo, string commit, string name, CheckState state, string text, string? link, CancellationToken ct = default)
     {
@@ -60,6 +63,11 @@ public sealed class CheckService(AppDbContext db, RepoService repos, GitReader r
 
             check = new CommitCheck { RepositoryId = repo.Repo.Id, CommitId = commit, Name = name };
             db.Add(check);
+        }
+        else if (check.UserId != user.Id && repo.Level != RepoLevel.Full
+            && !await db.PushedRefs.AnyAsync(r => r.Push.RepositoryId == repo.Repo.Id && r.NewId == commit && r.Push.UserId == check.UserId, ct))
+        {
+            return OpResult.Invalid("Another user has saved the result of this context. Only that user or the owner of the repository can replace it.");
         }
 
         (check.State, check.Text, check.Link, check.UserId, check.At) = (state, text, link, user.Id, time.GetUtcNow());

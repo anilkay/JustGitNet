@@ -265,7 +265,7 @@ git push</code></pre>
                         <p><strong>@(Model.Demand.IsMet ? Model.Demand.Praise : Model.Demand.Problem)</strong></p>
                         @if (!Model.Demand.IsMet)
                         {
-                            <p class="hint">@pull.Target branch'inin kuralı bunu istiyor. PR'ı açanın, son commit'i push'layanın, yazma izni olmayanların ve eski hâli için verilen onaylar sayılmaz.@(Model.Demand.Checks.Count > 0 ? " Yeni commit gelince kontroller de yeniden geçmeli." : "")</p>
+                            <p class="hint">@pull.Target branch'inin kuralı bunu istiyor. PR'ı açanın, son commit'i push'layanın, yazma izni olmayanların ve eski hâli için verilen onaylar sayılmaz.@(Model.Demand.Checks.Count > 0 ? " Yeni commit gelince kontroller de yeniden geçmeli. PR'ı açanın ya da son commit'i push'layanın bildirdiği sonuç, repo sahibi veya yönetici değilse sayılmaz." : "")</p>
                         }
                     </div>
                 }

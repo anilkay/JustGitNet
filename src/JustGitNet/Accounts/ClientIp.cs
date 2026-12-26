@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.Options;
@@ -5,10 +6,14 @@ using Microsoft.Extensions.Options;
 namespace JustGitNet.Accounts;
 
 /// <summary>Networks a reverse proxy may connect from. Only connections from here may name another address.</summary>
-public sealed class TrustedNetworks(IOptions<AppOptions> options)
+public sealed class TrustedNetworks(IOptions<AppOptions> options, ILogger<TrustedNetworks> logger)
 {
-    private static readonly string[] Defaults =
-        ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7"];
+    // Not the private networks: on those are colleagues too, who could name another address for each attempt to log in.
+    private static readonly string[] Defaults = ["127.0.0.0/8", "::1/128"];
+
+    private const int MaxNotices = 10;
+
+    private readonly ConcurrentDictionary<IPAddress, bool> _noticed = [];
 
     public IReadOnlyList<IPNetwork> All { get; } =
         (options.Value.TrustedProxyNetworks is { Length: > 0 } configured ? configured : Defaults)
@@ -16,11 +21,24 @@ public sealed class TrustedNetworks(IOptions<AppOptions> options)
         .ToArray();
 
     public bool Contains(IPAddress address) => All.Any(network => network.Contains(address));
+
+    /// <summary>Tells the log once about each proxy that nobody has named in the settings. Call it before the headers are applied.</summary>
+    public void Notice(HttpContext context)
+    {
+        if (context.Connection.RemoteIpAddress is { } connection && ClientIp.Unmap(connection) is var address
+            && (context.Request.Headers.ContainsKey("X-Forwarded-For") || context.Request.Headers.ContainsKey(ClientIp.CloudflareHeader))
+            && !Contains(address) && _noticed.Count < MaxNotices && _noticed.TryAdd(address, true))
+        {
+            logger.LogWarning(
+                "{Address} sends the headers of a reverse proxy, but is not in TrustedProxyNetworks, so they are ignored: all visitors behind it count as one, and links and cookies are those of plain HTTP. "
+                + "If it is your proxy, set JustGitNet__TrustedProxyNetworks__0 to its network", address);
+        }
+    }
 }
 
 public static class ClientIp
 {
-    private const string CloudflareHeader = "CF-Connecting-IP";
+    public const string CloudflareHeader = "CF-Connecting-IP";
 
     // UseForwardedHeaders leaves the replaced address here.
     private const string OriginalForHeader = "X-Original-For";
@@ -56,5 +74,5 @@ public static class ClientIp
         return new IPAddress(bytes);
     }
 
-    private static IPAddress Unmap(IPAddress address) => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+    public static IPAddress Unmap(IPAddress address) => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
 }

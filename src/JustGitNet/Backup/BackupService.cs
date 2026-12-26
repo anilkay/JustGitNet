@@ -159,6 +159,7 @@ public sealed partial class BackupService(IOptions<AppOptions> options, GitRunne
             throw new BackupException("Veri klasörü boş değil. Geri yükleme yalnızca boş bir klasöre yapılır, var olan verinin üzerine yazmaz.");
         }
 
+        DataFolder.Prepare(_options.DataPath);
         await DeleteLeftoversAsync();
         var folder = Directory.CreateDirectory(Path.Combine(TempPath, $"restore-{Guid.NewGuid():N}")).FullName;
         try

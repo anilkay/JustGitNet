@@ -2,6 +2,7 @@ using JustGitNet.Data;
 using JustGitNet.Git;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace JustGitNet.Tests;
 
@@ -28,6 +29,42 @@ public class StartupTests(AppFixture app) : IClassFixture<AppFixture>
         {
             await broken.DisposeAsync();
         }
+    }
+
+    [Fact]
+    public async Task Hook_that_git_does_not_run_is_noticed()
+    {
+        var git = app.Services.GetRequiredService<GitRunner>();
+        Assert.True(await SecretGate.IsWorkingAsync(git, Path.Combine(app.DataPath, "hooks"), NullLogger.Instance));
+
+        // On a disk without programs git acts as if there were none.
+        var empty = Directory.CreateDirectory(Path.Combine(app.DataPath, "tmp", "bos")).FullName;
+        Assert.False(await SecretGate.IsWorkingAsync(git, empty, NullLogger.Instance));
+        await File.WriteAllTextAsync(Path.Combine(empty, "pre-receive"), "#!/bin/sh\nexit 0\n");
+        Assert.False(await SecretGate.IsWorkingAsync(git, empty, NullLogger.Instance));
+    }
+
+    [Fact]
+    public void Data_folder_is_closed_to_other_users()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        const UnixFileMode mine = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        const UnixFileMode group = mine | UnixFileMode.GroupRead | UnixFileMode.GroupExecute;
+        Assert.Equal(mine, File.GetUnixFileMode(app.DataPath));
+
+        var folder = Directory.CreateDirectory(Path.Combine(app.DataPath, "tmp", "acik")).FullName;
+        File.SetUnixFileMode(folder, group | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        Assert.True(DataFolder.Prepare(folder));
+        Assert.Equal(mine, File.GetUnixFileMode(folder));
+
+        // Somebody has opened it to a group on purpose.
+        File.SetUnixFileMode(folder, group);
+        Assert.True(DataFolder.Prepare(folder));
+        Assert.Equal(group, File.GetUnixFileMode(folder));
     }
 
     [Theory]

@@ -61,7 +61,7 @@ Releases with files or notes of their own are out of scope too; the interface li
 
 - Web: a cookie that is `HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS; 14 days, extended with use.
 - When a password changes or an account is deactivated, web sessions become invalid on their next request.
-- **[Decision]** After 5 failed attempts within 15 minutes for the same username and IP pair, `429` is returned for 15 minutes. So it is after 100 failures for a username from everywhere, and after 50 from one address with any username, since addresses can be many or, behind a proxy on a private network, made up. These two do not hold for the address from where that user logged in last; otherwise anybody could lock anybody out. The counters live in memory and reset on restart. They cover the web login only. Whoever changes their password gets five attempts at the current one in the same way.
+- **[Decision]** After 5 failed attempts within 15 minutes for the same username and IP pair, `429` is returned for 15 minutes. So it is after 100 failures for a username from everywhere, and after 50 from one address with any username, since addresses can be many or, behind a proxy that is trusted too widely, made up. These two do not hold for the address from where that user logged in last; otherwise anybody could lock anybody out. The counters live in memory and reset on restart. They cover the web login only. Whoever changes their password gets five attempts at the current one in the same way.
 - The error message does not reveal whether the username or the password was wrong, or that the account is deactivated.
 
 ### Access tokens
@@ -132,11 +132,11 @@ A rule is a branch name or pattern plus the list of users who may push to the ma
 - A rule can demand a pull request with 0 to 5 approvals. A matching branch then changes only by merging a pull request on the web: every push that updates, rewrites or deletes it is refused, and so is undoing. Creating it by a push stays possible, for otherwise there would be nothing to open a pull request into. Those listed in the rule may merge.
 - **[Decision]** This demand holds for the owner and admins too. They can take it out of the rule, which the log of changes then shows.
 - **[Decision]** An approval counts if it is of the source's current commit, by somebody who has write access now and whose account is active, and not by whoever pushed that commit; the author cannot approve anyway. A request for changes by somebody with write access holds the merge up until the same person approves.
-- Such a rule can also name up to 10 checks (section 6.4). Each must have the state `success` on the source's current commit before the merge. The settings page offers the names that have been reported. The page of the pull request names everything that is missing at once.
+- Such a rule can also name up to 10 checks (section 6.4). Each must have the state `success` on the source's current commit before the merge. **[Decision]** A result does not count if it was sent by the one who opened the pull request or pushed that commit, or by somebody who may not write. Those of the owner and of admins always count, since they could change the rule as well. The settings page offers the names that have been reported. The page of the pull request names everything that is missing at once.
 - **[Decision]** The results come from anybody with a token that may write. They guard against mistakes, not against somebody who has write access and cheats.
 - **[Decision]** A pattern is either an exact name or has a single `*` at the end (`release/*`, `*`). When several rules match, the exact name wins, then the longest pattern. For example, if the `*` rule is empty and the `dev` rule lists Ali, Ali can push only to `dev`.
 - **[Decision]** A rule's pattern cannot be edited; the rule is deleted and created again. Otherwise an owner could extend force permission granted by an admin to other branches.
-- **[Decision]** Matching ignores case. On Windows, a push to `MAIN` can overwrite the `main` branch.
+- **[Decision]** Matching ignores case. On Windows and macOS, a push to `MAIN` would reach the file of the `main` branch. There, a push is refused that names a branch or tag which exists in other upper and lower case.
 - **[Decision]** Read access stays at repository level: anyone who can read the repository sees all branches. Rules do not cover tags.
 - A push with `--atomic` that contains a branch the user may not push to is refused as a whole.
 
@@ -247,10 +247,11 @@ A password that was pushed is hard to take back: the record of pushes keeps old 
 - It knows about 20 kinds by their form, such as private keys, GitHub, AWS and Slack tokens, and its own access tokens. **[Decision]** Texts that merely look random, or a `password = ...`, are not reported. A check that is often wrong is one that people learn to skip.
 - If it finds something, the whole push is refused. The answer names file, line, commit and kind, never the secret itself.
 - `git push -o sifre-degil` skips the check for one push. Everyone who may push may do so, and the list of pushes shows it.
-- Git keeps the objects of a push in a folder of their own until its `pre-receive` hook has agreed, and deletes them otherwise. The server's hook only passes the question on to the application. It lives in the data folder, which therefore must allow programs to run; if it does not, pushes go through and an error is logged.
-- **[Decision]** After 60 seconds the check gives up and the push is accepted with a note. Otherwise a big project could never arrive. If the check itself fails, the push is refused.
+- Git keeps the objects of a push in a folder of their own until its `pre-receive` hook has agreed, and deletes them otherwise. The server's hook only passes the question on to the application. It lives in the data folder, which therefore must allow programs to run. This is tried at every start, and if git does not run the hook, the server does not start.
+- **[Decision]** After five minutes the check gives up and the push is refused. A person can send it in parts or insist with `-o sifre-degil`, which the list of pushes shows; an agent cannot. If the check itself fails, the push is refused too.
+- Files whose changes git does not print, because they are binary, in UTF-16 or over 10 MB, are read as a whole. A key that such a file had before is no news.
 - What is saved, solved or applied on a page is looked at before it gets into the repository, and refused if there was no time for that.
-- Not looked at: binary files, files over 10 MB, commit messages, and commits that came in by an import.
+- Not looked at: the inside of compressed files such as zip or PDF, commit messages, and commits that came in by an import.
 
 ### 6.3 Calling other servers
 
@@ -276,7 +277,7 @@ An owner or admin adds up to 10 addresses to a repository. After each push that 
 #### Results of other programs
 
 - `POST /api/v3/repos/{owner}/{repo}/statuses/{commit}` saves how a commit did, with the fields of GitHub's commit statuses: `state` (`pending`, `success`, `failure`, `error`), `context`, `description`, `target_url`. It needs an access token with write access, and never takes the web session.
-- There is one result for each `context` of a commit; a later one replaces it. A commit can have 50. The commit must be on a branch or tag, and is named by its full id. Links are `http` or `https` only.
+- There is one result for each `context` of a commit; a later one of the same user or of the owner replaces it. Anybody who may write can replace one that came from whoever pushed the commit. A commit can have 50. The commit must be on a branch or tag, and is named by its full id. Links are `http` or `https` only.
 - The results inform, and stop a merge only if the rule of the target names them (4.1). Nothing is run on the server.
 
 ### 6.5 Import
@@ -287,7 +288,7 @@ A repository can begin with the content of one on another git server, given its 
 - It happens in the background; the page says so and shows the result. Meanwhile pushes to that repository get `409`. If it fails, the repository stays empty and the page has a form to try again.
 - The token goes to git through its environment, not as an argument, and is never stored. If the server stops during an import, the user has to begin again.
 - The rules of section 6.3 hold for git too: it is given the checked address, follows no redirects and speaks nothing but HTTP(S).
-- An import that grows beyond the maximum push size is given up, and so is a connection that stays nearly silent for a minute, and one that takes longer than three hours. At most two imports into the repositories of one user run at the same time. Imports, syncs and messages to webhooks do not wait for one another.
+- An import that makes the repository grow beyond the maximum push size is given up, and so is a connection that stays nearly silent for a minute, and one that takes longer than three hours. At most two imports into the repositories of one user run at the same time. Imports, syncs and messages to webhooks do not wait for one another.
 - **[Decision]** It is a copy and not a link: what changes on the other server later does not come along, unless a sync is set up (6.6). The imported commits are not in the list of pushes and are not checked for secrets.
 
 ### 6.6 Sync
@@ -469,7 +470,7 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 ## 8. Technical structure
 
 - A single ASP.NET Core application (.NET 11, Razor Pages), with SQLite through EF Core.
-- The primary form of deployment is a container (section 8.1). It also runs without one on Windows Server and Linux, in which case git must be installed. Git is checked at startup; if it is missing, the application stops with a clear error.
+- The primary form of deployment is a container (section 8.1). It also runs without one on Windows Server and Linux, in which case git must be installed. Git is checked at startup; if it is missing, the application stops with a clear error. The data folder is closed to other users of the machine (`0700`), unless an admin has opened it to a group only.
 
 | Part | Responsibility |
 |---|---|
@@ -587,7 +588,7 @@ The project's source code lives in a public GitHub repository. (Repositories hos
 ## 9. Security
 
 - The application speaks HTTP. Access tokens are sent with every git request and passwords at login, so it is exposed to the internet only through a proxy that terminates TLS. Port 8080 is not opened to the outside directly.
-- `X-Forwarded-For`, `X-Forwarded-Proto` and `CF-Connecting-IP` are trusted only on connections from private networks. The attempt limit uses the real client address; IPv6 addresses are grouped by /64.
+- `X-Forwarded-For`, `X-Forwarded-Proto` and `CF-Connecting-IP` are trusted only on connections from the machine itself, or from the networks in the settings. **[Decision]** Private networks are not trusted by default, because colleagues are there too. The log says so once when an unknown proxy sends such headers. The attempt limit uses the real client address; IPv6 addresses are grouped by /64.
 - `CF-Connecting-IP` counts only when no `X-Forwarded-For` was applied. Otherwise a visitor on the local network could send it through a proxy and escape the attempt limit.
 - Git's replace refs (`refs/replace/*`) are stored but ignored by the server. They would let anyone who may push get past the force check.
 - A client that stays silent in the middle of a request for 10 minutes (`IdleTimeout`) gets `408`, and its git process is stopped.

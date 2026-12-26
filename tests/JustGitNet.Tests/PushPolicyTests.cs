@@ -25,6 +25,23 @@ public class PushPolicyTests
         Assert.Equal(new DeniedRef(refName, message), Assert.Single(decision.Denied));
 
     [Fact]
+    public void Where_the_disk_sees_no_difference_a_name_has_one_spelling()
+    {
+        IReadOnlyList<DeniedRef> Denied(IReadOnlyCollection<string>? taken, params RefCommand[] commands) =>
+            PushPolicy.Decide(commands, _ => Force, atomic: false, isAgent: false, taken).Denied;
+        string[] taken = ["refs/heads/main", "refs/tags/v1"];
+
+        foreach (var command in new[] { Delete("refs/heads/MAIN"), Update("refs/heads/Main"), Create("refs/tags/V1") })
+        {
+            Assert.Contains("büyük/küçük harfi", Assert.Single(Denied(taken, command)).Message);
+            Assert.Empty(Denied(null, command));
+        }
+
+        Assert.Empty(Denied(taken, Delete("refs/heads/main"), Create("refs/heads/yeni"), Update("refs/tags/v1")));
+        Assert.Equal("refs/heads/YENI", Assert.Single(Denied(taken, Create("refs/heads/yeni"), Create("refs/heads/YENI"))).RefName);
+    }
+
+    [Fact]
     public void Pushing_needs_the_right_to_push()
     {
         AssertDenied(Decide(Update("refs/heads/main"), None), "refs/heads/main", "main branch'ine push yetkiniz yok.");

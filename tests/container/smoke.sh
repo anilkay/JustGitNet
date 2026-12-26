@@ -67,6 +67,9 @@ step "runs as an ordinary user"
 start
 [ "$("$ENGINE" exec "$NAME" id -u)" = 1654 ] || fail "expected user 1654"
 
+step "closes the data folder to others"
+[ "$("$ENGINE" exec "$NAME" stat -c %a /data)" = 700 ] || fail "others can look into /data"
+
 step "creates the first admin"
 printf '%s\n%s\n' "$PASSWORD" "$PASSWORD" | "$ENGINE" exec -i "$NAME" JustGitNet admin create ali
 

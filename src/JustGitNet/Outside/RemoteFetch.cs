@@ -14,8 +14,8 @@ public sealed class RemoteFetch(RemoteGit remotes, AppDbContext db, IOptions<App
     public async Task<string?> RunAsync(
         int repoId, string path, RemoteRepo remote, IReadOnlyList<string> settings, IReadOnlyList<string> how, IReadOnlyList<string> refs, CancellationToken ct)
     {
-        var objects = Path.Combine(path, "objects");
-        var before = FolderSize.Of(objects);
+        // All of it: a great many branches take room as well.
+        var before = FolderSize.Of(path);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var fetching = remotes.RunAsync(
             remote,
@@ -27,7 +27,7 @@ public sealed class RemoteFetch(RemoteGit remotes, AppDbContext db, IOptions<App
         while (await Task.WhenAny(fetching, Task.Delay(LookEvery, ct)) != fetching)
         {
             ct.ThrowIfCancellationRequested();
-            reason = FolderSize.Of(objects) - before > options.Value.MaxPushBytes ? "Repo, bu sunucunun izin verdiğinden büyük (MaxPushBytes ayarı)."
+            reason = FolderSize.Of(path) - before > options.Value.MaxPushBytes ? "Repo, bu sunucunun izin verdiğinden büyük (MaxPushBytes ayarı)."
                 : !await db.Repositories.AnyAsync(r => r.Id == repoId, ct) ? "Repo silindi."
                 : null;
             if (reason is not null)

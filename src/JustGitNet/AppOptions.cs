@@ -22,7 +22,7 @@ public sealed class AppOptions
     public string AddressFor(HttpRequest request) =>
         string.IsNullOrWhiteSpace(PublicUrl) ? $"{request.Scheme}://{request.Host}" : PublicUrl.Trim().TrimEnd('/');
 
-    /// <summary>Networks whose forwarded headers are believed. Empty means loopback and private networks.</summary>
+    /// <summary>Networks whose forwarded headers are believed. Empty means loopback only.</summary>
     public string[] TrustedProxyNetworks { get; set; } = [];
 
     /// <summary>Private networks the server may call when a user names an address there, for a webhook or another git server.</summary>

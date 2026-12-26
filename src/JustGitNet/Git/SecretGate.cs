@@ -82,6 +82,34 @@ public sealed class SecretGate : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Whether git runs the hook there. It leaves out one that it may not run, such as on a disk where no programs may, and then lets every push in.
+    /// </summary>
+    public static async Task<bool> IsWorkingAsync(GitRunner git, string hooks, ILogger logger)
+    {
+        var folder = Directory.CreateTempSubdirectory(FolderPrefix).FullName;
+        try
+        {
+            var repo = Path.Combine(folder, "repo.git");
+            var made = await git.RunAsync(["init", "--quiet", "--bare", "--template=", repo]);
+            await File.WriteAllTextAsync(Path.Combine(folder, "answer"), "yes\n");
+            var run = await git.RunAsync(
+                ["--git-dir", repo, "-c", $"core.hooksPath={hooks}", "hook", "run", HookName],
+                environment: new Dictionary<string, string> { [FolderVariable] = folder.Replace('\\', '/') });
+            var isWorking = made.ExitCode == 0 && run.ExitCode == 0 && File.Exists(Path.Combine(folder, "question"));
+            if (!isWorking)
+            {
+                logger.LogError("git could not run the hook in {Folder}: {Error}", hooks, (made.Error + run.Error).Trim());
+            }
+
+            return isWorking;
+        }
+        finally
+        {
+            await GitFolder.DeleteAsync(folder, logger);
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _stop.CancelAsync();
@@ -143,7 +171,9 @@ public sealed class SecretGate : IAsyncDisposable
     {
         if (result.Findings.Count == 0)
         {
-            return (true, result.IsCut ? "Push çok büyük olduğu için şifre kontrolü tamamlanamadı; push kabul edildi." : "");
+            return result.IsCut
+                ? (false, $"Push reddedildi: çok büyük olduğu için şifre kontrolü zamanında tamamlanamadı.\n  Commit'leri birkaç push'a bölün. İçlerinde şifre olmadığından eminseniz:  git push -o {Bypass}")
+                : (true, "");
         }
 
         var text = new StringBuilder("Push reddedildi: içinde şifre ya da anahtar var.\n");

@@ -50,36 +50,34 @@ public static class SecretPatterns
         name, marker, new Regex($"(?<![A-Za-z0-9_-])(?:{pattern})(?![A-Za-z0-9_-])", RegexOptions.CultureInvariant));
 
     /// <summary>The kinds of secrets in a line, each of them once.</summary>
-    public static IReadOnlyList<string> Find(ReadOnlySpan<char> line)
+    public static IReadOnlyList<string> Find(ReadOnlySpan<char> line) => [.. FindAll(line).Select(found => found.Kind).Distinct()];
+
+    /// <summary>Every secret in a line, with its kind.</summary>
+    public static IReadOnlyList<(string Kind, string Text)> FindAll(ReadOnlySpan<char> line)
     {
         if (line.IndexOfAny(Markers) < 0)
         {
             return [];
         }
 
-        var found = new List<string>();
+        var found = new List<(string, string)>();
         foreach (var kind in Kinds)
         {
-            if (!found.Contains(kind.Name) && line.Contains(kind.Marker, StringComparison.Ordinal) && HasReal(kind.Pattern, line))
+            if (!line.Contains(kind.Marker, StringComparison.Ordinal))
             {
-                found.Add(kind.Name);
+                continue;
+            }
+
+            foreach (var match in kind.Pattern.EnumerateMatches(line))
+            {
+                var text = line.Slice(match.Index, match.Length).ToString();
+                if (text.Distinct().Count() >= MinDistinct && !Public.Any(known => text.StartsWith(known, StringComparison.Ordinal)))
+                {
+                    found.Add((kind.Name, text));
+                }
             }
         }
 
         return found;
-    }
-
-    private static bool HasReal(Regex pattern, ReadOnlySpan<char> line)
-    {
-        foreach (var match in pattern.EnumerateMatches(line))
-        {
-            var text = line.Slice(match.Index, match.Length).ToString();
-            if (text.Distinct().Count() >= MinDistinct && !Public.Any(known => text.StartsWith(known, StringComparison.Ordinal)))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

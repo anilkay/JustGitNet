@@ -310,6 +310,22 @@ public class BranchRuleGitTests(AppFixture app) : IClassFixture<AppFixture>, IDi
         Assert.Equal(before, await LastPush());
     }
 
+    [Fact]
+    public async Task A_branch_has_no_second_name_where_the_disk_sees_only_one()
+    {
+        var (repo, owner, _) = await NewWorldAsync();
+        var before = await BranchesAsync(owner);
+
+        // On such a disk this would delete the default branch, which git itself protects by its exact name only.
+        var answer = await PostPushAsync(owner.User, repo, before["main"], new string('0', 40), "refs/heads/MAIN");
+
+        Assert.Equal(before, await BranchesAsync(owner));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Contains("ng refs/heads/MAIN", answer);
+        }
+    }
+
     private static string Packet(string line) => $"{Encoding.UTF8.GetByteCount(line) + 4:x4}{line}";
 
     /// <summary>Sends an update without the git client, which would refuse to spell a branch this way.</summary>

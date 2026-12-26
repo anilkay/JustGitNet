@@ -18,8 +18,8 @@ public sealed record PullReview(User User, bool IsApproval, string CommitId, boo
 
 /// <summary>What a branch rule asks of a pull request into such a branch, and what there is of it.</summary>
 /// <param name="Against">Those whose last word is that something must change. Until they approve, it cannot be merged.</param>
-/// <param name="Checks">What must have passed on the last commit, and what came of it: null if nothing is known yet.</param>
-public sealed record PullDemand(int Needed, int Given, IReadOnlyList<string> Against, IReadOnlyList<(string Name, CheckState? State)> Checks)
+/// <param name="Checks">What must have passed on the last commit, and what came of it.</param>
+public sealed record PullDemand(int Needed, int Given, IReadOnlyList<string> Against, IReadOnlyList<PullCheck> Checks)
 {
     private bool IsApproved => Given >= Needed && Against.Count == 0;
 
@@ -43,10 +43,19 @@ public sealed record PullDemand(int Needed, int Given, IReadOnlyList<string> Aga
             : IsApproved ? null
             : $"Merge için {Needed} onay gerekiyor, {(Given == 0 ? "henüz yok" : $"şimdilik {Given} tane var")}.",
         Checks.All(c => c.State == CheckState.Success) ? null
-            : $"Merge için şu kontrollerin geçmesi gerekiyor: {string.Join(", ", Checks.Where(c => c.State != CheckState.Success).Select(c => $"{c.Name} ({NameOf(c.State)})"))}.",
+            : $"Merge için şu kontrollerin geçmesi gerekiyor: {string.Join(", ", Checks.Where(c => c.State != CheckState.Success).Select(c => $"{c.Name} ({c.Word})"))}.",
     }.OfType<string>());
+}
 
-    private static string NameOf(CheckState? state) => state switch { CheckState.Failure => "başarısız", CheckState.Pending => "sürüyor", _ => "sonuç gelmedi" };
+/// <summary>The result of one check, or null if there is none that counts. IsOwn tells that those who wrote the code have sent one.</summary>
+public sealed record PullCheck(string Name, CheckState? State, bool IsOwn)
+{
+    public string Word => State switch
+    {
+        CheckState.Failure => "başarısız",
+        CheckState.Pending => "sürüyor",
+        _ => IsOwn ? "sonucu kodu gönderen bildirdi, sayılmaz" : "sonuç gelmedi",
+    };
 }
 
 /// <summary>Other lines for those from the first one to the one a comment is on. The numbers are those of the page.</summary>
@@ -184,10 +193,12 @@ public sealed class PullService(
 
     /// <summary>
     /// Counts the approvals of what the source has now, by those who may write to the repository. Whoever pushed it does not
-    /// count: otherwise one could merge one's own work through the pull request of somebody else.
+    /// count: otherwise one could merge one's own work through the pull request of somebody else. The same goes for the results of checks,
+    /// where the one who opened the pull request does not count either. Owners and admins do, who could change the rule as well.
     /// </summary>
     private async Task<PullDemand> JudgeAsync(Repository repo, PullRequest pull, BranchInfo source, int needed, string checks, CancellationToken ct)
     {
+        var owners = (await db.Users.Where(u => u.IsActive && (u.IsAdmin || u.Id == repo.OwnerId)).Select(u => u.Id).ToListAsync(ct)).ToHashSet();
         var writers = (await db.Users.Where(u => u.IsActive && (u.IsAdmin || u.Id == repo.OwnerId
                 || db.RepositoryAccess.Any(a => a.RepositoryId == repo.Id && a.UserId == u.Id && a.Level == AccessLevel.Write)))
             .Select(u => u.Id).ToListAsync(ct)).ToHashSet();
@@ -196,12 +207,23 @@ public sealed class PullService(
             .OrderByDescending(r => r.Id).Select(r => (int?)r.Push.UserId).FirstOrDefaultAsync(ct);
         var words = ReviewsOf(pull, source.Tip).Where(r => writers.Contains(r.User.Id)).ToList();
         var names = checks.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        var results = names.Length == 0 ? new Dictionary<string, CheckState?>() : await db.CommitChecks.Where(c => c.RepositoryId == repo.Id && c.CommitId == source.Tip && names.Contains(c.Name))
-            .ToDictionaryAsync(c => c.Name, c => (CheckState?)c.State, ct);
+        var results = names.Length == 0 ? [] : await db.CommitChecks.Where(c => c.RepositoryId == repo.Id && c.CommitId == source.Tip && names.Contains(c.Name))
+            .ToDictionaryAsync(c => c.Name, c => new { c.State, c.UserId }, ct);
         return new PullDemand(
             needed, words.Count(r => r is { IsApproval: true, IsOutdated: false } && r.User.Id != pusher),
             [.. words.Where(r => !r.IsApproval).Select(r => r.User.Username)],
-            [.. names.Select(name => (name, results.GetValueOrDefault(name)))]);
+            [.. names.Select(Look)]);
+
+        PullCheck Look(string name)
+        {
+            if (!results.TryGetValue(name, out var result))
+            {
+                return new PullCheck(name, State: null, IsOwn: false);
+            }
+
+            var counts = owners.Contains(result.UserId) || (writers.Contains(result.UserId) && result.UserId != pusher && result.UserId != pull.AuthorId);
+            return new PullCheck(name, counts ? result.State : null, IsOwn: !counts);
+        }
     }
 
     // ---- Changing ----
@@ -377,13 +399,8 @@ public sealed class PullService(
             return OpResult.Invalid(isReview ? "Neyin değişmesi gerektiğini yazın." : "Yorum boş olamaz.");
         }
 
-        if (await CheckCommentAsync(pull, clean, agent, canBeEmpty: true) is { } problem)
-        {
-            return problem;
-        }
-
-        await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = kind, Text = clean, Agent = agent, CommitId = isReview ? source!.Tip : null }, repo.Repo.Id);
-        return OpResult.Ok;
+        return CheckText(clean, canBeEmpty: true)
+            ?? await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = kind, Text = clean, Agent = agent, CommitId = isReview ? source!.Tip : null }, repo.Repo.Id, isLimited: true);
     }
 
     /// <summary>A comment on one line of the changes.</summary>
@@ -415,7 +432,7 @@ public sealed class PullService(
         }
 
         var clean = CleanText(text);
-        if (await CheckCommentAsync(pull, clean, agent) is { } problem)
+        if (CheckText(clean) is { } problem)
         {
             return (problem, 0);
         }
@@ -430,8 +447,7 @@ public sealed class PullService(
             return (objection, 0);
         }
 
-        await AddAsync(entry, repo.Repo.Id);
-        return (OpResult.Ok, entry.Id);
+        return (await AddAsync(entry, repo.Repo.Id, isLimited: true), entry.Id);
     }
 
     /// <summary>Adds the proposal to a comment, if it can be told which lines of the source's file it is about.</summary>
@@ -622,15 +638,15 @@ public sealed class PullService(
         }
 
         var clean = CleanText(text);
-        if (await CheckCommentAsync(pull, clean, agent) is { } problem)
+        if (CheckText(clean) is { } problem)
         {
             return problem;
         }
 
         try
         {
-            await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = PullEventKind.Comment, Text = clean, Agent = agent, ReplyToId = id }, repo.Repo.Id);
-            return OpResult.Ok;
+            return await AddAsync(
+                new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = PullEventKind.Comment, Text = clean, Agent = agent, ReplyToId = id }, repo.Repo.Id, isLimited: true);
         }
         catch (DbUpdateException)
         {
@@ -655,11 +671,9 @@ public sealed class PullService(
         return OpResult.Ok;
     }
 
-    private async Task<OpResult?> CheckCommentAsync(PullRequest pull, string text, string? agent, bool canBeEmpty = false) =>
+    private static OpResult? CheckText(string text, bool canBeEmpty = false) =>
         text.Length == 0 && !canBeEmpty ? OpResult.Invalid("Yorum boş olamaz.")
         : text.Length > MaxTextLength ? OpResult.Invalid($"Yorum en fazla {MaxTextLength} karakter olabilir.")
-        : await db.PullEvents.CountAsync(e => e.PullRequestId == pull.Id) >= MaxEvents
-            || agent is not null && await db.PullEvents.CountAsync(e => e.PullRequestId == pull.Id && e.Agent != null) >= MaxAgentEvents ? OpResult.Invalid("Bu PR'a daha fazla yorum yazılamaz.")
         : null;
 
     public async Task<OpResult> DeleteCommentAsync(User user, RepoAccess repo, PullRequest pull, int id)
@@ -897,23 +911,37 @@ public sealed class PullService(
         return true;
     }
 
-    private async Task AddAsync(PullEvent entry, int repoId)
+    /// <param name="isLimited">For what people and agents write, of which there can be only so much.</param>
+    private async Task<OpResult> AddAsync(PullEvent entry, int repoId, bool isLimited = false)
     {
-        entry.At = time.GetUtcNow();
-        db.Add(entry);
-        try
+        // The write lock taken here keeps the count true until the entry is saved.
+        await using (var transaction = await db.Database.BeginTransactionAsync())
         {
-            await db.SaveChangesAsync();
-        }
-        finally
-        {
-            db.Entry(entry).State = EntityState.Detached;
+            if (isLimited && (await db.PullEvents.CountAsync(e => e.PullRequestId == entry.PullRequestId) >= MaxEvents
+                || (entry.Agent is not null && await db.PullEvents.CountAsync(e => e.PullRequestId == entry.PullRequestId && e.Agent != null) >= MaxAgentEvents)))
+            {
+                return OpResult.Invalid("Bu PR'a daha fazla yorum yazılamaz.");
+            }
+
+            entry.At = time.GetUtcNow();
+            db.Add(entry);
+            try
+            {
+                await db.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            finally
+            {
+                db.Entry(entry).State = EntityState.Detached;
+            }
         }
 
         if (entry.Text.Length > 0)
         {
             await CallAsync(entry.UserId, repoId, entry.PullRequestId, entry.Id, entry.Text, entry.Agent);
         }
+
+        return OpResult.Ok;
     }
 
     // ---- Texts ----

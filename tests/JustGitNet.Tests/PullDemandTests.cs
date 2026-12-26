@@ -188,6 +188,45 @@ public sealed class PullDemandTests(AppFixture app) : IClassFixture<AppFixture>
     }
 
     [Fact]
+    public async Task Who_wrote_the_code_cannot_say_that_it_passed()
+    {
+        using var s = await PrepareAsync("kendikontrol", "0");
+        using var writer = await JoinAsync(s, "kendikontrolyazar", AccessLevel.Write);
+        await app.GrantAsync(s.Repo, await app.AddUserAsync("kendikontrolci"), AccessLevel.Write);
+        var rule = await app.WithServiceAsync((AppDbContext db) => db.BranchRules.Where(r => r.RepositoryId == s.Repo.Id).Select(r => r.Id).SingleAsync());
+        await s.Owner.PostAsync("/kendikontrol/proje/settings", "SetRuleApprovals", ("ruleId", $"{rule}"), ("approvals", "0"), ("checks", "test"));
+        using var git = new GitClient(app.BaseAddress, "kendikontrolyazar", app.TokenOf("kendikontrolyazar"));
+        var work = await git.CloneAsync("kendikontrol", "proje");
+        await git.DoAsync(work, "switch", "-q", "yeni");
+        await git.CommitAsync(work, "c.txt", "bozuk\n", "bir şey daha");
+        await git.DoAsync(work, "push", "-q", "origin", "yeni");
+        await s.Git.DoAsync(s.Work, "pull", "-q", "origin", "yeni");
+
+        // Neither before the build server has said something, nor after it.
+        Assert.Equal(OpStatus.Ok, await ReportAsync("kendikontrolyazar", CheckState.Success));
+        Assert.Contains("test (sonucu kodu gönderen bildirdi, sayılmaz)", await s.ReadAsync());
+        Assert.Equal(HttpStatusCode.OK, (await s.MergeAsync()).StatusCode);
+        Assert.Equal(OpStatus.Ok, await ReportAsync("kendikontrolci", CheckState.Failure));
+        Assert.Equal(OpStatus.Invalid, await ReportAsync("kendikontrolyazar", CheckState.Success));
+        Assert.Contains("gerekiyor: test (başarısız).", await s.ReadAsync());
+
+        // The owner can change the rule as well, so nothing is won by doubting the owner.
+        Assert.Equal(OpStatus.Ok, await ReportAsync("kendikontrol", CheckState.Pending));
+        Assert.Equal(OpStatus.Invalid, await ReportAsync("kendikontrolci", CheckState.Failure));
+        Assert.Equal(OpStatus.Ok, await ReportAsync("kendikontrol", CheckState.Success));
+        Assert.Contains("Gereken kontroller geçti.", await s.ReadAsync());
+        Assert.Equal(HttpStatusCode.Redirect, (await s.MergeAsync()).StatusCode);
+
+        async Task<OpStatus> ReportAsync(string name, CheckState state)
+        {
+            var commit = await s.TipAsync();
+            var user = await app.WithServiceAsync((AppDbContext db) => db.Users.SingleAsync(u => u.Username == name));
+            var repo = await app.WithServiceAsync((AccessService access) => access.FindAsync(user, s.Repo.Id));
+            return (await app.WithServiceAsync((CheckService checks) => checks.SaveAsync(user, repo!, commit, "test", state, "", null))).Status;
+        }
+    }
+
+    [Fact]
     public async Task Checks_must_pass_on_the_last_commit()
     {
         using var s = await PrepareAsync("kontrolsart", "0");
