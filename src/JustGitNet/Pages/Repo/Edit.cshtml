@@ -1,0 +1,50 @@
+@page "/{owner}/{repo}/edit/{**path}"
+@using JustGitNet.Repos
+@model EditModel
+@{
+    ViewData["Title"] = $"{Model.FilePath} düzenle · {Model.FullName}";
+    ViewData["Tab"] = "files";
+    ViewData["Branch"] = Model.Branch;
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/files.css" asp-append-version="true">
+}
+<partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>Burada düzenlemek</h2>
+    <p>Kaydedince bir commit oluşur; clone'layıp düzenleyip push'lamakla aynı şeydir. Yazım hatası gibi küçük işler için uygundur, büyük değişiklikleri kendi bilgisayarınızda deneyerek yapın.</p>
+    <p>Emin değilseniz yeni bir branch seçin: değişiklik bir PR olur, başkası da bakar.</p>
+    <pre><code>git switch @Model.Branch!.Name
+git commit -am "Mesajınız"
+git push</code></pre>
+</aside>
+<partial name="_Message" model="Model.Error" />
+<h2 class="path">@Model.FilePath</h2>
+@if (Model.Text is null)
+{
+    <div class="message">
+        <p><strong>Bu dosya burada düzenlenemez.</strong> UTF-8 metin olmayan ya da çok büyük dosyaları kendi bilgisayarınızda düzenleyin.</p>
+        <a href="@Model.LinkTo(Model.FilePath)">Dosyaya dön</a>
+    </div>
+    return;
+}
+<form class="card editor" method="post" asp-antiforgery="true" action="@Model.LinkTo(Model.FilePath, "edit")">
+    <input type="hidden" name="head" value="@Model.Seen">
+    <label for="text">Dosyanın içeriği</label>
+    @* A browser drops the first line break in such a field, so one is there to be dropped. *@
+    <textarea id="text" name="text" rows="@Math.Clamp(Model.Text.Count(c => c == '\n') + 2, 12, 30)" wrap="off" autocapitalize="none" autocomplete="off" spellcheck="false">@("\n" + Model.Text)</textarea>
+    <label for="message">Commit mesajı</label>
+    <textarea id="message" name="message" rows="2" maxlength="@EditService.MaxMessageLength" placeholder="Update @Model.FilePath" aria-describedby="message-hint">@Model.Message</textarea>
+    <p class="hint" id="message-hint">Boş bırakırsanız soluk yazılan mesaj kullanılır.</p>
+    <fieldset class="ways">
+        <legend>Nereye kaydedilsin?</legend>
+        <label><input type="radio" name="way" value="push" checked="@(!Model.IsForPull)" disabled="@(!Model.MayPush)"> <span><strong>@Model.Branch!.Name</strong> <span class="muted">@(Model.MayPush ? "Commit doğrudan bu branch'e eklenir." : "Bu branch'e doğrudan commit edemezsiniz.")</span></span></label>
+        <label><input type="radio" name="way" value="pull" checked="@Model.IsForPull"> <span><strong>Yeni branch</strong> <span class="muted">Sonraki sayfada PR açarsınız.</span></span></label>
+    </fieldset>
+    <label for="new-branch">Yeni branch'in adı</label>
+    <input id="new-branch" name="newBranch" value="@Model.NewBranch" maxlength="@BranchPattern.MaxLength" autocomplete="off" autocapitalize="none" spellcheck="false">
+    <div class="buttons">
+        <button type="submit">Kaydet</button>
+        <a class="button secondary" href="@Model.LinkTo(Model.FilePath)">Vazgeç</a>
+    </div>
+</form>

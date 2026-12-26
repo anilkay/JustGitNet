@@ -288,6 +288,8 @@ button.hash:hover { background: var(--border); }
 .answer > summary { width: fit-content; }
 .answer[open] { flex-basis: 100%; }
 .answer form { display: grid; gap: .5rem; justify-items: start; margin-top: .5rem; }
+.editor > textarea[name=text] { font-family: var(--mono); font-size: .875rem; line-height: 1.6; tab-size: 4; white-space: pre; overflow: auto; min-height: 16rem; }
+.editor > .ways { margin-top: 1rem; }
 .answer textarea, .line-form textarea { width: 100%; min-height: 4.5rem; }
 .spot { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; font: 600 .875rem var(--mono); overflow-wrap: anywhere; }
 /* An empty line is a line too; here no number gives it its height. */

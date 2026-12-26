@@ -493,7 +493,7 @@ public sealed class PullService(
     }
 
     /// <summary>For commits made on a page. The address leads nowhere: the real one of the user is nobody's business.</summary>
-    private static Person PersonOf(string username) => new(username, $"{username}@justgitnet.invalid");
+    public static Person PersonOf(string username) => new(username, $"{username}@justgitnet.invalid");
 
     /// <summary>An answer to a comment on a line.</summary>
     public async Task<OpResult> AnswerAsync(User user, RepoAccess repo, PullRequest pull, int id, string? text, string? agent = null)

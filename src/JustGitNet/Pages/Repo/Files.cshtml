@@ -161,6 +161,10 @@ else
                 {
                     <a href="@(Model.LinkTo(file.Path))@(Model.Html is null ? "" : "&source=true")">@(Model.Html is null ? "Biçimli göster" : "Kaynağı göster")</a>
                 }
+                @if (Model.CanEdit)
+                {
+                    <a href="@Model.LinkTo(file.Path, "edit")">Düzenle</a>
+                }
                 @if (file.Kind == EntryKind.File)
                 {
                     <a href="@Model.LinkTo(file.Path, "raw")" download>İndir</a>

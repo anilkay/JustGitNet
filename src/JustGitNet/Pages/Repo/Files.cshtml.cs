@@ -37,6 +37,9 @@ public sealed class FilesModel(
 
     public bool IsMarkdown => Shown is not null && IsMarkdownName(Shown.Name);
 
+    /// <summary>Whether to offer a form with the file's text: only for what is on a branch now.</summary>
+    public bool CanEdit => EditService.CanEdit(Access) && Commit is null && Shown is { Kind: EntryKind.File, Size: <= TreeEditor.MaxLength } && Text is { IsBinary: false };
+
     /// <summary>The file's history, unless it took too long to find.</summary>
     public FileLine? Line { get; private set; }
 

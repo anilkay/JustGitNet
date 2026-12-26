@@ -25,7 +25,7 @@ public abstract class RepoPageModel(AccessService access, RepoService repos, Git
 
     protected string DiskPath => repos.PathOf(Access.Repo.Id);
 
-    /// <summary>Address of a file or folder. The page is "files" or "raw".</summary>
+    /// <summary>Address of a file or folder. The page is "files", "raw" or "edit".</summary>
     protected string LinkTo(string path, string page, BranchInfo? branch, string? commit)
     {
         var parts = path.Length == 0 ? "" : "/" + string.Join('/', path.Split('/').Select(Uri.EscapeDataString));
