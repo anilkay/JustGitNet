@@ -182,6 +182,9 @@ public sealed class PullDemandTests(AppFixture app) : IClassFixture<AppFixture>
         await ReportAsync("test", CheckState.Failure);
         await ReportAsync("biçim, kod", CheckState.Success);
         Assert.Contains("gerekiyor: test (başarısız).", await s.ReadAsync());
+        Assert.Empty(await SaveAsync("1", "test\r\nbiçim, kod"));
+        Assert.Contains("1 onay gerekiyor, henüz yok. Merge için şu kontrollerin geçmesi gerekiyor: test (başarısız).", await s.ReadAsync());
+        Assert.Empty(await SaveAsync("0", "test\r\nbiçim, kod"));
         Assert.Equal(HttpStatusCode.OK, (await s.MergeAsync()).StatusCode);
         await ReportAsync("test", CheckState.Success);
         Assert.Equal(HttpStatusCode.Redirect, (await s.MergeAsync()).StatusCode);

@@ -248,7 +248,7 @@ git merge --no-ff @pull.Source</code></pre>
                 <div class="card">
                     @if (Model.CanFix && preview.Conflicts.All(conflict => conflict.Kind == ConflictKind.Content))
                     {
-                        <p><a class="button" href="@Model.Path/pulls/@pull.Number/solve">Burada çöz</a></p>
+                        <p class="solve-here"><a class="button" href="@Model.Path/pulls/@pull.Number/solve">Burada çöz</a></p>
                     }
                     <p>@(Model.CanFix && preview.Conflicts.All(conflict => conflict.Kind == ConflictKind.Content) ? "Ya da kendi" : "Conflict'i kendi") bilgisayarınızda çözüp push'layın, bu PR kendiliğinden güncellenir:</p>
                     <pre><code>git switch @pull.Source

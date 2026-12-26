@@ -36,10 +36,15 @@ public sealed record PullDemand(int Needed, int Given, IReadOnlyList<string> Aga
         _ => $"Gereken {Needed} onay var, kontroller de geçti.",
     };
 
-    public string Problem => Against.Count > 0
-        ? $"{string.Join(", ", Against)} değişiklik istedi. Yeni hâlini onaylayınca merge edilebilir."
-        : IsApproved ? $"Merge için şu kontrollerin geçmesi gerekiyor: {string.Join(", ", Checks.Where(c => c.State != CheckState.Success).Select(c => $"{c.Name} ({NameOf(c.State)})"))}."
-        : $"Merge için {Needed} onay gerekiyor, {(Given == 0 ? "henüz yok" : $"şimdilik {Given} tane var")}.";
+    /// <summary>All that is missing, so that nobody waits for an approval and then learns of a failed check.</summary>
+    public string Problem => string.Join(' ', new[]
+    {
+        Against.Count > 0 ? $"{string.Join(", ", Against)} değişiklik istedi. Yeni hâlini onaylayınca merge edilebilir."
+            : IsApproved ? null
+            : $"Merge için {Needed} onay gerekiyor, {(Given == 0 ? "henüz yok" : $"şimdilik {Given} tane var")}.",
+        Checks.All(c => c.State == CheckState.Success) ? null
+            : $"Merge için şu kontrollerin geçmesi gerekiyor: {string.Join(", ", Checks.Where(c => c.State != CheckState.Success).Select(c => $"{c.Name} ({NameOf(c.State)})"))}.",
+    }.OfType<string>());
 
     private static string NameOf(CheckState? state) => state switch { CheckState.Failure => "başarısız", CheckState.Pending => "sürüyor", _ => "sonuç gelmedi" };
 }
