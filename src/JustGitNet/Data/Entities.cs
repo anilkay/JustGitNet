@@ -252,6 +252,16 @@ public sealed class PullEvent
     public User? DoneBy { get; set; }
 }
 
+/// <summary>How far a user has read what is said about a pull request.</summary>
+public sealed class PullLook
+{
+    public int PullRequestId { get; set; }
+    public int UserId { get; set; }
+
+    /// <summary>The newest PullEvent at that time, or 0.</summary>
+    public int LastEventId { get; set; }
+}
+
 /// <summary>From the best to the worst, so that the greatest is the word for several.</summary>
 public enum CheckState
 {

@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 
 namespace JustGitNet.Pages.Repo;
 
-public sealed class PullModel(AccessService access, RepoService repos, GitReader reader, IOptions<AppOptions> options, PullService pulls, CheckService checks)
+public sealed class PullModel(AccessService access, RepoService repos, GitReader reader, IOptions<AppOptions> options, PullService pulls, CheckService checks, WaitingService waiting)
     : RepoPageModel(access, repos, reader, options)
 {
     private const int MaxCommits = 100;
@@ -102,6 +102,7 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
         }
 
         var page = await ShowAsync(ct);
+        await waiting.LookAsync(HttpContext.CurrentUser(), Pull, ct);
         Writing = CanWriteOnLines ? LineTalk.FindAddress(Files, at) : null;
         return page;
     }

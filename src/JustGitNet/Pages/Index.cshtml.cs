@@ -8,20 +8,27 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace JustGitNet.Pages;
 
-public sealed class IndexModel(AccessService access, Journey journey, PushLog pushes, PullService pulls, StorageService storage) : PageModel
+public sealed class IndexModel(AccessService access, Journey journey, PushLog pushes, PullService pulls, WaitingService waiting, StorageService storage) : PageModel
 {
     /// <summary>From here on there is a field to find one.</summary>
     public const int ManyRepos = 6;
 
     private const int MaxPushes = 8;
     private const int MaxPulls = 5;
+    private const int MaxWaiting = 10;
 
     public IReadOnlyList<RepoAccess> Repos { get; private set; } = [];
 
     /// <summary>With the full name of the repository.</summary>
     public IReadOnlyList<(RecentPush Push, string Repo)> Pushes { get; private set; } = [];
 
-    /// <summary>The newest open ones, with the full name of the repository.</summary>
+    /// <summary>What the user has to look at, with the full name of the repository.</summary>
+    public IReadOnlyList<(WaitingPull Item, string Repo)> Waiting { get; private set; } = [];
+
+    /// <summary>How many more there are.</summary>
+    public int MoreWaiting { get; private set; }
+
+    /// <summary>The newest of the other open ones, with the full name of the repository.</summary>
     public IReadOnlyList<(PullSummary Item, string Repo)> Pulls { get; private set; } = [];
 
     public IReadOnlySet<Station> Reached { get; private set; } = new HashSet<Station>();
@@ -36,7 +43,13 @@ public sealed class IndexModel(AccessService access, Journey journey, PushLog pu
         Repos = await access.ListAsync(user, ct);
         var names = Repos.ToDictionary(item => item.Repo.Id, item => $"{item.Repo.Owner.Username}/{item.Repo.Name}");
         Pushes = [.. (await pushes.ListRecentAsync(names.Keys, MaxPushes, ct)).Select(push => (push, names[push.RepositoryId]))];
-        Pulls = [.. (await pulls.ListOpenAsync([.. Repos.Where(item => !item.Repo.IsArchived).Select(item => item.Repo.Id)], MaxPulls, ct)).Select(item => (item, names[item.Pull.RepositoryId]))];
+        int[] active = [.. Repos.Where(item => !item.Repo.IsArchived).Select(item => item.Repo.Id)];
+        var all = await waiting.ListAsync(user, active, ct);
+        Waiting = [.. all.Take(MaxWaiting).Select(item => (item, names[item.Pull.RepositoryId]))];
+        MoreWaiting = all.Count - Waiting.Count;
+        var above = Waiting.Select(row => row.Item.Pull.Id).ToHashSet();
+        Pulls = [.. (await pulls.ListOpenAsync(active, MaxPulls + above.Count, ct)).Where(item => !above.Contains(item.Pull.Id)).Take(MaxPulls)
+            .Select(item => (item, names[item.Pull.RepositoryId]))];
         Reached = (await journey.ListAsync(user.Id, ct)).Select(visit => visit.Station).ToHashSet();
     }
 
@@ -54,6 +67,8 @@ public sealed class IndexModel(AccessService access, Journey journey, PushLog pu
             _ => $"{kind}'ini taşıdı",
         });
     }
+
+    public static string SpeakerOf(PullRequest pull) => pull.Agent is { } agent ? $"{agent} ({pull.Author.Username} adına)" : pull.Author.Username;
 
     public static string LevelName(RepoLevel level) => level switch
     {

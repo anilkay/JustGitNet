@@ -1,4 +1,5 @@
 @page "/"
+@using JustGitNet.Repos
 @model IndexModel
 @{ ViewData["Title"] = "Repolar"; }
 <div class="page-head">
@@ -9,10 +10,55 @@
     <h2>Repo nedir?</h2>
     <p>Repo, bir projenin dosyalarını ve bütün geçmişini birlikte tutar. Burada yalnızca erişiminiz olanları görürsünüz.</p>
     <p><strong>Okuma</strong> yetkisiyle clone'layıp bakabilir, <strong>yazma</strong> yetkisiyle push da yapabilirsiniz.</p>
+    <p><strong>Sizi bekleyenler</strong>, bakmanız gereken PR'ları toplar: incelenmemiş olanlar, size gelen yanıtlar ve uygulanmamış öneriler. İşi bitince PR listeden kendiliğinden düşer.</p>
 </aside>
 @if (Model.LowDisk is { } low)
 {
     <p class="message error" role="alert">Sunucunun diskinde yalnızca @FileSize.Format(low.Free) yer kaldı. <a href="/admin/storage">Neyin yer tuttuğuna bakın</a></p>
+}
+@if (Model.Waiting.Count > 0)
+{
+    <section class="waiting">
+        <h2>Sizi bekleyenler <span class="tag accent">@(Model.Waiting.Count + Model.MoreWaiting)</span></h2>
+        <ul class="card rows recent">
+            @foreach (var (item, repo) in Model.Waiting)
+            {
+                <li>
+                    <partial name="_PullMark" model="item.Pull.State" />
+                    <span class="recent-text"><a href="/@repo/pulls/@item.Pull.Number">@item.Pull.Title</a> <span class="muted">@repo #@item.Pull.Number, @IndexModel.SpeakerOf(item.Pull)</span></span>
+                    @if (item.Review != ReviewCall.None)
+                    {
+                        <span class="tag accent">@(item.Review == ReviewCall.First ? "incelemenizi bekliyor" : "yeni hâline bakın")</span>
+                    }
+                    @if (item.IsNewWork)
+                    {
+                        <span class="tag accent">agent'ınız açtı</span>
+                    }
+                    @if (item.HasObjection)
+                    {
+                        <span class="tag danger">değişiklik istendi</span>
+                    }
+                    @if (item.IsApproved)
+                    {
+                        <span class="tag good">onaylandı</span>
+                    }
+                    @if (item.Fixes > 0)
+                    {
+                        <span class="tag">@item.Fixes öneri</span>
+                    }
+                    @if (item.News > 0)
+                    {
+                        <span class="tag">@item.News yeni yorum</span>
+                    }
+                    <span class="row-end muted"><partial name="_Time" model="item.Pull.CreatedAt" /></span>
+                </li>
+            }
+        </ul>
+        @if (Model.MoreWaiting > 0)
+        {
+            <p class="muted">Bunlardan başka @Model.MoreWaiting PR daha sizi bekliyor.</p>
+        }
+    </section>
 }
 @if (Model.Repos.Count == 0)
 {
@@ -61,13 +107,13 @@ else
 }
 @if (Model.Pulls.Count > 0)
 {
-    <h2>Açık PR'lar</h2>
+    <h2>@(Model.Waiting.Count > 0 ? "Diğer açık PR'lar" : "Açık PR'lar")</h2>
     <ul class="card rows recent">
         @foreach (var (item, repo) in Model.Pulls)
         {
             <li>
                 <partial name="_PullMark" model="item.Pull.State" />
-                <span class="recent-text"><a href="/@repo/pulls/@item.Pull.Number">@item.Pull.Title</a> <span class="muted">@repo #@item.Pull.Number, @(item.Pull.Agent is { } agent ? $"{agent} ({item.Pull.Author.Username} adına)" : item.Pull.Author.Username)</span></span>
+                <span class="recent-text"><a href="/@repo/pulls/@item.Pull.Number">@item.Pull.Title</a> <span class="muted">@repo #@item.Pull.Number, @IndexModel.SpeakerOf(item.Pull)</span></span>
                 @if (item.Objections > 0)
                 {
                     <span class="tag danger">değişiklik istendi</span>

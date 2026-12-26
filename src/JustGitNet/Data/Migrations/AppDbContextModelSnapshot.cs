@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226124112_AgentWork";
+    public override string LastMigrationId => "20261226124810_PullLooks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -282,6 +282,24 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId");
 
                 b.ToTable("PullEvents");
+            });
+
+        modelBuilder.Entity("JustGitNet.Data.PullLook", b =>
+            {
+                b.Property<int>("PullRequestId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("LastEventId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("PullRequestId", "UserId");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("PullLooks");
             });
 
         modelBuilder.Entity("JustGitNet.Data.PullRequest", b =>
@@ -695,6 +713,21 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("DoneBy");
 
                 b.Navigation("User");
+            });
+
+        modelBuilder.Entity("JustGitNet.Data.PullLook", b =>
+            {
+                b.HasOne("JustGitNet.Data.PullRequest", null)
+                    .WithMany()
+                    .HasForeignKey("PullRequestId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("JustGitNet.Data.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("JustGitNet.Data.PullRequest", b =>

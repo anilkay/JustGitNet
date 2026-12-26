@@ -74,6 +74,7 @@ services.AddScoped<PushLog>();
 services.AddSingleton<Merger>();
 services.AddSingleton<LineFixer>();
 services.AddScoped<PullService>();
+services.AddScoped<WaitingService>();
 services.AddScoped<CheckService>();
 services.AddScoped<Journey>();
 services.AddScoped<GitHttpHandler>();
