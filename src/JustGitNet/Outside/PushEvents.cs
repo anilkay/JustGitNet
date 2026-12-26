@@ -11,13 +11,17 @@ public sealed class PushEvents(JobQueue jobs, IHttpContextAccessor http, IOption
     /// <summary>One request is sent for each ref. A push of more, such as all old tags, would only flood the receiver.</summary>
     public const int MaxRefs = 20;
 
-    public void Announce(User user, int repoId, IReadOnlyList<RefCommand> landed)
+    public void Announce(User user, int repoId, IReadOnlyList<RefCommand> landed, bool isFromSync = false)
     {
         var address = FindAddress();
         var (username, now) = (user.Username, time.GetUtcNow());
         jobs.Add($"push:{repoId}", async (services, ct) =>
         {
-            await services.GetRequiredService<MirrorService>().RequestAsync(repoId, ct);
+            if (!isFromSync)
+            {
+                await services.GetRequiredService<MirrorService>().RequestAsync(repoId, ct);
+            }
+
             var db = services.GetRequiredService<AppDbContext>();
 
             // Not those added while this was waiting.

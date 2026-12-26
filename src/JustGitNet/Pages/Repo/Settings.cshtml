@@ -265,8 +265,8 @@
 </section>
 
 <section class="card" id="mirror">
-    <h2>Ayna</h2>
-    <p class="muted">Bu repodaki her değişiklik, başka bir sunucudaki (ör. GitHub) repoya da gönderilir. Hedef yalnızca izler; oradaki değişiklikler buraya gelmez.</p>
+    <h2>Senkron</h2>
+    <p class="muted">Bu repo, başka bir sunucudaki repoyla (GitHub, GitLab, Azure DevOps, Gitea, Bitbucket, ...) aynı tutulur: branch'ler, tag'ler ve commit'ler.</p>
     @if (Model.Mirror is { } mirror)
     {
         <ul class="rows inset">
@@ -277,45 +277,69 @@
                         <button type="submit" class="secondary small">Şimdi eşitle</button>
                     </form>
                     <form method="post" asp-page-handler="RemoveMirror">
-                        <button type="submit" class="secondary small" aria-label="Aynayı kaldır">Kaldır</button>
+                        <button type="submit" class="secondary small" aria-label="Senkronu kaldır">Kaldır</button>
                     </form>
                 </span>
                 <span class="row-detail muted">
+                    <span class="tag">@(mirror.Direction switch { SyncDirection.Both => "iki yönlü", SyncDirection.In => "oradan buraya", _ => "buradan oraya" })</span>
                     @if (mirror.LastError is { } problem)
                     {
                         <text><strong class="bad">Eşit değil</strong>, son deneme <partial name="_Time" model="mirror.LastSyncAt!.Value" />: @problem</text>
                     }
                     else if (mirror.IsPending || mirror.LastSyncAt is null)
                     {
-                        <text>Gönderiliyor; sonucu görmek için sayfayı yenileyin</text>
+                        <text>Eşitleniyor; sonucu görmek için sayfayı yenileyin</text>
                     }
                     else
                     {
-                        <text>Eşit, son gönderim <partial name="_Time" model="mirror.LastSyncAt.Value" /></text>
+                        <text>Eşit, son bakış <partial name="_Time" model="mirror.LastSyncAt.Value" /></text>
                     }
                 </span>
             </li>
         </ul>
     }
-    <details open="@(Model.Mirror is null)">
-        <summary>@(Model.Mirror is null ? "Ayna kur" : "Adresi ya da token'ı değiştir")</summary>
+    <details open="@(Model.Mirror is null || Model.MirrorUrl is not null)">
+        <summary>@(Model.Mirror is null ? "Senkron kur" : "Yönü, adresi ya da token'ı değiştir")</summary>
         <form method="post" asp-page-handler="SetMirror">
-            <label for="mirror-address">Hedef reponun clone adresi</label>
+            @{ var direction = Model.MirrorDirection ?? Model.Mirror?.Direction ?? SyncDirection.Both; }
+            <fieldset class="ways">
+                <legend>Değişiklikler hangi yöne gitsin?</legend>
+                <label><input type="radio" name="direction" value="both" checked="@(direction == SyncDirection.Both)"> <span><strong>İki yönlü</strong> <span class="muted">Buraya push'lanan oraya, oraya push'lanan buraya gelir.</span></span></label>
+                <label><input type="radio" name="direction" value="out" checked="@(direction == SyncDirection.Out)"> <span><strong>Yalnızca buradan oraya</strong> <span class="muted">Orası bir kopyadır; orada yapılanlar buraya gelmez.</span></span></label>
+                <label><input type="radio" name="direction" value="in" checked="@(direction == SyncDirection.In)"> <span><strong>Yalnızca oradan buraya</strong> <span class="muted">Burası bir kopyadır; herkese açık bir repo için token gerekmez.</span></span></label>
+            </fieldset>
+            <label for="mirror-address">Karşı reponun clone adresi</label>
             <input id="mirror-address" name="address" type="url" value="@(Model.MirrorUrl ?? Model.Mirror?.Url)" maxlength="@JustGitNet.Outside.OutsideGuard.MaxLength" autocomplete="off" placeholder="https://github.com/ali/proje.git" aria-describedby="mirror-hint" required>
             <div class="inline-form">
                 <div>
                     <label for="mirror-username">Kullanıcı adı</label>
-                    <input id="mirror-username" name="username" value="@Model.MirrorUsername" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="gerekmeyebilir">
+                    <input id="mirror-username" name="username" value="@(Model.MirrorUsername ?? (Model.Mirror?.Username is { } known && known != JustGitNet.Outside.RemoteRepo.DefaultUsername ? known : null))" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="gerekmeyebilir">
                 </div>
                 <div class="grow">
-                    <label for="mirror-token">Hedefe push yapabilen token</label>
-                    <input id="mirror-token" name="token" type="password" autocomplete="off" required>
+                    <label for="mirror-token">O sunucunun token'ı</label>
+                    <input id="mirror-token" name="token" type="password" autocomplete="off" placeholder="@(Model.Mirror is { ProtectedToken.Length: > 0 } ? "boş bırakırsanız kayıtlı olan kalır" : "")" aria-describedby="mirror-hint">
                 </div>
                 <button type="submit">Kaydet</button>
             </div>
         </form>
     </details>
-    <p id="mirror-hint" class="hint">Hedefte boş bir repo açın. Orada başkasının eklediği commit'lerin üzerine yazılmaz, onun yerine burada uyarı görünür. Hedef herkese açıksa buradaki kod da herkese açılır. Token şifrelenerek saklanır.</p>
+    <details>
+        <summary>Token'a hangi izinler gerekir?</summary>
+        <dl class="commands">
+            <dt>GitHub</dt>
+            <dd>Fine-grained token, yalnızca o repo için: <strong>Contents: Read and write</strong>. Repoda <code>.github/workflows</code> varsa <strong>Workflows: Read and write</strong> da gerekir.</dd>
+            <dt>GitLab</dt>
+            <dd>Proje token'ı: <code>write_repository</code>.</dd>
+            <dt>Azure DevOps</dt>
+            <dd>Personal access token: <strong>Code: Read &amp; write</strong>. Adresi "Clone" düğmesinin verdiği gibi yapıştırın.</dd>
+            <dt>Gitea, Forgejo</dt>
+            <dd>Token: <strong>repository: Read and Write</strong>.</dd>
+            <dt>Bitbucket</dt>
+            <dd>Repository access token: <strong>Repositories: Write</strong>. Kullanıcı adı <code>x-token-auth</code>.</dd>
+        </dl>
+        <p class="hint">Yalnızca oradan buraya eşitliyorsanız okuma izni yeter.</p>
+    </details>
+    <p id="mirror-hint" class="hint">Buradaki push'lar hemen gider; karşıya birkaç dakikada bir bakılır. Bir branch iki tarafta da değişmişse hiçbirinin üzerine yazılmaz, burada uyarı görünür: birini öbürüne merge edip push'layınca eşitlenir. Oradan gelenlere buradaki branch kuralları ve şifre kontrolü uygulanmaz. Karşı repo herkese açıksa buradaki kod da herkese açılır. Token şifrelenerek saklanır.</p>
 </section>
 
 <section class="card" id="archive">

@@ -464,7 +464,8 @@ kbd { min-width: 1.75rem; padding: .125rem .5rem; text-align: center; font: .875
 .solve textarea { font-family: var(--mono); font-size: .875rem; line-height: 1.6; tab-size: 4; white-space: pre; overflow: auto; }
 .people { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
 form > .people { margin-top: 1rem; }
-.ways + .check { margin-top: 1rem; }
+.ways + .check, form > .ways + label { margin-top: 1rem; }
+#mirror details + details { margin-top: 1rem; }
 .close-pull > button[type=submit] { margin-top: 0; }
 
 /* Numbers of a repository */

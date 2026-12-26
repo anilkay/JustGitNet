@@ -25,7 +25,7 @@ It is meant for a small team that wants its code on its own server:
 - a door for agents over MCP, limited to what their token opens: they read the repositories, comment on pull requests, suggest
   fixes that a person applies with a button, and work on branches of their own for which they open pull requests
 - import of a repository with its whole history from GitHub or any other git server
-- a mirror that sends every change to a second git server
+- sync with a repository on GitHub, GitLab, Azure DevOps, Gitea or any other git server: both ways, or only one
 - webhooks with the message format of GitHub, to start a CI job or a deployment after a push, and the results of that job beside
   the commit
 - a log for admins of who changed which account, permission, token or setting
@@ -57,6 +57,7 @@ More: [files and README](docs/screenshots/files.png), [a file's line](docs/scree
 [a merge preview with a conflict](docs/screenshots/merge-preview.png),
 [commits another branch lacks](docs/screenshots/cherry.png), [a cherry-pick preview](docs/screenshots/cherry-pick.png),
 [permissions and branch rules](docs/screenshots/settings.png),
+[sync with another server](docs/screenshots/sync.png),
 [the list of pushes](docs/screenshots/pushes.png).
 
 ## Try it
@@ -254,13 +255,39 @@ clones only need `git remote set-url origin <new address>`.
 Issues, pull requests and Git LFS files do not come along. For a server in your own network, see `AllowedPrivateNetworks` in
 the settings.
 
-## A copy on another server
+## Sync with GitHub and others
 
-"Ayna" on a repository's settings page keeps a repository on another server, such as GitHub, the same as this one. Create an empty
-repository there and a token that may push to it. Every push, force push and deletion here is then repeated there.
+"Senkron" on a repository's settings page keeps it the same as a repository on another server. Choose a direction:
 
-The mirror never overwrites what others have pushed to the target: such a branch is left alone and named on the page. It also
-does not replace a backup, because users and permissions are not in it. **If the target is public, so is your code.**
+| Direction | What happens |
+|---|---|
+| İki yönlü | A push here goes there, a push there comes here |
+| Yalnızca buradan oraya | The other one is a copy of this one |
+| Yalnızca oradan buraya | This one is a copy of the other one. A public repository needs no token |
+
+Branches, tags and their commits are synced, with every push, force push and deletion. Issues, pull requests and Git LFS files are not.
+What is pushed here is sent at once. The other server is asked every five minutes, and at once with "Şimdi eşitle".
+
+It takes the clone address and a token of the other server. Give the token access to that one repository only:
+
+| Server | What the token needs |
+|---|---|
+| GitHub | A fine-grained token with *Contents: Read and write*, and *Workflows: Read and write* if there are files in `.github/workflows` |
+| GitLab | A project access token with `write_repository` |
+| Azure DevOps | A personal access token with *Code: Read & write*. Paste the address as "Clone" shows it |
+| Gitea, Forgejo | A token with *repository: Read and Write* |
+| Bitbucket | A repository access token with *Repositories: Write*; the username is `x-token-auth` |
+
+**Nothing is overwritten that has changed on both sides.** Such a branch stays as it is on each side, and the settings page names it.
+Merge one into the other and push, and they are the same again. What the sync changes here is in the list of pushes with the name
+of the other server, and a force push or a deletion that came from there can be undone like any other.
+
+Keep in mind:
+
+- Branch rules, required reviews and the check for keys and passwords hold for pushes to this server. What comes from the other one
+  was accepted there, so protect the branch there as well.
+- If the other repository is public, so is your code.
+- It does not replace a backup, because users and permissions are not in it, and a deletion is synced too.
 
 ## Webhooks
 
@@ -400,7 +427,7 @@ podman run --rm -i -v justgitnet-new:/data ghcr.io/anilkay/justgitnet admin rest
 Then start the application with that volume. Passwords and access tokens work as before; everyone logs in again, because the
 backup leaves out the session keys. A token revoked or a user disabled after the backup was made is valid again.
 
-Keys for webhooks and tokens for mirrors have to be entered again
+Keys for webhooks and tokens for syncing have to be entered again
 after a restore.
 
 The file holds the code, password hashes, hashes of access tokens and the addresses of webhooks, so keep it as safe as the server itself. It is an

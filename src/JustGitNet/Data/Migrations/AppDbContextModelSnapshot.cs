@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226130002_PullCalls";
+    public override string LastMigrationId => "20261226182338_TwoWaySync";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -190,6 +190,12 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("CreatedAt")
                     .HasColumnType("INTEGER");
 
+                b.Property<int>("Direction")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Failures")
+                    .HasColumnType("INTEGER");
+
                 b.Property<bool>("IsPending")
                     .HasColumnType("INTEGER");
 
@@ -206,6 +212,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Url")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<int?>("UserId")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Username")
                     .IsRequired()
@@ -419,6 +428,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("RepositoryId")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("SyncedFrom")
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("UserId")
                     .HasColumnType("INTEGER");

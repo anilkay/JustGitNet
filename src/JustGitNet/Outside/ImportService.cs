@@ -4,7 +4,6 @@ using JustGitNet.Data;
 using JustGitNet.Git;
 using JustGitNet.Repos;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace JustGitNet.Outside;
 
@@ -16,15 +15,13 @@ public sealed class ImportService(
     GitRunner git,
     GitReader reader,
     RemoteGit remotes,
+    RemoteFetch fetch,
     JobQueue jobs,
     MirrorService mirrors,
-    IOptions<AppOptions> options,
     AuditLog audit,
     TimeProvider time,
     ILogger<ImportService> logger)
 {
-    private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(1);
-
     /// <summary>Null if nothing is going on and nothing went wrong.</summary>
     public async Task<RepoImport?> FindAsync(int repoId, CancellationToken ct = default) =>
         await db.RepoImports.AsNoTracking().SingleOrDefaultAsync(i => i.RepositoryId == repoId, ct);
@@ -159,39 +156,9 @@ public sealed class ImportService(
             return RemoteGit.Explain(asked.Error);
         }
 
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var fetching = remotes.RunAsync(
-            remote,
-            ["--git-dir", path, "-c", "fetch.unpackLimit=1", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
-                "fetch", "--quiet", "--atomic", "--no-tags", "--no-write-fetch-head", null, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
-            stop.Token);
-
-        // git has no limit for what it fetches, so the folder is watched.
-        string? reason = null;
-        while (await Task.WhenAny(fetching, Task.Delay(LookEvery, ct)) != fetching)
+        if (await fetch.RunAsync(repoId, path, remote, ["-c", "fetch.unpackLimit=1"], ["--atomic"], ["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"], ct) is { } problem)
         {
-            ct.ThrowIfCancellationRequested();
-            reason = FolderSize.Of(Path.Combine(path, "objects")) > options.Value.MaxPushBytes ? "Repo, bu sunucunun izin verdiğinden büyük (MaxPushBytes ayarı)."
-                : !await db.Repositories.AnyAsync(r => r.Id == repoId, ct) ? "Repo silindi."
-                : null;
-            if (reason is not null)
-            {
-                await stop.CancelAsync();
-                break;
-            }
-        }
-
-        await ((Task)fetching).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        if (reason is not null)
-        {
-            return reason;
-        }
-
-        var fetched = await fetching;
-        if (fetched.ExitCode != 0)
-        {
-            logger.LogWarning("git fetch: {Error}", fetched.Error.Trim());
-            return RemoteGit.Explain(fetched.Error);
+            return problem;
         }
 
         if (await IsEmptyAsync(path))
@@ -199,9 +166,8 @@ public sealed class ImportService(
             return "Karşıdaki repo boş.";
         }
 
-        // "ref: refs/heads/main\tHEAD". Taken only if it is one of the branches that came.
-        const string start = "ref: ";
-        var head = asked.Output.Split('\n').FirstOrDefault(line => line.StartsWith(start, StringComparison.Ordinal))?[start.Length..].Split('\t')[0];
+        // Taken only if it is one of the branches that came.
+        var head = RemoteFetch.ReadHead(asked.Output);
         if (head is not null && (await reader.ListBranchesAsync(path, ct)).Any(branch => "refs/heads/" + branch.Name == head))
         {
             await git.RunAsync(["--git-dir", path, "symbolic-ref", "HEAD", head], ct);

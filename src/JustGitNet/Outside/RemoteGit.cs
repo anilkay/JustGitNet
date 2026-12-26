@@ -13,8 +13,16 @@ public sealed record RemoteRepo(Uri Address, string? Username, string? Token)
     /// <summary>A token in the address would end up in lists of processes and in error messages.</summary>
     public static (RemoteRepo? Repo, string? Error) Parse(string? address, string? username, string? token)
     {
-        var (uri, error) = OutsideGuard.Parse(address);
         (username, token) = (username?.Trim(), token?.Trim());
+
+        // Azure DevOps shows its clone addresses with a name in them. A name is no secret, unlike what may follow a colon.
+        if (Uri.TryCreate(address?.Trim(), UriKind.Absolute, out var typed) && typed.UserInfo is { Length: > 0 } name && !name.Contains(':'))
+        {
+            address = new UriBuilder(typed) { UserName = "" }.Uri.AbsoluteUri;
+            username = string.IsNullOrEmpty(username) ? Uri.UnescapeDataString(name) : username;
+        }
+
+        var (uri, error) = OutsideGuard.Parse(address);
         return uri is null ? (null, error)
             : uri.Query.Length > 0 || uri.Fragment.Length > 0 ? (null, "Adres, git clone'da yazdığınız adres olmalı.")
             : (username + token).Any(char.IsControl) || username?.Contains(':') == true || (username + token).Length > 1000 ? (null, "Kullanıcı adı ya da token geçersiz.")

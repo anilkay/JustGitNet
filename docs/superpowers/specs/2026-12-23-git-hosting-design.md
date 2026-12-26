@@ -188,7 +188,7 @@ A pull request asks for one branch (the source) to be merged into another (the t
 - **[Decision]** Two ways to merge: a merge commit, which is always made, or a single commit with all changes (squash) whose author is the author of the source's last commit. The committer is the user who merged. The message holds the title and the number, and a `Co-authored-by` line for everybody else who worked on the commits.
 - Deleting the source after the merge is offered to those who could delete it with git. The default branch is never offered.
 - Nothing is merged when there is a conflict, when the source has changed since the user loaded the page, or when the target moves at the same moment. An approval of a source that has changed is refused in the same way, and older ones are marked as given to an earlier state.
-- A merge on the web is a push: it is in the record, can be undone, and is told to webhooks and the mirror.
+- A merge on the web is a push: it is in the record, can be undone, and is told to webhooks and the sync.
 - If a push with git brings the source into the target, the pull request counts as merged. If one of its branches is deleted, it is closed, and can be reopened when the branch is back.
 - **[Decision]** Only one can be open for the same two branches.
 - When one ends, hidden refs (`refs/justgitnet/pulls/{number}/...`) keep its commits, so its changes stay visible after the branch is gone.
@@ -285,17 +285,21 @@ A repository can begin with the content of one on another git server, given its 
 - The token goes to git through its environment, not as an argument, and is never stored. If the server stops during an import, the user has to begin again.
 - The rules of section 6.3 hold for git too: it is given the checked address, follows no redirects and speaks nothing but HTTP(S).
 - An import that grows beyond the maximum push size is given up, and so is a connection that stays nearly silent for a minute.
-- **[Decision]** It is a copy and not a link: what changes on the other server later does not come along. The imported commits are not in the list of pushes and are not checked for secrets.
+- **[Decision]** It is a copy and not a link: what changes on the other server later does not come along, unless a sync is set up (6.6). The imported commits are not in the list of pushes and are not checked for secrets.
 
-### 6.6 Mirror
+### 6.6 Sync
 
-An owner or admin can name a repository on another server that follows this one. After each push, undo and import, the changed branches and tags are sent there.
+An owner or admin can name a repository on another server that is kept the same as this one: both ways, only from here to there, or only from there to here.
 
-- One target for each repository, with a token that may push there. The token is stored encrypted (6.3).
-- What was last sent is kept in hidden refs (`refs/justgitnet/mirror/...`). A branch or tag on the target is rewritten or deleted only if it is still what was sent; one that was never sent only moves forward. So commits that someone else has pushed there are never lost, and the settings page names the branch instead.
-- Other branches on the target are left alone. Nothing comes back from there.
-- It happens in the background. If the target cannot be reached, there are new attempts after a minute, ten minutes and an hour, and with each push. An unfinished one goes on after a restart.
-- **[Decision]** The refs are sent one by one and not all or nothing: a branch that the target refuses does not keep the others from arriving.
+- One other repository for each, with a token. Only a public repository that is read and never written needs none. The token is stored encrypted (6.3), and is used again without being typed only as long as the address stays the same.
+- Synced are branches and tags. From here they are sent after each push, undo, merge and import. The other side is asked every five minutes, and at once when an owner presses the button. **[Decision]** It is asked and does not have to call: many of these servers stand in networks that the other cannot reach, and nobody has to set up a webhook.
+- Hidden refs remember for each branch and tag where both sides were last equal (`refs/justgitnet/mirror/...`), and what the other side has (`refs/justgitnet/incoming/...`). If one side has changed since, the other follows, also with a rewrite or a deletion. If both have, the one that contains the other wins; something new counts for more than a deletion; otherwise nothing is changed and the settings page names the branch. So commits are never lost.
+- What comes from there is in the list of pushes under the name of the one who set up the sync, marked with the other server's name, can be undone there, ends pull requests and is told to webhooks.
+- **[Decision]** Branch rules and the check for secrets do not hold for it. The commits are public to the other side already, and refusing them would only leave the two apart.
+- If the other repository is suddenly empty, nothing is deleted here. The default branch is deleted here only if the other side names another one.
+- An archived repository is not synced.
+- It happens in the background. If the other side cannot be reached, there are new attempts after a minute, ten minutes and an hour, and with each push; the time between two looks doubles with each failure, up to six hours. An unfinished one goes on after a restart.
+- **[Decision]** The refs are sent one by one and not all or nothing: a branch that the other side refuses does not keep the others from arriving.
 
 ## 7. Interface
 
@@ -326,7 +330,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/merge-preview` | What merging one branch into another would change |
 | `/{owner}/{repo}/cherry` | Commits of one branch that another lacks |
 | `/{owner}/{repo}/cherry-pick/{id}` | What taking one commit into a branch would change |
-| `/{owner}/{repo}/settings` | Name and description, access, branch rules, force permissions (only an admin can change them), webhooks, the mirror, archiving and deleting the repository |
+| `/{owner}/{repo}/settings` | Name and description, access, branch rules, force permissions (only an admin can change them), webhooks, the sync, archiving and deleting the repository |
 | `/account` | Change password, access tokens, turning the git line on or off |
 | `/journey` | The user's own git line |
 | `/admin/log` | Who changed accounts, tokens, permissions and settings |
@@ -504,11 +508,11 @@ justgitnet-data/
 - `PullEvent`: Id, PullRequestId, UserId, At, Kind (comment, approval, request for changes, merge, closing, reopening), Text, Agent (the token's name if an agent wrote it), CommitId; for a comment on a line Path, IsOld, Line, Quote, DoneById, and Fix, FixLines, FixStart and FixedBy for a suggestion; ReplyToId for an answer to one
 - `PullCall`: PullRequestId, UserId, IsReviewer, NamedIn (the last text that calls the user by name)
 - `PullLook`: PullRequestId, UserId, LastEventId (the last thing said when the user looked)
-- `Push`: Id, RepositoryId, UserId, Agent, PushedAt, MoreRefs, PullNumber, IsUndo, IsUnchecked (the check for secrets was skipped)
+- `Push`: Id, RepositoryId, UserId, Agent, PushedAt, MoreRefs, PullNumber, IsUndo, IsUnchecked (the check for secrets was skipped), SyncedFrom (the other server it came from)
 - `PushedRef`: Id, PushId, RefName, OldId, NewId, Change, Added, Lost, KeptAs (the hidden ref, or null)
 - `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
 - `RepoImport`: RepositoryId, Url, StartedAt, Error (null while it runs); deleted when it is done
-- `Mirror`: RepositoryId, Url, Username, ProtectedToken, CreatedAt, IsPending, LastSyncAt, LastError
+- `Mirror`: RepositoryId, Url, Username, ProtectedToken, CreatedAt, IsPending, LastSyncAt, LastError, Direction, UserId, Failures
 - `Webhook`: Id, RepositoryId, Url, ProtectedSecret, CreatedAt, LastSentAt, LastStatus, LastError
 - `CommitCheck`: Id, RepositoryId, CommitId, Name, State, Text, Link, UserId, At; (RepositoryId, CommitId, Name) unique
 - `BranchRule`: Id, RepositoryId, Pattern, Approvals (null if pushes are allowed), Checks; (RepositoryId, Pattern) unique
@@ -526,7 +530,7 @@ justgitnet-data/
 
 **Log of changes:**
 
-- Recorded are: users created, activated and deactivated, the admin role, passwords changed and reset, tokens created and revoked, repositories created, renamed, described, archived and deleted, access, force permission and branch rules, webhooks, mirrors and imports. Each entry has the time, the user, the repository as it was called then, and what was done. A change that changes nothing is not recorded.
+- Recorded are: users created, activated and deactivated, the admin role, passwords changed and reset, tokens created and revoked, repositories created, renamed, described, archived and deleted, access, force permission and branch rules, webhooks, syncs and imports. Each entry has the time, the user, the repository as it was called then, and what was done. A change that changes nothing is not recorded.
 - Pushes are not in it, because each repository has a record of its own (section 5.1). Failed logins are in the application's log only: otherwise anyone could fill the table.
 - **[Decision]** Entries hold names and texts instead of references, so they still say the same after a repository is gone. They never hold a password, a token or more of an outside address than its host.
 - What a command on the server did is shown as such, without a user.
@@ -660,6 +664,7 @@ Tests connect a real `git` client to the running application.
 60. A file saved on its page differs from the one before in the changed lines only, whatever its line ends are. A change that came in between is kept.
 61. The conflicts of a pull request solved on its page give the files a merge with the same answers in git would give. The target does not change, and only those who may push to the source can do it.
 62. An agent learns how to work here without anything installed. The tool, the prompts and the downloaded skill say the same, name only tools that exist, and a prompt accepts nothing but a repository and a number.
+63. Two repositories that are synced both ways have the same branches and tags after pushes, force pushes and deletions on either side. A branch changed on both sides at once keeps the commits of each where they are and is named on the settings page.
 
 ## 11. Left to the developer
 

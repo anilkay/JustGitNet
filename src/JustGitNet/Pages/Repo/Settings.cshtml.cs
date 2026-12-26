@@ -43,6 +43,8 @@ public sealed class SettingsModel(
 
     public string? MirrorUsername { get; private set; }
 
+    public SyncDirection? MirrorDirection { get; private set; }
+
     public IReadOnlyList<RepositoryAccess> Grants { get; private set; } = [];
 
     public IReadOnlyList<BranchRule> Rules { get; private set; } = [];
@@ -157,10 +159,11 @@ public sealed class SettingsModel(
     public Task<IActionResult> OnPostTryWebhookAsync(string owner, string repo, int webhookId, CancellationToken ct) =>
         ChangeAsync(owner, repo, ct, "webhooks", (user, id) => webhooks.TryAsync(user, id, webhookId, _options.AddressFor(Request)));
 
-    public Task<IActionResult> OnPostSetMirrorAsync(string owner, string repo, string? address, string? username, string? token, CancellationToken ct)
+    public Task<IActionResult> OnPostSetMirrorAsync(string owner, string repo, string? address, string? username, string? token, string? direction, CancellationToken ct)
     {
-        (MirrorUrl, MirrorUsername) = (address, username);
-        return ChangeAsync(owner, repo, ct, "mirror", (user, id) => mirrors.SetAsync(user, id, address, username, token));
+        SyncDirection? chosen = direction switch { "both" => SyncDirection.Both, "in" => SyncDirection.In, "out" => SyncDirection.Out, _ => null };
+        (MirrorUrl, MirrorUsername, MirrorDirection) = (address, username, chosen);
+        return ChangeAsync(owner, repo, ct, "mirror", chosen is { } way ? (user, id) => mirrors.SetAsync(user, id, address, username, token, way) : null);
     }
 
     public Task<IActionResult> OnPostRemoveMirrorAsync(string owner, string repo, CancellationToken ct) =>

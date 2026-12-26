@@ -114,6 +114,9 @@ public sealed class Push
     /// <summary>The name of the token, if it is one for agents.</summary>
     public string? Agent { get; set; }
 
+    /// <summary>The name of the other server, if a sync brought it and nobody pushed.</summary>
+    public string? SyncedFrom { get; set; }
+
     /// <summary>The user asked to skip the search for secrets.</summary>
     public bool IsUnchecked { get; set; }
 
@@ -322,7 +325,12 @@ public sealed class Mirror
     public required string Url { get; set; }
     public required string Username { get; set; }
 
-    /// <summary>Encrypted, because the server needs it itself again.</summary>
+    public SyncDirection Direction { get; set; }
+
+    /// <summary>Who set it up. What comes from the other server is recorded under this name.</summary>
+    public int? UserId { get; set; }
+
+    /// <summary>Encrypted, because the server needs it itself again. Empty for a public repository that is only read.</summary>
     public required string ProtectedToken { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
@@ -334,6 +342,21 @@ public sealed class Mirror
     public DateTimeOffset? LastSyncAt { get; set; }
 
     public string? LastError { get; set; }
+
+    /// <summary>How often in a row the other server could not be reached at all.</summary>
+    public int Failures { get; set; }
+}
+
+/// <summary>The numbers are stored.</summary>
+public enum SyncDirection
+{
+    /// <summary>The other server follows this one.</summary>
+    Out = 0,
+
+    /// <summary>This one follows the other.</summary>
+    In = 1,
+
+    Both = 2,
 }
 
 /// <summary>An address that hears of each push.</summary>

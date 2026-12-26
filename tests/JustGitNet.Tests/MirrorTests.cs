@@ -45,7 +45,7 @@ public class MirrorTests(OutsideFixture app) : IClassFixture<OutsideFixture>, IA
     }
 
     private Task<HttpResponseMessage> SetAsync(string? url = null, string? token = null) =>
-        _web.PostAsync(Settings, "SetMirror", ("address", url ?? TargetUrl), ("username", _other.Username), ("token", token ?? app.TokenOf(_other.Username)));
+        _web.PostAsync(Settings, "SetMirror", ("address", url ?? TargetUrl), ("username", _other.Username), ("token", token ?? app.TokenOf(_other.Username)), ("direction", "out"));
 
     private Task<Mirror> MirrorAsync() => app.WithServiceAsync((AppDbContext db) => db.Mirrors.AsNoTracking().SingleAsync(m => m.RepositoryId == _repo.Id));
 

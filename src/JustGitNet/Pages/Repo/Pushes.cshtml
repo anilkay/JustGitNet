@@ -40,6 +40,10 @@ else
                         <span class="tag">agent</span>
                         <span class="muted">@push.User.Username adına</span>
                     }
+                    @if (push.SyncedFrom is { } server)
+                    {
+                        <span class="tag">@server ile eşitlendi</span>
+                    }
                     @if (push.IsUndo)
                     {
                         <span class="tag accent">geri alma</span>
