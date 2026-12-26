@@ -21,6 +21,7 @@
     <h2>PR'a bakmak</h2>
     <p><strong>Onayla</strong>, "bence merge edilebilir" demektir. <strong>Değişiklik iste</strong> ise neyin düzelmesi gerektiğini söyler. Branch'e yeni commit gelirse eski onaylar "eski hâli için" diye işaretlenir.</p>
     <p>Değişikliklerde bir satırın numarasına basınca o satıra yorum yazarsınız. Satır değişene kadar yorum onunla birlikte taşınır.</p>
+    <p>Bir yorumda <code>@@isim</code> yazarsanız ya da birini inceleyen seçerseniz, PR onun ana sayfasında "Sizi bekleyenler" altında görünür.</p>
     <p>Bir agent (Claude gibi) da yorum yazabilir ve düzeltme önerebilir. Kendi başına bir şey değiştiremez: öneri, siz <strong>Uygula</strong> deyince branch'e commit olur. Onaylamak da insanlara kalır.</p>
     <p>Merge commit'i branch'in bütün commit'lerini olduğu gibi getirir. <strong>Tek commit</strong> (squash) hepsini bir commit'te toplar; küçük düzeltmelerle dolu bir branch için uygundur.</p>
     <pre><code>git switch @pull.Target
@@ -44,7 +45,7 @@ git merge --no-ff @pull.Source</code></pre>
     </p>
     @if (pull.Description.Length > 0)
     {
-        <div class="markdown">@Html.Raw(PullModel.Format(pull.Description))</div>
+        <div class="markdown">@Html.Raw(Model.Format(pull.Description))</div>
     }
     @if (Model.CanManage)
     {
@@ -168,7 +169,7 @@ git merge --no-ff @pull.Source</code></pre>
                 </div>
                 @if (entry.Text.Length > 0)
                 {
-                    <div class="markdown">@Html.Raw(PullModel.Format(entry.Text))</div>
+                    <div class="markdown">@Html.Raw(Model.Format(entry.Text))</div>
                 }
             </li>
         }
@@ -194,7 +195,8 @@ git merge --no-ff @pull.Source</code></pre>
 {
     <section class="merge-box">
         <h2>Merge</h2>
-        @if (Model.Reviews.Count > 0)
+        @{ var missing = Model.Asked.Where(user => Model.Reviews.All(review => review.User.Id != user.Id)).ToList(); }
+        @if (Model.Reviews.Count > 0 || missing.Count > 0)
         {
             <ul class="reviews">
                 @foreach (var review in Model.Reviews)
@@ -209,7 +211,25 @@ git merge --no-ff @pull.Source</code></pre>
                         }
                     </li>
                 }
+                @foreach (var user in missing)
+                {
+                    <li>
+                        <partial name="_Avatar" model="user.Username" />
+                        <span>@user.Username</span>
+                        <span class="tag">incelemesi bekleniyor</span>
+                    </li>
+                }
             </ul>
+        }
+        @if (Model.CanManage && Model.People.Any(user => user.Id != pull.AuthorId))
+        {
+            <details class="edit">
+                <summary>İnceleyenleri seç</summary>
+                <form method="post" asp-page-handler="Ask">
+                    <partial name="_Reviewers" model="(Model.People, pull.AuthorId, Model.AskedNames)" />
+                    <button type="submit" class="secondary">Kaydet</button>
+                </form>
+            </details>
         }
         @if (openThreads > 0)
         {

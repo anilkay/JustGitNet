@@ -1,0 +1,9 @@
+@model (IReadOnlyList<User> People, int AuthorId, IReadOnlyList<string> Chosen)
+@* Who should review a pull request: anybody who may read the repository but the author. *@
+<fieldset class="ways people">
+    <legend>Kim incelesin?</legend>
+    @foreach (var user in Model.People.Where(user => user.Id != Model.AuthorId))
+    {
+        <label><input type="checkbox" name="reviewer" value="@user.Username" checked="@Model.Chosen.Contains(user.Username)"> <span>@user.Username</span></label>
+    }
+</fieldset>

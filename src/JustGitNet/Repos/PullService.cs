@@ -5,6 +5,7 @@ using JustGitNet.Data;
 using JustGitNet.Git;
 using JustGitNet.Learning;
 using JustGitNet.Outside;
+using JustGitNet.Web;
 using Microsoft.EntityFrameworkCore;
 
 namespace JustGitNet.Repos;
@@ -107,7 +108,7 @@ public sealed class PullService(
     /// <summary>With its author and everything said about it, the oldest first.</summary>
     public Task<PullRequest?> FindAsync(int repoId, int number, CancellationToken ct = default) =>
         db.PullRequests.AsNoTracking().Include(p => p.Author).Include(p => p.Events.OrderBy(e => e.Id)).ThenInclude(e => e.User)
-            .Include(p => p.Events).ThenInclude(e => e.DoneBy)
+            .Include(p => p.Events).ThenInclude(e => e.DoneBy).Include(p => p.Calls.OrderBy(c => c.User.Username)).ThenInclude(c => c.User)
             .SingleOrDefaultAsync(p => p.RepositoryId == repoId && p.Number == number, ct);
 
     /// <summary>The number of the open one for these branches.</summary>
@@ -176,7 +177,8 @@ public sealed class PullService(
 
     /// <summary>The branches must be from the list of the repository.</summary>
     public async Task<(OpResult Result, int Number)> OpenAsync(
-        User user, RepoAccess repo, string repoPath, BranchInfo source, BranchInfo target, string? title, string? description, CancellationToken ct = default, string? agent = null)
+        User user, RepoAccess repo, string repoPath, BranchInfo source, BranchInfo target, string? title, string? description, CancellationToken ct = default, string? agent = null,
+        IReadOnlyCollection<string>? reviewers = null)
     {
         if (!CanTalk(repo))
         {
@@ -218,6 +220,8 @@ public sealed class PullService(
             try
             {
                 await db.SaveChangesAsync(ct);
+                await SetReviewersAsync(repo, pull, reviewers ?? []);
+                await CallAsync(user.Id, repo.Repo.Id, pull.Id, eventId: 0, text, agent);
                 events.AnnouncePull(user, repo.Repo.Id, pull.Number, "opened");
                 return (OpResult.Ok, pull.Number);
             }
@@ -248,6 +252,57 @@ public sealed class PullService(
         await db.PullRequests.Where(p => p.Id == pull.Id)
             .ExecuteUpdateAsync(set => set.SetProperty(p => p.Title, cleanTitle).SetProperty(p => p.Description, text));
         return OpResult.Ok;
+    }
+
+    /// <summary>Chooses who is asked to review it, in the place of those who were.</summary>
+    /// <param name="usernames">Whoever may not read the repository, and the author, are left out.</param>
+    public async Task<OpResult> AskAsync(User user, RepoAccess repo, PullRequest pull, IReadOnlyCollection<string> usernames)
+    {
+        if (!CanManage(user, repo, pull))
+        {
+            return OpResult.Forbidden;
+        }
+
+        if (pull.State != PullState.Open)
+        {
+            return OpResult.Invalid("Bu PR artık açık değil.");
+        }
+
+        await SetReviewersAsync(repo, pull, usernames);
+        return OpResult.Ok;
+    }
+
+    private async Task SetReviewersAsync(RepoAccess repo, PullRequest pull, IReadOnlyCollection<string> usernames)
+    {
+        List<int> ids = usernames.Count == 0 ? []
+            : [.. (await access.ListReadersAsync(repo.Repo)).Where(u => u.Id != pull.AuthorId && usernames.Contains(u.Username)).Select(u => u.Id)];
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.PullCalls.Where(c => c.PullRequestId == pull.Id && c.IsReviewer && !ids.Contains(c.UserId)).ExecuteUpdateAsync(set => set.SetProperty(c => c.IsReviewer, false));
+        foreach (var id in ids)
+        {
+            await db.Database.ExecuteSqlAsync($"INSERT INTO PullCalls (PullRequestId, UserId, IsReviewer) VALUES ({pull.Id}, {id}, 1) ON CONFLICT (PullRequestId, UserId) DO UPDATE SET IsReviewer = 1");
+        }
+
+        await transaction.CommitAsync();
+    }
+
+    /// <summary>Calls everybody whose name follows an "@" in a text and who may read the repository.</summary>
+    private async Task CallAsync(int userId, int repoId, int pullId, int eventId, string text, string? agent)
+    {
+        if (!text.Contains('@') || await db.Repositories.AsNoTracking().SingleOrDefaultAsync(r => r.Id == repoId) is not { } repo)
+        {
+            return;
+        }
+
+        // Whoever writes an own name calls nobody. An agent may call the one it works for.
+        var known = (await access.ListReadersAsync(repo)).Where(u => u.Id != userId || agent is not null).ToDictionary(u => u.Username, u => u.Id, StringComparer.Ordinal);
+        var named = new HashSet<int>();
+        Markdown.ToHtml(text, _ => null, _ => null, name => known.TryGetValue(name, out var id) && (named.Add(id) || true));
+        foreach (var id in named)
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"INSERT INTO PullCalls (PullRequestId, UserId, IsReviewer, NamedIn) VALUES ({pullId}, {id}, 0, {eventId}) ON CONFLICT (PullRequestId, UserId) DO UPDATE SET NamedIn = excluded.NamedIn");
+        }
     }
 
     /// <summary>A comment, or a review of what the source has at this moment.</summary>
@@ -293,7 +348,7 @@ public sealed class PullService(
             return problem;
         }
 
-        await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = kind, Text = clean, Agent = agent, CommitId = isReview ? source!.Tip : null });
+        await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = kind, Text = clean, Agent = agent, CommitId = isReview ? source!.Tip : null }, repo.Repo.Id);
         return OpResult.Ok;
     }
 
@@ -341,7 +396,7 @@ public sealed class PullService(
             return (objection, 0);
         }
 
-        await AddAsync(entry);
+        await AddAsync(entry, repo.Repo.Id);
         return (OpResult.Ok, entry.Id);
     }
 
@@ -461,7 +516,7 @@ public sealed class PullService(
 
         try
         {
-            await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = PullEventKind.Comment, Text = clean, Agent = agent, ReplyToId = id });
+            await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = PullEventKind.Comment, Text = clean, Agent = agent, ReplyToId = id }, repo.Repo.Id);
             return OpResult.Ok;
         }
         catch (DbUpdateException)
@@ -551,7 +606,7 @@ public sealed class PullService(
             return OpResult.Invalid($"Bu iki branch için başka bir PR açık: #{await FindOpenAsync(pull.RepositoryId, pull.Source, pull.Target)}.");
         }
 
-        await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = PullEventKind.Reopened });
+        await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = PullEventKind.Reopened }, pull.RepositoryId);
         events.AnnouncePull(user, pull.RepositoryId, pull.Number, "reopened");
         return OpResult.Ok;
     }
@@ -711,12 +766,12 @@ public sealed class PullService(
             return false;
         }
 
-        await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = state == PullState.Merged ? PullEventKind.Merged : PullEventKind.Closed });
+        await AddAsync(new PullEvent { PullRequestId = pull.Id, UserId = user.Id, Kind = state == PullState.Merged ? PullEventKind.Merged : PullEventKind.Closed }, pull.RepositoryId);
         events.AnnouncePull(user, pull.RepositoryId, pull.Number, "closed");
         return true;
     }
 
-    private async Task AddAsync(PullEvent entry)
+    private async Task AddAsync(PullEvent entry, int repoId)
     {
         entry.At = time.GetUtcNow();
         db.Add(entry);
@@ -727,6 +782,11 @@ public sealed class PullService(
         finally
         {
             db.Entry(entry).State = EntityState.Detached;
+        }
+
+        if (entry.Text.Length > 0)
+        {
+            await CallAsync(entry.UserId, repoId, entry.PullRequestId, entry.Id, entry.Text, entry.Agent);
         }
     }
 

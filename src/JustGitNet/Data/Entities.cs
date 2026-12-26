@@ -192,6 +192,7 @@ public sealed class PullRequest
     public string? MergeId { get; set; }
 
     public List<PullEvent> Events { get; set; } = [];
+    public List<PullCall> Calls { get; set; } = [];
 }
 
 /// <summary>The numbers are stored.</summary>
@@ -250,6 +251,18 @@ public sealed class PullEvent
     public int? DoneById { get; set; }
 
     public User? DoneBy { get; set; }
+}
+
+/// <summary>Somebody who was called to a pull request: to review it, by name in a text, or both.</summary>
+public sealed class PullCall
+{
+    public int PullRequestId { get; set; }
+    public int UserId { get; set; }
+    public User User { get; set; } = null!;
+    public bool IsReviewer { get; set; }
+
+    /// <summary>The newest PullEvent that names the user; 0 for the description; null if nothing does.</summary>
+    public int? NamedIn { get; set; }
 }
 
 /// <summary>How far a user has read what is said about a pull request.</summary>

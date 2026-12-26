@@ -30,9 +30,11 @@ public sealed partial class Markdown
     private readonly StringBuilder _html = new();
     private readonly Dictionary<string, string> _references = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _ids = [];
+    private readonly Func<string, bool>? _isUser;
 
-    private Markdown(Func<string, string?> link, Func<string, string?> image)
+    private Markdown(Func<string, string?> link, Func<string, string?> image, Func<string, bool>? isUser)
     {
+        _isUser = isUser;
         _link = link;
         _image = image;
     }
@@ -41,9 +43,10 @@ public sealed partial class Markdown
     /// The two functions turn an address from the text into one for the page, or null if it must not be used. A picture
     /// without an address of its own becomes a link.
     /// </summary>
-    public static string ToHtml(string text, Func<string, string?> link, Func<string, string?> image)
+    /// <param name="isUser">Whether there is such a user, whose name stands out where it follows an "@".</param>
+    public static string ToHtml(string text, Func<string, string?> link, Func<string, string?> image, Func<string, bool>? isUser = null)
     {
-        var markdown = new Markdown(link, image);
+        var markdown = new Markdown(link, image, isUser);
         var lines = text.ReplaceLineEndings("\n").Split('\n').Select(ExpandIndent).ToList();
         markdown.CollectReferences(lines);
         markdown.WriteBlocks(lines, depth: 0, isTight: false);
@@ -495,6 +498,11 @@ public sealed partial class Markdown
                         Add(BareLink(url, isInLink));
                         i += url.Length;
                         continue;
+                    case '@' when owner._isUser is { } isUser && (i == 0 || !char.IsLetterOrDigit(s[i - 1]) && s[i - 1] is not ('@' or '/' or '.' or '-' or '_'))
+                        && ReadUser(s, i + 1) is { Length: > 0 } user && isUser(user):
+                        Add($"<strong class=\"user\">@{user}</strong>");
+                        i += user.Length + 1;
+                        continue;
                     case '*' or '_' or '~':
                         var run = RunLength(s, i);
                         if (ReadEmphasis(s, i, run) is var (tagName, innerStart, innerEnd, stop) && depth < MaxInlineDepth)
@@ -637,6 +645,18 @@ public sealed partial class Markdown
 
             var match = AngledPattern().Match(s, at, Math.Min(s.Length - at, MaxSpan));
             return match.Success ? (match.Groups[1].Value, match.Index + match.Length) : null;
+        }
+
+        private static string ReadUser(string s, int at)
+        {
+            var end = at;
+            while (end < s.Length && (char.IsAsciiLetterLower(s[end]) || char.IsAsciiDigit(s[end]) || s[end] == '-'))
+            {
+                end++;
+            }
+
+            // "@ali-" at the end of a line, or "@ali@example.com".
+            return end < s.Length && (char.IsLetterOrDigit(s[end]) || s[end] is '@' or '_') ? "" : s[at..end].TrimEnd('-');
         }
 
         private static string? ReadUrl(string s, int at)

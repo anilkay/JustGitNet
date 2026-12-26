@@ -21,7 +21,7 @@
             </form>
         }
     </div>
-    <div class="markdown">@Html.Raw(PullModel.Format(entry.Text))</div>
+    <div class="markdown">@Html.Raw(page.Format(entry.Text))</div>
     if (entry.Fix is not null)
     {
         <partial name="_Fix" model="(entry, page)" />

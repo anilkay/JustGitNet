@@ -90,7 +90,8 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             new("source", "The branch with the changes.", IsRequired: true),
             new("title", "What it does, in one line. Write in the language of the repository.", IsRequired: true),
             new("description", "Why, and what to look at, in Markdown."),
-            new("target", "The branch to merge into. The default branch if left out.")) { Needs = TokenRights.Agent },
+            new("target", "The branch to merge into. The default branch if left out."),
+            new("reviewers", "User names of who should review it, separated by commas.")) { Needs = TokenRights.Agent },
         new("comment_on_pull_request", "Comment on a pull request", "Writes a comment on a pull request as a whole, such as a summary of a review. Everybody who may read the repository sees it, "
             + "marked as written by an agent for this token's user. For single lines use comment_on_line or suggest_fix.",
             (tools, call) => tools.CommentAsync(call), Repository, PullNumber, Words) { Needs = TokenRights.Comment },
@@ -613,7 +614,8 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             throw new Refusal($"title must have 1 to {PullService.MaxTitleLength} characters, description at most {PullService.MaxTextLength}.");
         }
 
-        var (result, number) = await pulls.OpenAsync(call.Login.User, access, path, source, target, title, description, call.Ct, call.Login.Name);
+        var (result, number) = await pulls.OpenAsync(call.Login.User, access, path, source, target, title, description, call.Ct, call.Login.Name,
+            (call.Text("reviewers") ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
         if (result.Status != OpStatus.Ok && number > 0)
         {
             throw new Refusal($"#{number} is already open for these branches. Your pushes to {source.Name} are in it; use comment_on_pull_request to say more.");
@@ -751,6 +753,11 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
                 { Conflicts.Count: > 0 } => $"conflicts in: {string.Join(", ", preview.Conflicts.Select(c => c.Path))}",
                 _ => "no conflicts",
             });
+        }
+
+        if (pull.Calls.Where(c => c.IsReviewer).Select(c => c.User.Username).ToList() is { Count: > 0 } asked)
+        {
+            answer.Add($"asked to review it: {string.Join(", ", asked)}");
         }
 
         if (from is not null)

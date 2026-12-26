@@ -28,7 +28,11 @@
                     <span class="recent-text"><a href="/@repo/pulls/@item.Pull.Number">@item.Pull.Title</a> <span class="muted">@repo #@item.Pull.Number, @IndexModel.SpeakerOf(item.Pull)</span></span>
                     @if (item.Review != ReviewCall.None)
                     {
-                        <span class="tag accent">@(item.Review == ReviewCall.First ? "incelemenizi bekliyor" : "yeni hâline bakın")</span>
+                        <span class="tag accent">@(item.Review switch { ReviewCall.First => "incelenmedi", ReviewCall.Asked => "incelemenizi bekliyor", _ => "yeni hâline bakın" })</span>
+                    }
+                    @if (item.IsNamed)
+                    {
+                        <span class="tag accent">sizi çağırdı</span>
                     }
                     @if (item.IsNewWork)
                     {

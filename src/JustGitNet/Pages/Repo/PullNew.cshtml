@@ -42,7 +42,11 @@ else if (preview.Ahead > 0 && preview.IsRelated)
         <input id="title" name="title" value="@Model.PullTitle" maxlength="@PullService.MaxTitleLength" required autocomplete="off">
         <label for="description">Açıklama</label>
         <textarea id="description" name="description" rows="6" maxlength="@PullService.MaxTextLength" aria-describedby="description-hint">@Model.Description</textarea>
-        <p class="hint" id="description-hint">İsterseniz boş bırakın. Markdown yazabilirsiniz: **kalın**, `kod`, - liste.</p>
+        <p class="hint" id="description-hint">İsterseniz boş bırakın. Markdown yazabilirsiniz: **kalın**, `kod`, - liste. Birini çağırmak için @@isim yazın.</p>
+        @if (Model.People.Any(user => user.Id != Model.AuthorId))
+        {
+            <partial name="_Reviewers" model="(Model.People, Model.AuthorId, Model.Reviewers)" />
+        }
         <button type="submit">PR aç</button>
     </form>
 }

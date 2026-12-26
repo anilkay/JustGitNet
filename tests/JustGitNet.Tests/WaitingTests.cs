@@ -1,3 +1,4 @@
+using System.Net;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
 using JustGitNet.Repos;
@@ -50,7 +51,7 @@ public sealed class WaitingTests(AppFixture app) : IClassFixture<AppFixture>
         using var s = await PrepareAsync("bekinceleme");
         Assert.Null(await AskAsync(s.Owner, s.Repo));
         Assert.Equal(ReviewCall.First, (await AskAsync(s.Writer, s.Repo))!.Review);
-        Assert.Contains("incelemenizi bekliyor", await s.WriterWeb.GetTextAsync("/"));
+        Assert.Contains("incelenmedi", await s.WriterWeb.GetTextAsync("/"));
 
         // Looking at it is not enough.
         await s.WriterWeb.GetTextAsync(s.Page);
@@ -130,5 +131,76 @@ public sealed class WaitingTests(AppFixture app) : IClassFixture<AppFixture>
         var id = await app.WithServiceAsync((AppDbContext db) => db.PullEvents.Where(e => e.Fix != null && e.UserId == s.Owner.Id).Select(e => e.Id).SingleAsync());
         await s.Web.PostAsync(s.Page, "Done", ("id", $"{id}"), ("value", "true"));
         Assert.Null(await AskAsync(s.Owner, s.Repo));
+    }
+
+    [Fact]
+    public async Task Who_is_asked_to_review_it_is_told_and_the_others_are_not()
+    {
+        using var s = await PrepareAsync("beksecim");
+        var reader = await app.AddUserAsync("beksecilen");
+        await app.AddUserAsync("bekyabanci");
+        await s.Web.PostAsync($"/{s.Owner.Username}/proje/settings", "SetAccess", ("username", reader.Username), ("level", "Read"));
+        var page = await s.Web.GetTextAsync(s.Page);
+        Assert.Contains("value=\"beksecilen\"", page);
+        Assert.DoesNotContain("value=\"beksecim\"", page);
+        Assert.DoesNotContain("bekyabanci", page);
+
+        // Of those who may not read it nothing comes, nor of the author.
+        await s.Web.PostAsync(s.Page, "Ask", ("reviewer", "beksecilen"), ("reviewer", "bekyabanci"), ("reviewer", "beksecim"));
+        Assert.Contains("incelemesi bekleniyor", await s.Web.GetTextAsync(s.Page));
+        Assert.Equal(1, await app.WithServiceAsync((AppDbContext db) => db.PullCalls.CountAsync(c => c.IsReviewer && db.PullRequests.Any(p => p.Id == c.PullRequestId && p.RepositoryId == s.Repo.Id))));
+        Assert.Equal(ReviewCall.Asked, (await AskAsync(reader, s.Repo))!.Review);
+        Assert.Null(await AskAsync(s.Writer, s.Repo));
+
+        using (var web = await WebClient.LoggedInAsync(app, reader.Username))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await web.PostAsync(s.Page, "Ask", ("reviewer", "beksecilen"))).StatusCode);
+            await SayAsync(s, web, "Approved", "");
+        }
+
+        Assert.Null(await AskAsync(reader, s.Repo));
+        Assert.DoesNotContain("incelemesi bekleniyor", await s.Web.GetTextAsync(s.Page));
+        await s.Web.PostAsync(s.Page, "Ask");
+        Assert.False(await app.WithServiceAsync((AppDbContext db) => db.PullCalls.AnyAsync(c => c.UserId == reader.Id && c.IsReviewer)));
+    }
+
+    [Fact]
+    public async Task A_name_after_an_at_sign_calls_somebody()
+    {
+        using var s = await PrepareAsync("bekcagri");
+        var reader = await app.AddUserAsync("bekcagrilan");
+        await s.Web.PostAsync($"/{s.Owner.Username}/proje/settings", "SetAccess", ("username", reader.Username), ("level", "Read"));
+        await SayAsync(s, s.Web, "Comment", "`@bekcagrilan` ve a@bekcagrilan ve @bekcagrilanlar değil");
+        Assert.Null(await AskAsync(reader, s.Repo));
+        await SayAsync(s, s.Web, "Comment", "Bakar mısın @bekcagrilan? @bekcagri de burada, @yokboyle yok.");
+        Assert.True(await AskAsync(reader, s.Repo) is { IsNamed: true, Review: ReviewCall.None });
+        Assert.Null(await AskAsync(s.Owner, s.Repo));
+
+        using var web = await WebClient.LoggedInAsync(app, reader.Username);
+        Assert.Contains("sizi çağırdı", await web.GetTextAsync("/"));
+        var page = await web.GetTextAsync(s.Page);
+        Assert.Contains("mısın <strong class=\"user\">@bekcagrilan</strong>?", page);
+        Assert.DoesNotContain(">@yokboyle<", page);
+        Assert.Null(await AskAsync(reader, s.Repo));
+
+        // Even if the comment is gone, looking at the pull request is enough.
+        await SayAsync(s, s.Web, "Comment", "@bekcagrilan yine");
+        var id = await app.WithServiceAsync((AppDbContext db) => db.PullEvents.Where(e => e.UserId == s.Owner.Id).MaxAsync(e => e.Id));
+        await s.Web.PostAsync(s.Page, "DeleteComment", ("id", $"{id}"));
+        await web.GetTextAsync(s.Page);
+        Assert.Null(await AskAsync(reader, s.Repo));
+    }
+
+    [Fact]
+    public async Task A_new_pull_request_can_ask_and_call()
+    {
+        using var s = await PrepareAsync("bekyeni");
+        await s.Git.DoAsync(s.Work, "push", "-q", "origin", "yeni:refs/heads/ikinci");
+        await s.WriterWeb.PostAsync("/bekyeni/proje/pulls/new?branch=ikinci&into=main", "", ("title", "İkinci"), ("description", "@bekyeni bak"), ("reviewer", "bekyeni"));
+        var waiting = (await app.WithServiceAsync((WaitingService service) => service.ListAsync(s.Owner, [s.Repo.Id]))).Single(item => item.Pull.Number == 2);
+        Assert.True(waiting is { Review: ReviewCall.Asked, IsNamed: true });
+        await s.Web.GetTextAsync("/bekyeni/proje/pulls/2");
+        waiting = (await app.WithServiceAsync((WaitingService service) => service.ListAsync(s.Owner, [s.Repo.Id]))).Single(item => item.Pull.Number == 2);
+        Assert.True(waiting is { Review: ReviewCall.Asked, IsNamed: false });
     }
 }

@@ -1,5 +1,6 @@
 using JustGitNet.Access;
 using JustGitNet.Accounts;
+using JustGitNet.Data;
 using JustGitNet.Git;
 using JustGitNet.Repos;
 using Microsoft.AspNetCore.Mvc;
@@ -10,6 +11,8 @@ namespace JustGitNet.Pages.Repo;
 public sealed class PullNewModel(AccessService access, RepoService repos, GitReader reader, IOptions<AppOptions> options, PullService pulls)
     : BranchPairModel(access, repos, reader, options)
 {
+    private readonly AccessService _access = access;
+
     /// <summary>Null when there is nothing to compare: too few branches, or the same one twice.</summary>
     public MergePreview? Preview { get; private set; }
 
@@ -22,6 +25,13 @@ public sealed class PullNewModel(AccessService access, RepoService repos, GitRea
     public string Description { get; private set; } = "";
 
     public string? Error { get; private set; }
+
+    /// <summary>Who can be asked to review it.</summary>
+    public IReadOnlyList<User> People { get; private set; } = [];
+
+    public IReadOnlyList<string> Reviewers { get; private set; } = [];
+
+    public int AuthorId => HttpContext.CurrentUser().Id;
 
     public async Task<IActionResult> OnGetAsync(string owner, string repo, string? branch, string? into, CancellationToken ct)
     {
@@ -46,20 +56,20 @@ public sealed class PullNewModel(AccessService access, RepoService repos, GitRea
     }
 
     public async Task<IActionResult> OnPostAsync(
-        string owner, string repo, string? branch, string? into, string? title, string? description, CancellationToken ct)
+        string owner, string repo, string? branch, string? into, string? title, string? description, string[] reviewer, CancellationToken ct)
     {
         if (!await LoadAsync(owner, repo, ct) || !Choose(branch, into) || Branch is null || Into is null)
         {
             return NotFound();
         }
 
-        var (result, number) = await pulls.OpenAsync(HttpContext.CurrentUser(), Access, DiskPath, Branch, Into, title, description, ct);
+        var (result, number) = await pulls.OpenAsync(HttpContext.CurrentUser(), Access, DiskPath, Branch, Into, title, description, ct, reviewers: reviewer);
         switch (result.Status)
         {
             case OpStatus.Ok:
                 return Redirect($"{Path}/pulls/{number}");
             case OpStatus.Invalid:
-                (Error, PullTitle, Description) = (result.Message, title ?? "", description ?? "");
+                (Error, PullTitle, Description, Reviewers) = (result.Message, title ?? "", description ?? "", reviewer);
                 return await ShowAsync(ct);
             default:
                 return StatusCode(StatusCodes.Status403Forbidden);
@@ -68,6 +78,7 @@ public sealed class PullNewModel(AccessService access, RepoService repos, GitRea
 
     private async Task<IActionResult> ShowAsync(CancellationToken ct)
     {
+        People = await _access.ListReadersAsync(Access.Repo, ct);
         if (Branch is not null && Into is not null && Branch != Into)
         {
             OpenPull = await pulls.FindOpenAsync(Access.Repo.Id, Branch.Name, Into.Name, ct);

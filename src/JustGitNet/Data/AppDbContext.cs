@@ -17,6 +17,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<PullRequest> PullRequests => Set<PullRequest>();
     public DbSet<PullEvent> PullEvents => Set<PullEvent>();
     public DbSet<PullLook> PullLooks => Set<PullLook>();
+    public DbSet<PullCall> PullCalls => Set<PullCall>();
     public DbSet<RepoImport> RepoImports => Set<RepoImport>();
     public DbSet<Mirror> Mirrors => Set<Mirror>();
     public DbSet<Webhook> Webhooks => Set<Webhook>();
@@ -85,6 +86,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entry.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
             entry.HasOne(e => e.DoneBy).WithMany().HasForeignKey(e => e.DoneById).OnDelete(DeleteBehavior.Restrict);
             entry.HasOne<PullEvent>().WithMany().HasForeignKey(e => e.ReplyToId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<PullCall>(call =>
+        {
+            call.HasKey(c => new { c.PullRequestId, c.UserId });
+            call.HasOne<PullRequest>().WithMany(p => p.Calls).HasForeignKey(c => c.PullRequestId).OnDelete(DeleteBehavior.Cascade);
+            call.HasOne(c => c.User).WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         model.Entity<PullLook>(look =>

@@ -41,6 +41,12 @@ public sealed class AccessService(AppDbContext db)
     public async Task<IReadOnlyList<RepoAccess>> ListAsync(User user, CancellationToken ct = default) =>
         await QueryAsync(user, db.Repositories, ct);
 
+    /// <summary>Everybody who may read the repository, by name.</summary>
+    public async Task<IReadOnlyList<User>> ListReadersAsync(Repository repo, CancellationToken ct = default) =>
+        await db.Users.AsNoTracking()
+            .Where(u => u.IsActive && (u.IsAdmin || u.Id == repo.OwnerId || db.RepositoryAccess.Any(a => a.RepositoryId == repo.Id && a.UserId == u.Id)))
+            .OrderBy(u => u.Username).ToListAsync(ct);
+
     /// <summary>Reads the rules once and returns the answer for any branch, existing or not.</summary>
     public async Task<Func<string, BranchRights>> BranchRightsAsync(User user, RepoAccess access, CancellationToken ct = default)
     {

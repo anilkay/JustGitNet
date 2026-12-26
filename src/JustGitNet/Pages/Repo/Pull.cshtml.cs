@@ -14,6 +14,8 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
 {
     private const int MaxCommits = 100;
 
+    private readonly AccessService _access = access;
+
     public PullRequest Pull { get; private set; } = null!;
 
     /// <summary>The branches as they are now; null if there is none of that name.</summary>
@@ -57,6 +59,14 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
     /// <summary>Whether this user may make a commit of what a comment proposes.</summary>
     public bool CanFix { get; private set; }
 
+    /// <summary>Who may read the repository, and so can be called here.</summary>
+    public IReadOnlyList<User> People { get; private set; } = [];
+
+    /// <summary>Those who were asked to review it.</summary>
+    public IReadOnlyList<User> Asked => [.. Pull.Calls.Where(call => call.IsReviewer).Select(call => call.User)];
+
+    public IReadOnlyList<string> AskedNames => [.. Asked.Select(user => user.Username)];
+
     /// <summary>What the rule of the target asks for.</summary>
     public PullDemand? Demand { get; private set; }
 
@@ -88,7 +98,7 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
     public bool CanFinish(PullEvent root) => PullService.CanFinish(HttpContext.CurrentUser(), Access, Pull, root);
 
     /// <summary>Links lead to other sites or into this one, and pictures from elsewhere are links, as in a README.</summary>
-    public static string Format(string text) => Markdown.ToHtml(text, LinkFrom, _ => null);
+    public string Format(string text) => Markdown.ToHtml(text, LinkFrom, _ => null, name => People.Any(user => user.Username == name));
 
     private static string? LinkFrom(string address) =>
         Uri.TryCreate(address, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) ? address : null;
@@ -160,6 +170,9 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
     public Task<IActionResult> OnPostEditAsync(string owner, string repo, int number, string? title, string? description, CancellationToken ct) =>
         ChangeAsync(owner, repo, number, ct, () => pulls.EditAsync(HttpContext.CurrentUser(), Access, Pull, title, description));
 
+    public Task<IActionResult> OnPostAskAsync(string owner, string repo, int number, string[] reviewer, CancellationToken ct) =>
+        ChangeAsync(owner, repo, number, ct, () => pulls.AskAsync(HttpContext.CurrentUser(), Access, Pull, reviewer));
+
     public Task<IActionResult> OnPostCloseAsync(string owner, string repo, int number, CancellationToken ct) =>
         ChangeAsync(owner, repo, number, ct, () => pulls.CloseAsync(HttpContext.CurrentUser(), Access, DiskPath, Pull, Source, Target));
 
@@ -218,6 +231,7 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
 
     private async Task<IActionResult> ShowAsync(CancellationToken ct)
     {
+        People = await _access.ListReadersAsync(Access.Repo, ct);
         Reviews = PullService.ReviewsOf(Pull, Pull.State == PullState.Open ? Source?.Tip : Pull.HeadId);
         if (Pull.State == PullState.Open)
         {

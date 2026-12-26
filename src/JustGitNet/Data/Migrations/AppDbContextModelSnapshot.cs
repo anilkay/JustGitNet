@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226125249_RuleChecks";
+    public override string LastMigrationId => "20261226130002_PullCalls";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -214,6 +214,27 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("RepositoryId");
 
                 b.ToTable("Mirrors");
+            });
+
+        modelBuilder.Entity("JustGitNet.Data.PullCall", b =>
+            {
+                b.Property<int>("PullRequestId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsReviewer")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("NamedIn")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("PullRequestId", "UserId");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("PullCalls");
             });
 
         modelBuilder.Entity("JustGitNet.Data.PullEvent", b =>
@@ -690,6 +711,23 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("JustGitNet.Data.PullCall", b =>
+            {
+                b.HasOne("JustGitNet.Data.PullRequest", null)
+                    .WithMany("Calls")
+                    .HasForeignKey("PullRequestId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("JustGitNet.Data.User", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
         modelBuilder.Entity("JustGitNet.Data.PullEvent", b =>
             {
                 b.HasOne("JustGitNet.Data.User", "DoneBy")
@@ -841,6 +879,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("JustGitNet.Data.PullRequest", b =>
             {
+                b.Navigation("Calls");
+
                 b.Navigation("Events");
             });
 
