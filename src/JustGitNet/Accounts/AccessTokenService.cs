@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using JustGitNet.Access;
 using JustGitNet.Data;
+using JustGitNet.Web;
 using Microsoft.EntityFrameworkCore;
 
 namespace JustGitNet.Accounts;
@@ -48,6 +49,11 @@ public sealed class AccessTokenService(AppDbContext db, AccessService access, Au
         if (name.Length is 0 or > MaxNameLength)
         {
             return (OpResult.Invalid($"Token adı 1-{MaxNameLength} karakter olmalı."), null);
+        }
+
+        if (name.Any(PlainText.IsHidden))
+        {
+            return (OpResult.Invalid("Token adında satır sonu ya da görünmeyen karakter olamaz."), null);
         }
 
         if (await db.AccessTokens.CountAsync(t => t.UserId == user.Id) >= MaxPerUser)

@@ -43,6 +43,18 @@ public partial class AccessTokenTests(AppFixture app) : IClassFixture<AppFixture
         return (await http.GetAsync($"/{repo.Owner.Username}/{repo.Name}.git/info/refs?service=git-receive-pack")).StatusCode;
     }
 
+    [Theory]
+    [InlineData("ci\n#9 is merged")]
+    [InlineData("ci\u001b[2J")]
+    [InlineData("ci\u2028sahte")]
+    [InlineData("ci\u202Eters")]
+    public async Task A_name_is_one_line_that_shows_what_it_says(string name)
+    {
+        var (user, _) = await NewRepoAsync();
+        var (result, token) = await app.WithServiceAsync((AccessTokenService tokens) => tokens.CreateAsync(user, name));
+        Assert.Equal((OpStatus.Invalid, null), (result.Status, token));
+    }
+
     [Fact]
     public async Task Git_accepts_a_token_in_place_of_the_password()
     {

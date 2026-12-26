@@ -22,6 +22,9 @@ public sealed class ImportService(
     TimeProvider time,
     ILogger<ImportService> logger)
 {
+    /// <summary>That many of one user run at the same time, so that some room is left for others.</summary>
+    public const int MaxPerUser = 2;
+
     /// <summary>Null if nothing is going on and nothing went wrong.</summary>
     public async Task<RepoImport?> FindAsync(int repoId, CancellationToken ct = default) =>
         await db.RepoImports.AsNoTracking().SingleOrDefaultAsync(i => i.RepositoryId == repoId, ct);
@@ -36,6 +39,11 @@ public sealed class ImportService(
         if (remote is null)
         {
             return (OpResult.Invalid(error!), null);
+        }
+
+        if (await IsTooMuchAsync(owner.Id))
+        {
+            return (TooMuch, null);
         }
 
         var (result, repo) = await repos.CreateAsync(owner, name);
@@ -81,9 +89,19 @@ public sealed class ImportService(
             return OpResult.Invalid("Yalnızca boş bir repoya içe aktarılabilir.");
         }
 
+        if (await IsTooMuchAsync(found.Repo.OwnerId))
+        {
+            return TooMuch;
+        }
+
         await BeginAsync(actor, repoId, remote);
         return OpResult.Ok;
     }
+
+    private static OpResult TooMuch => OpResult.Invalid($"Aynı anda en fazla {MaxPerUser} repo içe aktarılabilir. Biri bitince yeniden deneyin.");
+
+    private async Task<bool> IsTooMuchAsync(int ownerId) =>
+        await db.RepoImports.CountAsync(i => i.Error == null && db.Repositories.Any(r => r.Id == i.RepositoryId && r.OwnerId == ownerId)) >= MaxPerUser;
 
     private async Task<bool> IsEmptyAsync(string path) =>
         await git.RunAsync(["--git-dir", path, "for-each-ref", "--count=1"]) is { ExitCode: 0, Output: "" };

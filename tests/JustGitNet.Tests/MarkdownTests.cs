@@ -127,4 +127,48 @@ public class MarkdownTests
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"{watch.Elapsed}");
         Assert.True(html.Length < 64 * 1024 * 1024, $"{html.Length}");
     }
+
+    /// <summary>Marks that nothing closes: each of them would look for its end through the text that follows.</summary>
+    [Theory]
+    [InlineData("[")]
+    [InlineData("![")]
+    [InlineData("*a ")]
+    [InlineData("**a ")]
+    [InlineData("~~a ")]
+    [InlineData("_a ")]
+    [InlineData("`a ``b ")]
+    [InlineData("[`")]
+    [InlineData("<!--")]
+    [InlineData("<a ")]
+    [InlineData("[a](")]
+    public void Marks_without_an_end_cost_little(string piece)
+    {
+        var text = string.Concat(Enumerable.Repeat(piece, 256 * 1024 / piece.Length));
+        var best = TimeSpan.MaxValue;
+        for (var i = 0; i < 4; i++)
+        {
+            var watch = Stopwatch.StartNew();
+            Render(text);
+            best = watch.Elapsed < best ? watch.Elapsed : best;
+        }
+
+        Assert.True(best < TimeSpan.FromMilliseconds(150), $"{best.TotalMilliseconds} ms");
+    }
+
+    [Fact]
+    public void Spaces_in_brackets_cost_little()
+    {
+        var text = string.Concat(Enumerable.Repeat("[a](" + new string(' ', 990) + "x ", 256));
+        var watch = Stopwatch.StartNew();
+        Render(text);
+        Assert.True(watch.ElapsedMilliseconds < 150, $"{watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void A_long_text_keeps_its_marks()
+    {
+        var text = string.Concat(Enumerable.Repeat("Bir *vurgu*, **kalın**, `kod`, a * b, snake_case ve [bağ](https://example.com/a).\n", 3000));
+        var html = Render(text);
+        Assert.Equal((3000, 3000, 3000), (html.Split("<em>").Length - 1, html.Split("<code>").Length - 1, html.Split("<a href=").Length - 1));
+    }
 }

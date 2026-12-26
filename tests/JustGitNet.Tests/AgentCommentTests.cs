@@ -374,7 +374,13 @@ public sealed class AgentCommentTests(AppFixture app) : IClassFixture<AppFixture
         Assert.False(isError, opened);
         Assert.StartsWith("#2 is open: agent/dosya into main", opened);
         Assert.Contains("#2 is already open", (await CallAsync(token, "open_pull_request", Open("agent/dosya"))).Text);
-        Assert.Contains("must have commits", (await CallAsync(token, "open_pull_request", Open("main", "yeni"))).Text);
+
+        // Whatever branches its user has, those of others are not its own to offer.
+        Assert.Contains("must begin with agent/", (await CallAsync(token, "open_pull_request", Open("yeni"))).Text);
+        await git.DoAsync(work, "push", "-q", "origin", "origin/main:refs/heads/agent/ayni");
+        Assert.Contains("must have commits", (await CallAsync(token, "open_pull_request", Open("agent/ayni", "yeni"))).Text);
+        var whole = await TokenAsync(s.Owner, "elle", TokenRights.Write);
+        Assert.Contains("is already open", (await CallAsync(whole, "open_pull_request", Open("yeni"))).Text);
         Assert.Contains("read, and push to agent/ branches", (await CallAsync(token, "list_repositories", [])).Text);
 
         var page = await s.Web.GetTextAsync($"/{s.Name}/pulls/2");

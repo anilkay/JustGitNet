@@ -1,7 +1,10 @@
+using System.Collections.Concurrent;
+
 namespace JustGitNet.Outside;
 
 /// <summary>
 /// Work that no request waits for. Jobs with the same key run one after the other in the order they came, others side by side.
+/// A key is a kind and mostly a number: "import:3". Each kind has room of its own, so that slow servers which some jobs talk to hold up no others.
 /// Nothing is stored: what must survive a restart has to be written down by the job's owner.
 /// </summary>
 public sealed class JobQueue(IServiceScopeFactory scopes, ILogger<JobQueue> logger) : IHostedService, IDisposable
@@ -9,12 +12,13 @@ public sealed class JobQueue(IServiceScopeFactory scopes, ILogger<JobQueue> logg
     /// <summary>Returns null when it is done, or how long to wait before it runs again. Others with its key wait as well.</summary>
     public delegate Task<TimeSpan?> Job(IServiceProvider services, CancellationToken ct);
 
+    // Of each kind.
     private const int MaxAtOnce = 4;
     private const int MaxWaiting = 200;
 
     private readonly Dictionary<string, Queue<Job>> _waiting = [];
     private readonly HashSet<Task> _running = [];
-    private readonly SemaphoreSlim _room = new(MaxAtOnce);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _rooms = [];
     private readonly CancellationTokenSource _stop = new();
     private readonly Lock _lock = new();
 
@@ -100,6 +104,7 @@ public sealed class JobQueue(IServiceScopeFactory scopes, ILogger<JobQueue> logg
 
     private async Task WorkAsync(string key)
     {
+        var room = _rooms.GetOrAdd(key.Split(':')[0], _ => new SemaphoreSlim(MaxAtOnce));
         while (true)
         {
             Job job;
@@ -114,7 +119,7 @@ public sealed class JobQueue(IServiceScopeFactory scopes, ILogger<JobQueue> logg
 
             try
             {
-                while (await RunAsync(job) is { } pause)
+                while (await RunAsync(job, room) is { } pause)
                 {
                     await Task.Delay(pause, _stop.Token);
                 }
@@ -129,9 +134,9 @@ public sealed class JobQueue(IServiceScopeFactory scopes, ILogger<JobQueue> logg
         }
     }
 
-    private async Task<TimeSpan?> RunAsync(Job job)
+    private async Task<TimeSpan?> RunAsync(Job job, SemaphoreSlim room)
     {
-        await _room.WaitAsync(_stop.Token);
+        await room.WaitAsync(_stop.Token);
         try
         {
             await using var scope = scopes.CreateAsyncScope();
@@ -139,7 +144,7 @@ public sealed class JobQueue(IServiceScopeFactory scopes, ILogger<JobQueue> logg
         }
         finally
         {
-            _room.Release();
+            room.Release();
         }
     }
 }

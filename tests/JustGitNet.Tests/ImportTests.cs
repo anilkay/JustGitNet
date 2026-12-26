@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
+using JustGitNet.Git;
 using JustGitNet.Outside;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -168,6 +169,46 @@ public class ImportTests(OutsideFixture app) : IClassFixture<OutsideFixture>, IA
         release.SetResult();
         Assert.Null(await ImportAsync());
         Assert.False(Directory.Exists(app.PathOf(repo)));
+    }
+
+    [Fact]
+    public async Task One_user_runs_only_so_many_at_once()
+    {
+        await using var slow = await Receiver.StartAsync();
+        slow.Answer = (_, context) => Task.Delay(Timeout.Infinite, context.RequestAborted).ContinueWith(_ => { }, TaskScheduler.Default);
+        for (var i = 1; i <= ImportService.MaxPerUser; i++)
+        {
+            Assert.Equal(HttpStatusCode.Redirect, (await CreateAsync(slow.Url + "/a.git", $"kopya{i}")).StatusCode);
+        }
+
+        Assert.Contains($"Aynı anda en fazla {ImportService.MaxPerUser}", await WebClient.TextAsync(await CreateAsync(slow.Url + "/a.git", "fazla")));
+        Assert.False(await app.WithServiceAsync((AppDbContext db) => db.Repositories.AnyAsync(r => r.OwnerId == _user.Id && r.Name == "fazla")));
+
+        await app.AddRepoAsync(_user, "bos");
+        var second = await _web.PostAsync($"/{_user.Username}/bos", "Import", ("address", slow.Url + "/a.git"));
+        Assert.Contains("Aynı anda en fazla", await WebClient.TextAsync(second));
+    }
+
+    [Fact]
+    public async Task A_server_that_never_ends_is_left()
+    {
+        // A byte now and then is enough for git to go on waiting.
+        await using var slow = await Receiver.StartAsync();
+        slow.Answer = async (_, context) =>
+        {
+            context.Response.ContentType = "application/x-git-upload-pack-advertisement";
+            while (!context.RequestAborted.IsCancellationRequested)
+            {
+                await context.Response.WriteAsync(new string(' ', 1000));
+                await context.Response.Body.FlushAsync();
+                await Task.Delay(100);
+            }
+        };
+        var git = new RemoteGit(app.Services.GetRequiredService<GitRunner>(), app.Services.GetRequiredService<OutsideGuard>()) { TimeLimit = TimeSpan.FromSeconds(2) };
+        var result = await git.RunAsync(new RemoteRepo(new Uri(slow.Url + "/a.git"), "x", null), ["ls-remote", null]).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Equal("Karşı sunucu çok yavaş, bu yüzden bırakıldı.", RemoteGit.Explain(result.Error));
     }
 
     [Fact]

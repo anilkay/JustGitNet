@@ -167,8 +167,8 @@ public sealed class PullService(
     /// </summary>
     private async Task<PullDemand> JudgeAsync(Repository repo, PullRequest pull, BranchInfo source, int needed, string checks, CancellationToken ct)
     {
-        var writers = (await db.Users.Where(u => u.IsAdmin || u.Id == repo.OwnerId
-                || db.RepositoryAccess.Any(a => a.RepositoryId == repo.Id && a.UserId == u.Id && a.Level == AccessLevel.Write))
+        var writers = (await db.Users.Where(u => u.IsActive && (u.IsAdmin || u.Id == repo.OwnerId
+                || db.RepositoryAccess.Any(a => a.RepositoryId == repo.Id && a.UserId == u.Id && a.Level == AccessLevel.Write)))
             .Select(u => u.Id).ToListAsync(ct)).ToHashSet();
         var name = BranchPrefix + source.Name;
         var pusher = await db.PushedRefs.Where(r => r.Push.RepositoryId == repo.Id && r.RefName == name && r.NewId == source.Tip)

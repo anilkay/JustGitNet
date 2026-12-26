@@ -61,7 +61,7 @@ Releases with files or notes of their own are out of scope too; the interface li
 
 - Web: a cookie that is `HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS; 14 days, extended with use.
 - When a password changes or an account is deactivated, web sessions become invalid on their next request.
-- **[Decision]** After 5 failed attempts within 15 minutes for the same username and IP pair, `429` is returned for 15 minutes. The counter lives in memory and resets on restart. It covers the web login only.
+- **[Decision]** After 5 failed attempts within 15 minutes for the same username and IP pair, `429` is returned for 15 minutes. So it is after 100 failures for a username from everywhere, and after 50 from one address with any username, since addresses can be many or, behind a proxy on a private network, made up. These two do not hold for the address from where that user logged in last; otherwise anybody could lock anybody out. The counters live in memory and reset on restart. They cover the web login only.
 - The error message does not reveal whether the username or the password was wrong, or that the account is deactivated.
 
 ### Access tokens
@@ -131,7 +131,7 @@ A rule is a branch name or pattern plus the list of users who may push to the ma
 - The list of a rule does not limit the repository owner and admins.
 - A rule can demand a pull request with 0 to 5 approvals. A matching branch then changes only by merging a pull request on the web: every push that updates, rewrites or deletes it is refused, and so is undoing. Creating it by a push stays possible, for otherwise there would be nothing to open a pull request into. Those listed in the rule may merge.
 - **[Decision]** This demand holds for the owner and admins too. They can take it out of the rule, which the log of changes then shows.
-- **[Decision]** An approval counts if it is of the source's current commit, by somebody who has write access now, and not by whoever pushed that commit; the author cannot approve anyway. A request for changes by somebody with write access holds the merge up until the same person approves.
+- **[Decision]** An approval counts if it is of the source's current commit, by somebody who has write access now and whose account is active, and not by whoever pushed that commit; the author cannot approve anyway. A request for changes by somebody with write access holds the merge up until the same person approves.
 - Such a rule can also name up to 10 checks (section 6.4). Each must have the state `success` on the source's current commit before the merge. The settings page offers the names that have been reported. The page of the pull request names everything that is missing at once.
 - **[Decision]** The results come from anybody with a token that may write. They guard against mistakes, not against somebody who has write access and cheats.
 - **[Decision]** A pattern is either an exact name or has a single `*` at the end (`release/*`, `*`). When several rules match, the exact name wins, then the longest pattern. For example, if the `*` rule is empty and the `dev` rule lists Ali, Ali can push only to `dev`.
@@ -284,7 +284,7 @@ A repository can begin with the content of one on another git server, given its 
 - It happens in the background; the page says so and shows the result. Meanwhile pushes to that repository get `409`. If it fails, the repository stays empty and the page has a form to try again.
 - The token goes to git through its environment, not as an argument, and is never stored. If the server stops during an import, the user has to begin again.
 - The rules of section 6.3 hold for git too: it is given the checked address, follows no redirects and speaks nothing but HTTP(S).
-- An import that grows beyond the maximum push size is given up, and so is a connection that stays nearly silent for a minute.
+- An import that grows beyond the maximum push size is given up, and so is a connection that stays nearly silent for a minute, and one that takes longer than three hours. At most two imports into the repositories of one user run at the same time. Imports, syncs and messages to webhooks do not wait for one another.
 - **[Decision]** It is a copy and not a link: what changes on the other server later does not come along, unless a sync is set up (6.6). The imported commits are not in the list of pushes and are not checked for secrets.
 
 ### 6.6 Sync
@@ -658,7 +658,7 @@ Tests connect a real `git` client to the running application.
 54. A build server can save a result with a token that may write to the repository, and with no other. It appears with the commit and with its pull request, and text and links in it cannot run anything in a browser.
 55. An agent with a token that may only comment can write about a pull request and suggest a fix, and by no means changes a file, a branch or a review. With a token that may only read it cannot write anything.
 56. An applied suggestion changes exactly its lines, also after other commits have moved them, and is never applied to lines that say something else by now. Only those who may push to the source can apply it.
-57. An agent's token pushes to `agent/...` and opens a pull request from there. It changes no other branch and no tag, not even those its user may push to, and cannot skip the check for secrets.
+57. An agent's token pushes to `agent/...` and opens pull requests from there only. It changes no other branch and no tag, not even those its user may push to, and cannot skip the check for secrets.
 58. Whoever is asked to review a pull request, or called by name in it, finds it on the home page, and no longer once they have answered or looked. Nobody is told of a pull request they cannot read.
 59. If a rule names checks, nothing is merged before each of them has passed on the last commit, whoever merges.
 60. A file saved on its page differs from the one before in the changed lines only, whatever its line ends are. A change that came in between is kept.

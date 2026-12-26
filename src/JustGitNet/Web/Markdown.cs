@@ -21,6 +21,10 @@ public sealed partial class Markdown
     private const int MaxSpan = 1000;
     private const int MaxColumns = 50;
 
+    // For looking ahead, from all marks of a text together. What people write needs a small part of it; when it is used up, marks are plain text.
+    private const int BaseSteps = 500_000;
+    private const int StepsPerCharacter = 10;
+
     private static readonly HtmlEncoder Encoder = HtmlEncoder.Create(UnicodeRanges.All);
 
     private static string Encode(string text) => Encoder.Encode(text).Replace("&#xA;", "\n");
@@ -31,6 +35,7 @@ public sealed partial class Markdown
     private readonly Dictionary<string, string> _references = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _ids = [];
     private readonly Func<string, bool>? _isUser;
+    private int _steps;
 
     private Markdown(Func<string, string?> link, Func<string, string?> image, Func<string, bool>? isUser)
     {
@@ -46,7 +51,7 @@ public sealed partial class Markdown
     /// <param name="isUser">Whether there is such a user, whose name stands out where it follows an "@".</param>
     public static string ToHtml(string text, Func<string, string?> link, Func<string, string?> image, Func<string, bool>? isUser = null)
     {
-        var markdown = new Markdown(link, image, isUser);
+        var markdown = new Markdown(link, image, isUser) { _steps = BaseSteps + (int)Math.Min(StepsPerCharacter * (long)text.Length, int.MaxValue / 2) };
         var lines = text.ReplaceLineEndings("\n").Split('\n').Select(ExpandIndent).ToList();
         markdown.CollectReferences(lines);
         markdown.WriteBlocks(lines, depth: 0, isTight: false);
@@ -565,10 +570,28 @@ public sealed partial class Markdown
             return end - at;
         }
 
-        private static int FindCodeEnd(string s, int at, int marks)
+        /// <summary>How far to look for an end, which counts whether there is one or not. Nowhere if there was too much of it.</summary>
+        private int LimitFor(string s, int start)
         {
-            var limit = Math.Min(s.Length, at + marks + MaxSpan);
-            for (var i = at + marks; i < limit;)
+            if (owner._steps <= 0)
+            {
+                return start;
+            }
+
+            return Math.Min(s.Length, start + MaxSpan);
+        }
+
+        private int FindCodeEnd(string s, int at, int marks)
+        {
+            var (start, limit) = (at + marks, LimitFor(s, at + marks));
+            var end = FindCodeEnd(s, start, limit, marks);
+            owner._steps -= marks + (end < 0 ? limit : end) - start;
+            return end;
+        }
+
+        private static int FindCodeEnd(string s, int start, int limit, int marks)
+        {
+            for (var i = start; i < limit;)
             {
                 if (s[i] != '`')
                 {
@@ -593,7 +616,7 @@ public sealed partial class Markdown
         {
             var close = -1;
             var open = 0;
-            var limit = Math.Min(s.Length, at + MaxSpan);
+            var limit = LimitFor(s, at);
             for (var i = at; i < limit && close < 0; i++)
             {
                 switch (s[i])
@@ -613,6 +636,7 @@ public sealed partial class Markdown
                 }
             }
 
+            owner._steps -= (close < 0 ? limit : close) - at;
             if (close < 0)
             {
                 return null;
@@ -636,11 +660,14 @@ public sealed partial class Markdown
         private static string Unescape(string address) => WebUtility.HtmlDecode(EscapePattern().Replace(address, "$1"));
 
         /// <summary>What is between the angle brackets: a tag, a comment or an address.</summary>
-        private static (string Content, int End)? ReadTag(string s, int at)
+        private (string Content, int End)? ReadTag(string s, int at)
         {
             if (string.CompareOrdinal(s, at, "<!--", 0, 4) == 0)
             {
-                return s.IndexOf("-->", at, Math.Min(s.Length - at, MaxSpan), StringComparison.Ordinal) is var end and > 0 ? ("", end + 3) : null;
+                var limit = LimitFor(s, at);
+                var end = s.IndexOf("-->", at, limit - at, StringComparison.Ordinal);
+                owner._steps -= (end < 0 ? limit : end) - at;
+                return end > 0 ? ("", end + 3) : null;
             }
 
             var match = AngledPattern().Match(s, at, Math.Min(s.Length - at, MaxSpan));
@@ -682,8 +709,16 @@ public sealed partial class Markdown
             return end - at > "https://".Length ? s[at..end] : null;
         }
 
-        private static (string Tag, int Start, int End, int Stop)? ReadEmphasis(string s, int at, int run)
+        private (string Tag, int Start, int End, int Stop)? ReadEmphasis(string s, int at, int run)
         {
+            var found = FindEmphasis(s, at, run, out var looked);
+            owner._steps -= looked;
+            return found;
+        }
+
+        private (string Tag, int Start, int End, int Stop)? FindEmphasis(string s, int at, int run, out int looked)
+        {
+            looked = 0;
             var mark = s[at];
             var length = Math.Min(run, 2);
             var start = at + length;
@@ -692,9 +727,10 @@ public sealed partial class Markdown
                 return null;
             }
 
-            var limit = Math.Min(s.Length, start + MaxSpan);
+            var limit = LimitFor(s, start);
             for (var i = start; i < limit; i++)
             {
+                looked = i - start;
                 if (s[i] == '\\')
                 {
                     i++;
@@ -741,7 +777,7 @@ public sealed partial class Markdown
     private static partial Regex TagPattern();
 
     /// <summary>"(address)" or "(address "title")"; an address may contain one pair of brackets.</summary>
-    [GeneratedRegex(@"\G\(\s*(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\([^\s()]*\))*))(?:\s+(?:""[^""]*""|'[^']*'|\([^()]*\)))?\s*\)")]
+    [GeneratedRegex(@"\G\((?>\s*)(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\([^\s()]*\))*))(?:(?>\s+)(?:""[^""]*""|'[^']*'|\([^()]*\)))?(?>\s*)\)")]
     private static partial Regex AddressPattern();
 
     [GeneratedRegex(@"\\([\p{P}\p{S}])", RegexOptions.NonBacktracking)]

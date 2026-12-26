@@ -130,6 +130,20 @@ public sealed class PullDemandTests(AppFixture app) : IClassFixture<AppFixture>
     }
 
     [Fact]
+    public async Task Does_not_count_the_approval_of_who_is_gone()
+    {
+        using var s = await PrepareAsync("ayrilan", "1");
+        using var writer = await JoinAsync(s, "ayrilanyazar", AccessLevel.Write);
+        await s.SayAsync(writer, "Approved");
+        Assert.Contains("Gereken 1 onay var.", await s.ReadAsync());
+
+        var id = await app.WithServiceAsync((AppDbContext db) => db.Users.Where(u => u.Username == "ayrilanyazar").Select(u => u.Id).SingleAsync());
+        await app.WithServiceAsync((AccountService accounts) => accounts.SetActiveAsync(id, false));
+        Assert.Contains("Merge için 1 onay gerekiyor, henüz yok.", await s.ReadAsync());
+        Assert.Equal(HttpStatusCode.OK, (await s.MergeAsync()).StatusCode);
+    }
+
+    [Fact]
     public async Task The_rule_takes_only_what_it_offers_and_can_be_lifted()
     {
         using var s = await PrepareAsync("kuralgeri", "5");

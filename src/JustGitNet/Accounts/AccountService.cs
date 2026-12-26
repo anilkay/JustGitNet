@@ -57,7 +57,7 @@ public sealed class AccountService(
             return Failed;
         }
 
-        throttle.Reset(username, ip);
+        throttle.RecordSuccess(username, ip);
         return new LoginResult(LoginStatus.Success, user);
     }
 

@@ -88,7 +88,7 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             (tools, call) => tools.ReadPullRequestAsync(call), Repository, PullNumber,
             new("path", "Show the changes of this file only.")),
         new("open_pull_request", "Open a pull request", "Asks for the merge of one branch into another. Push the source first, with git and this same token as the password. "
-            + $"A token for agents pushes only to branches that begin with {AccessToken.AgentBranches}. A person reviews and merges it. Later pushes to the source appear in it by themselves.",
+            + $"A token for agents pushes only to branches that begin with {AccessToken.AgentBranches}, and opens pull requests only from there. A person reviews and merges it. Later pushes to the source appear in it by themselves.",
             (tools, call) => tools.OpenPullRequestAsync(call), Repository,
             new("source", "The branch with the changes.", IsRequired: true),
             new("title", "What it does, in one line. Write in the language of the repository.", IsRequired: true),
@@ -605,6 +605,11 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         if (!PullService.CanTalk(access))
         {
             throw new Refusal("This repository is archived. Nothing can be written there.");
+        }
+
+        if (call.Login.Rights == TokenRights.Agent && !call.Text("source")!.StartsWith(AccessToken.AgentBranches, StringComparison.Ordinal))
+        {
+            throw new Refusal($"With a token for agents, source must begin with {AccessToken.AgentBranches}. Push your work to such a branch first.");
         }
 
         var branches = await reader.ListBranchesAsync(path, call.Ct);

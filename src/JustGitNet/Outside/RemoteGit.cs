@@ -33,6 +33,11 @@ public sealed record RemoteRepo(Uri Address, string? Username, string? Token)
 /// <summary>Runs git commands that talk to another server, which may be anyone's.</summary>
 public sealed class RemoteGit(GitRunner git, OutsideGuard guard)
 {
+    /// <summary>For the whole of a command. A server that sends a little now and then would never be too slow for git.</summary>
+    public TimeSpan TimeLimit { get; init; } = TimeSpan.FromHours(3);
+
+    private const string TooSlow = "The time limit was reached.";
+
     /// <summary>The address goes where the arguments have a null.</summary>
     public async Task<GitResult> RunAsync(RemoteRepo remote, IReadOnlyList<string?> args, CancellationToken ct = default)
     {
@@ -74,14 +79,24 @@ public sealed class RemoteGit(GitRunner git, OutsideGuard guard)
             environment[$"GIT_CONFIG_VALUE_{index}"] = value;
         }
 
-        return await git.RunAsync([.. args.Select(arg => arg ?? address.AbsoluteUri)], ct, environment: environment);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeLimit);
+        try
+        {
+            return await git.RunAsync([.. args.Select(arg => arg ?? address.AbsoluteUri)], limit.Token, environment: environment);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new GitResult(-1, "", TooSlow);
+        }
     }
 
     /// <summary>What to tell the user. git's own words stay in the log: they are English and full of addresses.</summary>
     public static string Explain(string error)
     {
         bool Has(params string[] texts) => texts.Any(text => error.Contains(text, StringComparison.OrdinalIgnoreCase));
-        return Has("redirect", "error: 30") ? "Adres başka yere yönlendiriyor. Tarayıcıda açıp son adresi yazın."
+        return Has(TooSlow) ? "Karşı sunucu çok yavaş, bu yüzden bırakıldı."
+            : Has("redirect", "error: 30") ? "Adres başka yere yönlendiriyor. Tarayıcıda açıp son adresi yazın."
             : Has("could not read Username", "could not read Password", "Authentication failed", "error: 401", "error: 403", "error: 404", "not found") ? "Repo bulunamadı ya da bu token ile açılmıyor."
             : Has("SSL", "certificate") ? "Karşı sunucuyla güvenli bağlantı kurulamadı (sertifika)."
             : Has("Could not resolve", "Failed to connect", "Could not connect", "Connection refused", "timed out", "too slow", "Connection reset") ? "Karşı sunucuya bağlanılamadı."
