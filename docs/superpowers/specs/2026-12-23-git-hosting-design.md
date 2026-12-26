@@ -225,7 +225,9 @@ Git's "smart HTTP" protocol:
 
 - Served are revision 2026-07-28, where every request says its version, and 2025-11-25 and 2025-06-18, which begin with `initialize`. For 2026-07-28 the headers must say the same as the body.
 - The client sends an access token as `Authorization: Bearer`. It opens the same repositories as in git; others look like missing ones. The web session is not accepted. A request with an `Origin` other than the server's own gets `403`.
-- The tools for reading are `list_repositories`, `list_branches`, `list_tags`, `list_files`, `read_file`, `search_code`, `list_commits`, `show_commit`, `find_line_origins`, `list_pull_requests` and `read_pull_request`. Those for writing are `comment_on_pull_request`, `comment_on_line`, `suggest_fix` and `answer_comment`, which need a token that may at least comment, and `open_pull_request`, which needs one of an agent or one that may write.
+- The tools for reading are `list_repositories`, `list_branches`, `list_tags`, `list_files`, `read_file`, `search_code`, `list_commits`, `show_commit`, `find_line_origins`, `list_pull_requests`, `read_pull_request` and `read_guide`. Those for writing are `comment_on_pull_request`, `comment_on_line`, `suggest_fix` and `answer_comment`, which need a token that may at least comment, and `open_pull_request`, which needs one of an agent or one that may write.
+- The server also teaches how to work here: reviewing a pull request, doing a task and opening one, and answering a review. **[Decision]** There is one text (`AgentGuide`) and three ways to it: the tool `read_guide`, which works in every client and which the server's instructions name; the prompts `review_pull_request`, `do_task` and `answer_review`, which clients offer as commands; and a skill at `GET /mcp/SKILL.md`. The skill has the server's address in it and is served without a login, since it says nothing that this document does not.
+- The arguments of a prompt end up in what the user seems to say, so only a repository's name and a number are accepted. The task itself is told in the conversation.
 - An agent works on a branch `agent/...` that it pushes with git, and opens a pull request from it, with reviewers if it likes. The pull request belongs to the token's user, waits on that user's home page until looked at, and shows the token's name.
 - **[Decision]** Over MCP an agent can say something, but change no file or branch. Changes go through git, where the branch rules, the force check and the record of pushes are, or through a person who applies a suggestion (section 5.3). An agent cannot approve, ask for changes, merge, delete or mark as done.
 - A comment of an agent belongs to the token's user, who can delete it, and is shown under the token's name with the mark "agent". It does not count as a look of the user at the pull request. Agents can write 200 on one pull request, of the 1,000 there can be.
@@ -657,6 +659,7 @@ Tests connect a real `git` client to the running application.
 59. If a rule names checks, nothing is merged before each of them has passed on the last commit, whoever merges.
 60. A file saved on its page differs from the one before in the changed lines only, whatever its line ends are. A change that came in between is kept.
 61. The conflicts of a pull request solved on its page give the files a merge with the same answers in git would give. The target does not change, and only those who may push to the source can do it.
+62. An agent learns how to work here without anything installed. The tool, the prompts and the downloaded skill say the same, name only tools that exist, and a prompt accepts nothing but a repository and a number.
 
 ## 11. Left to the developer
 

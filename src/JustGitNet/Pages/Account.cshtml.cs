@@ -16,6 +16,8 @@ public sealed class AccountModel(
 {
     public string McpUrl => options.Value.AddressFor(Request) + McpEndpoints.Path;
 
+    public string SkillUrl => options.Value.AddressFor(Request) + McpEndpoints.SkillPath;
+
     [BindProperty]
     public string? Current { get; set; }
 

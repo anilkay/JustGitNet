@@ -52,6 +52,9 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
     [
         new("list_repositories", "List repositories", "Lists the repositories this token may read, with your access and the time of the last push. Start here.",
             (tools, call) => tools.ListRepositoriesAsync(call)),
+        new("read_guide", "Read how to work here", "Explains step by step how to review a pull request, how to do a task and open one, and how to answer a review. Read the part you need once, before you begin.",
+            (_, call) => Task.FromResult(AgentGuide.Read(call.Text("topic")) ?? throw new Refusal($"topic must be one of {AgentGuide.TopicNames}, or left out for all.")),
+            new Argument("topic", $"One of {AgentGuide.TopicNames}. Everything if left out.")),
         new("list_branches", "List branches", "Lists the branches of a repository with their last commit, the default branch first.",
             (tools, call) => tools.ListBranchesAsync(call), Repository),
         new("list_tags", "List tags", "Lists the tags of a repository, newest first, with the commit each marks and its message. Tags often mark releases. Use the commit id as ref.",

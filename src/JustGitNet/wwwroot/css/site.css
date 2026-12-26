@@ -470,6 +470,9 @@ form > .people { margin-top: 1rem; }
 /* Numbers of a repository */
 .numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 1rem; margin: 0; }
 .numbers > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+#agents h3 { margin-top: 1.5rem; }
+.commands dt { overflow-wrap: anywhere; }
+.commands dd { margin: 0 0 .75rem; color: var(--muted); }
 .numbers dt { color: var(--muted); font-size: .9375rem; }
 .numbers dd { margin: 0; font: 700 1.75rem/1.2 var(--sign-font); }
 .part-0 { --part: light-dark(#257de0, #338ced); }

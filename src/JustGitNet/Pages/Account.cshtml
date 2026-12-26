@@ -97,6 +97,24 @@
     <p>Claude Code için, <code>TOKEN</code> yerine yukarıda açtığınız token'ı yazın:</p>
     <pre><code>claude mcp add --transport http justgitnet @Model.McpUrl --header "Authorization: Bearer TOKEN"</code></pre>
     <p>Sonra ona, örneğin, "3 numaralı PR'ı incele, sorunları satırlarına yaz ve düzeltme öner" diyebilirsiniz. "Agent" izinli bir token ile şunu da: "README'deki yazım hatalarını düzelt, agent/yazim branch'ine push'la ve PR aç".</p>
+    <h3>Hazır komutlar</h3>
+    <p>Bağlanan agent nasıl çalışacağını sunucudan okur, bir şey kurmanız gerekmez. İşi komutla da başlatabilirsiniz:</p>
+    <dl class="commands">
+        <dt><code>/mcp__justgitnet__review_pull_request sahip/repo 3</code></dt>
+        <dd>PR'ı inceler, sorunları satırlarına yazar, düzeltme önerir.</dd>
+        <dt><code>/mcp__justgitnet__do_task sahip/repo</code></dt>
+        <dd>Anlattığınız işi kendi branch'inde yapar ve PR açar.</dd>
+        <dt><code>/mcp__justgitnet__answer_review sahip/repo 3</code></dt>
+        <dd>PR'ına gelen yorumları ele alır, düzeltir ve yanıtlar.</dd>
+    </dl>
+    <h3>Skill</h3>
+    <p>Skill, aynı bilgiyi agent'ın her oturumda elinin altında tutar. Tek komutla kurulur:</p>
+    @{ var install = $"curl -fsS --create-dirs -o \"$HOME/.claude/skills/justgitnet/SKILL.md\" {Model.SkillUrl}"; }
+    <div class="clone">
+        <code>@install</code>
+        <button type="button" class="secondary small js-only" data-copy="@install" aria-label="Kurulum komutunu kopyala">Kopyala</button>
+    </div>
+    <p>Ya da <a href="@JustGitNet.Mcp.McpEndpoints.SkillPath" download="SKILL.md">SKILL.md dosyasını indirin</a>. Repoya <code>.claude/skills/justgitnet/SKILL.md</code> olarak eklerseniz orada çalışan herkesin agent'ı görür.</p>
     <p class="hint">Agent'a ayrı bir token açın: yalnızca inceleyecekse "Okuma ve yorum", kod da yazacaksa "Agent". Token'ın adı yorumlarda agent'ın adı olur, örneğin claude-code. Onu tek bir repoyla sınırlayın. Aynı token git'te şifre yerine geçer. "Okuma ve yazma" izni vermeyin: onunla sizin push yapabildiğiniz her branch'e push yapar.</p>
 </section>
 <div class="card">

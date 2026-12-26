@@ -311,6 +311,31 @@ An agent can also do a whole task: it pushes a branch with git and opens a pull 
 home page. For this, create a token with the right **Agent**. It pushes only to branches whose names begin with `agent/`, whatever
 you yourself may do, and cannot skip the check for keys and passwords.
 
+### Teaching the agent
+
+The server explains to agents how to review a pull request, how to do a task and open one, and how to answer a review: in which
+order, how to weigh a finding, when to suggest a fix. There are three ways to it, all with the same text:
+
+- **Nothing to install.** Every connected agent is told to call the tool `read_guide` before such work.
+- **Commands.** Clients that support MCP prompts offer them. In Claude Code:
+
+  ```
+  /mcp__justgitnet__review_pull_request alice/website 3
+  /mcp__justgitnet__do_task alice/website
+  /mcp__justgitnet__answer_review alice/website 3
+  ```
+
+- **A skill**, which the agent finds by itself whenever a task fits. Your server writes its own address into it:
+
+  ```
+  curl -fsS --create-dirs -o "$HOME/.claude/skills/justgitnet/SKILL.md" https://git.example.com/mcp/SKILL.md
+  ```
+
+  Put it into a repository as `.claude/skills/justgitnet/SKILL.md` and everybody's agent has it there. It holds no secret and
+  can be fetched without a login. It is a copy: fetch it again after an update of the server.
+
+### What an agent may do
+
 | Right of the token | Read | Comment, suggest | Push to `agent/...`, open pull requests | Push everywhere you may |
 |---|:-:|:-:|:-:|:-:|
 | Only reading | ✓ | | | |
