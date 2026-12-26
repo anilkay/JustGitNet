@@ -49,7 +49,13 @@ public sealed record PushCommands(IReadOnlyList<RefCommand> Commands, IReadOnlyL
                 commands.Add(ParseCommand(end < 0 ? line : line[..end]));
                 if (end >= 0)
                 {
-                    var capabilities = line[(end + 1)..].Split(' ', '\n');
+                    // git reads no further than a second NUL, and takes "atomic=x" for "atomic".
+                    if (line.AsSpan(end + 1).ContainsAnyInRange('\0', '\u001f'))
+                    {
+                        throw new InvalidDataException("The list of capabilities is not valid.");
+                    }
+
+                    var capabilities = line[(end + 1)..].Split(' ').Select(capability => capability.Split('=')[0]).ToHashSet(StringComparer.Ordinal);
                     sideBand |= capabilities.Contains("side-band-64k");
                     atomic |= capabilities.Contains("atomic");
                     hasOptions |= capabilities.Contains("push-options");
@@ -111,8 +117,20 @@ public sealed record PushCommands(IReadOnlyList<RefCommand> Commands, IReadOnlyL
         return command.OldId.All(char.IsAsciiHexDigit)
             && command.NewId.All(char.IsAsciiHexDigit)
             && command.RefName.Length <= MaxRefNameLength
-            && !command.RefName.Any(char.IsControl)
+            && IsRefName(command.RefName)
                 ? command
                 : throw new InvalidDataException("An id or a ref name is not valid.");
     }
+
+    /// <summary>
+    /// What git takes for the name of a ref. Others would be refused by git too, but only after they have become a setting:
+    /// there, a "!" in front takes back the rule for the name that follows.
+    /// </summary>
+    private static bool IsRefName(string name) =>
+        name.StartsWith("refs/", StringComparison.Ordinal)
+        && !name.Any(c => char.IsControl(c) || c is ' ' or '~' or '^' or ':' or '?' or '*' or '[' or '\\')
+        && !name.Contains("..", StringComparison.Ordinal)
+        && !name.Contains("@{", StringComparison.Ordinal)
+        && !name.EndsWith('.')
+        && name.Split('/').All(part => part.Length > 0 && part[0] != '.' && !part.EndsWith(".lock", StringComparison.Ordinal));
 }

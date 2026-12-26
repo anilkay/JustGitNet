@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using JustGitNet.Accounts;
 using JustGitNet.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -162,7 +163,7 @@ public class BranchRuleGitTests(AppFixture app) : IClassFixture<AppFixture>, IDi
         Assert.True(await PushAsync(ali, "main:dev"));
         var before = await BranchesAsync(ali);
 
-        foreach (var name in new[] { "refs/heads/main", "refs/heads/MAIN", "refs/Heads/main", "REFS/HEADS/main" })
+        foreach (var name in new[] { "refs/heads/main", "refs/heads/MAIN", "refs/Heads/main" })
         {
             var answer = await PostPushAsync(ali.User, repo, before["main"], before["dev"], name);
             Assert.Contains("ng " + name, answer);
@@ -172,6 +173,35 @@ public class BranchRuleGitTests(AppFixture app) : IClassFixture<AppFixture>, IDi
         // The same request from someone who may push shows that it was well formed.
         Assert.Contains("ok refs/heads/main", await PostPushAsync(owner.User, repo, before["main"], before["dev"], "refs/heads/main"));
         Assert.Equal(before["dev"], (await BranchesAsync(ali))["main"]);
+    }
+
+    // git takes a "!" before a name as "this one after all", and stops at a NUL where a careless reader goes on.
+    [Theory]
+    [InlineData("report-status", "!refs/heads/main")]
+    [InlineData("report-status", "^refs/heads/main")]
+    [InlineData("report-status\0 atomic", "!refs/heads/main")]
+    [InlineData("report-status\0 atomic", "refs/heads/dev")]
+    [InlineData("report-status atomic", "!refs/heads/main")]
+    public async Task A_second_command_does_not_take_a_rule_back(string capabilities, string second)
+    {
+        var (repo, owner, ali) = await NewWorldAsync();
+        var first = (await BranchesAsync(ali))["main"];
+        await owner.Git.CommitAsync(owner.Work, "a.txt", "2", "ikinci");
+        Assert.True(await PushAsync(owner, "main", "main:dev"));
+        await app.AddRuleAsync(repo, "main");
+        var before = await BranchesAsync(ali);
+
+        // Both one who may write and an agent of the owner try to move main back.
+        var agent = await app.WithServiceAsync(async (AccessTokenService tokens) => (await tokens.CreateAsync(owner.User, "agent", null, TokenRights.Agent)).Token!);
+        foreach (var token in new[] { app.TokenOf(ali.User.Username), agent })
+        {
+            var user = token == agent ? owner.User : ali.User;
+            var list = Packet($"{before["main"]} {first} refs/heads/main\0{capabilities}") + Packet($"{before["dev"]} {first} {second}") + "0000";
+            var answer = await PostAsync(user, repo, new ByteArrayContent([.. Encoding.UTF8.GetBytes(list), .. EmptyPack()]), token);
+
+            Assert.Equal(before["main"], (await BranchesAsync(ali))["main"]);
+            Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
+        }
     }
 
     [Fact]
@@ -292,14 +322,20 @@ public class BranchRuleGitTests(AppFixture app) : IClassFixture<AppFixture>, IDi
         return await response.Content.ReadAsStringAsync();
     }
 
+    private static byte[] EmptyPack()
+    {
+        byte[] pack = [.. "PACK"u8, 0, 0, 0, 2, 0, 0, 0, 0];
+        return [.. pack, .. SHA1.HashData(pack)];
+    }
+
     private Task<HttpResponseMessage> PostAsync(User user, Repository repo, byte[] body) =>
         PostAsync(user, repo, new ByteArrayContent(body));
 
-    private async Task<HttpResponseMessage> PostAsync(User user, Repository repo, HttpContent content)
+    private async Task<HttpResponseMessage> PostAsync(User user, Repository repo, HttpContent content, string? token = null)
     {
         using var http = new HttpClient { BaseAddress = app.BaseAddress };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-            "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user.Username}:{app.TokenOf(user.Username)}")));
+            "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user.Username}:{token ?? app.TokenOf(user.Username)}")));
         return await http.PostAsync($"/{repo.Owner.Username}/{repo.Name}.git/git-receive-pack", content);
     }
 }

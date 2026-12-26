@@ -82,10 +82,54 @@ public class PushCommandsTests
         Packet($"{A} {B} refs/heads/main\n\0report-status") + "0000",
         Packet($"{A} {B} refs/heads/\u001b[31m") + "0000",
         Packet($"push-cert\0report-status") + "0000",
+
+        // git stops reading at the second NUL.
+        Packet($"{A} {B} refs/heads/main\0report-status\0 atomic") + "0000",
+        Packet($"{A} {B} refs/heads/main\0report-status\tatomic") + "0000",
     ];
 
     [Theory, MemberData(nameof(Malformed))]
     public Task Refuses_malformed_input(string text) => Assert.ThrowsAsync<InvalidDataException>(() => Read(text));
+
+    // The first two would take back a rule about what a push may not touch.
+    [Theory]
+    [InlineData("!refs/heads/main")]
+    [InlineData("^refs/heads/main")]
+    [InlineData("!^refs/heads/main")]
+    [InlineData("HEAD")]
+    [InlineData("REFS/heads/main")]
+    [InlineData("refs/")]
+    [InlineData("refs/heads/")]
+    [InlineData("refs//heads/main")]
+    [InlineData("refs/heads//main")]
+    [InlineData("refs/heads/a..b")]
+    [InlineData("refs/heads/../main")]
+    [InlineData("refs/heads/.a")]
+    [InlineData("refs/heads/a.")]
+    [InlineData("refs/heads/a.lock")]
+    [InlineData("refs/heads/a.lock/b")]
+    [InlineData("refs/heads/a@{b")]
+    [InlineData("refs/heads/a b")]
+    [InlineData("refs/heads/a~b")]
+    [InlineData("refs/heads/a^b")]
+    [InlineData("refs/heads/a:b")]
+    [InlineData("refs/heads/a?b")]
+    [InlineData("refs/heads/a*b")]
+    [InlineData("refs/heads/a[b")]
+    [InlineData("refs/heads/a\\b")]
+    public Task Refuses_names_that_git_has_no_ref_for(string name) =>
+        Assert.ThrowsAsync<InvalidDataException>(() => Read(Packet($"{A} {B} refs/heads/dev\0report-status") + Packet($"{A} {B} {name}") + "0000"));
+
+    [Theory]
+    [InlineData("refs/heads/!acil")]
+    [InlineData("refs/heads/a@b")]
+    [InlineData("refs/heads/@")]
+    [InlineData("refs/heads/a.b/c-d_e")]
+    [InlineData("refs/heads/özellik/şifre")]
+    [InlineData("refs/tags/v1.0")]
+    [InlineData("refs/stash")]
+    public async Task Takes_every_name_that_git_takes(string name) =>
+        Assert.Equal(name, Assert.Single((await Read(Packet($"{A} {B} {name}\0report-status") + "0000")).Commands).RefName);
 
     [Fact]
     public Task Refuses_names_that_are_not_utf8()
