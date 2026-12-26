@@ -17,13 +17,30 @@ public sealed record PullReview(User User, bool IsApproval, string CommitId, boo
 
 /// <summary>What a branch rule asks of a pull request into such a branch, and what there is of it.</summary>
 /// <param name="Against">Those whose last word is that something must change. Until they approve, it cannot be merged.</param>
-public sealed record PullDemand(int Needed, int Given, IReadOnlyList<string> Against)
+/// <param name="Checks">What must have passed on the last commit, and what came of it: null if nothing is known yet.</param>
+public sealed record PullDemand(int Needed, int Given, IReadOnlyList<string> Against, IReadOnlyList<(string Name, CheckState? State)> Checks)
 {
-    public bool IsMet => Given >= Needed && Against.Count == 0;
+    private bool IsApproved => Given >= Needed && Against.Count == 0;
+
+    public bool IsMet => IsApproved && Checks.All(c => c.State == CheckState.Success);
+
+    /// <summary>Whether there is anything to say about it.</summary>
+    public bool IsWorthTelling => Needed > 0 || Checks.Count > 0 || !IsMet;
+
+    /// <summary>What there is, once it is met.</summary>
+    public string Praise => (Needed, Checks.Count) switch
+    {
+        ( > 0, 0) => $"Gereken {Needed} onay var.",
+        (0, _) => "Gereken kontroller geçti.",
+        _ => $"Gereken {Needed} onay var, kontroller de geçti.",
+    };
 
     public string Problem => Against.Count > 0
         ? $"{string.Join(", ", Against)} değişiklik istedi. Yeni hâlini onaylayınca merge edilebilir."
+        : IsApproved ? $"Merge için şu kontrollerin geçmesi gerekiyor: {string.Join(", ", Checks.Where(c => c.State != CheckState.Success).Select(c => $"{c.Name} ({NameOf(c.State)})"))}."
         : $"Merge için {Needed} onay gerekiyor, {(Given == 0 ? "henüz yok" : $"şimdilik {Given} tane var")}.";
+
+    private static string NameOf(CheckState? state) => state switch { CheckState.Failure => "başarısız", CheckState.Pending => "sürüyor", _ => "sonuç gelmedi" };
 }
 
 /// <summary>Other lines for those from the first one to the one a comment is on. The numbers are those of the page.</summary>
@@ -130,14 +147,14 @@ public sealed class PullService(
         var rights = await access.BranchRightsAsync(user, repo, ct);
         var target = rights(pull.Target);
         return (target.CanMerge, source is { IsDefault: false } && rights(pull.Source) is { CanPush: true, CanForce: true }, source is not null && rights(pull.Source).CanPush,
-            source is not null && target.Approvals is { } needed ? await JudgeAsync(repo.Repo, pull, source, needed, ct) : null);
+            source is not null && target.Approvals is { } needed ? await JudgeAsync(repo.Repo, pull, source, needed, target.Checks ?? "", ct) : null);
     }
 
     /// <summary>
     /// Counts the approvals of what the source has now, by those who may write to the repository. Whoever pushed it does not
     /// count: otherwise one could merge one's own work through the pull request of somebody else.
     /// </summary>
-    private async Task<PullDemand> JudgeAsync(Repository repo, PullRequest pull, BranchInfo source, int needed, CancellationToken ct)
+    private async Task<PullDemand> JudgeAsync(Repository repo, PullRequest pull, BranchInfo source, int needed, string checks, CancellationToken ct)
     {
         var writers = (await db.Users.Where(u => u.IsAdmin || u.Id == repo.OwnerId
                 || db.RepositoryAccess.Any(a => a.RepositoryId == repo.Id && a.UserId == u.Id && a.Level == AccessLevel.Write))
@@ -146,9 +163,13 @@ public sealed class PullService(
         var pusher = await db.PushedRefs.Where(r => r.Push.RepositoryId == repo.Id && r.RefName == name && r.NewId == source.Tip)
             .OrderByDescending(r => r.Id).Select(r => (int?)r.Push.UserId).FirstOrDefaultAsync(ct);
         var words = ReviewsOf(pull, source.Tip).Where(r => writers.Contains(r.User.Id)).ToList();
+        var names = checks.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var results = names.Length == 0 ? new Dictionary<string, CheckState?>() : await db.CommitChecks.Where(c => c.RepositoryId == repo.Id && c.CommitId == source.Tip && names.Contains(c.Name))
+            .ToDictionaryAsync(c => c.Name, c => (CheckState?)c.State, ct);
         return new PullDemand(
             needed, words.Count(r => r is { IsApproval: true, IsOutdated: false } && r.User.Id != pusher),
-            [.. words.Where(r => !r.IsApproval).Select(r => r.User.Username)]);
+            [.. words.Where(r => !r.IsApproval).Select(r => r.User.Username)],
+            [.. names.Select(name => (name, results.GetValueOrDefault(name)))]);
     }
 
     // ---- Changing ----

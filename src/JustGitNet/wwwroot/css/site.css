@@ -509,6 +509,10 @@ kbd { min-width: 1.75rem; padding: .125rem .5rem; text-align: center; font: .875
 .rule { margin-top: 1rem; padding: 1rem; border: 1px solid var(--border); border-radius: 8px; }
 .rule-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-bottom: .5rem; }
 .rule-head h3 { font-size: 1rem; min-width: 0; }
+.rule-demand { display: grid; gap: .75rem; justify-items: start; margin-top: .75rem; }
+.rule-demand > select { width: auto; max-width: 100%; }
+.rule-demand > details { width: 100%; }
+.rule-demand > button[type=submit] { margin-top: 0; }
 .rule .inset { margin: .75rem 0 0; }
 .danger-zone { border-color: var(--danger); }
 .danger-zone h2 { color: var(--danger); }

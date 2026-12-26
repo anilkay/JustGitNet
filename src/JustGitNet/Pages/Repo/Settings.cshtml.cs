@@ -47,6 +47,9 @@ public sealed class SettingsModel(
 
     public IReadOnlyList<BranchRule> Rules { get; private set; } = [];
 
+    /// <summary>The names of the checks that have come in here lately.</summary>
+    public IReadOnlyList<string> KnownChecks { get; private set; } = [];
+
     /// <summary>Force permission is shown to everyone here, but only an admin gets the buttons.</summary>
     public bool IsAdmin => HttpContext.CurrentUser().IsAdmin;
 
@@ -120,12 +123,13 @@ public sealed class SettingsModel(
             : (user, id) => permissions.SetRuleForceAsync(user, id, ruleId, userId, force));
 
     /// <param name="approvals">"push" or a number.</param>
-    public Task<IActionResult> OnPostSetRuleApprovalsAsync(string owner, string repo, int ruleId, string? approvals, CancellationToken ct)
+    /// <param name="checks">An empty field arrives as null, so what is missing means none here.</param>
+    public Task<IActionResult> OnPostSetRuleApprovalsAsync(string owner, string repo, int ruleId, string? approvals, string? checks, CancellationToken ct)
     {
         int? count = int.TryParse(approvals, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
         return ChangeAsync(owner, repo, ct, "rules", count is null && approvals != "push"
             ? null
-            : (user, id) => permissions.SetRuleApprovalsAsync(user, id, ruleId, count));
+            : (user, id) => permissions.SetRuleApprovalsAsync(user, id, ruleId, count, checks ?? ""));
     }
 
     public async Task<IActionResult> OnPostAddWebhookAsync(string owner, string repo, string? url, CancellationToken ct)
@@ -223,6 +227,8 @@ public sealed class SettingsModel(
             .Where(rule => rule.RepositoryId == id)
             .OrderBy(rule => rule.Pattern)
             .ToListAsync(ct);
+        KnownChecks = await db.CommitChecks.Where(check => check.RepositoryId == id).GroupBy(check => check.Name)
+            .Select(group => new { Name = group.Key, Last = group.Max(check => check.Id) }).OrderByDescending(item => item.Last).Take(10).Select(item => item.Name).ToListAsync(ct);
         Webhooks = await webhooks.ListAsync(id, ct);
         Mirror = await mirrors.FindAsync(id, ct);
         return Page();

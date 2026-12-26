@@ -99,6 +99,10 @@
                 @if (rule.Approvals is { } needed)
                 {
                     <span class="tag accent">@(needed == 0 ? "yalnızca PR ile" : $"PR ve {needed} onay")</span>
+                    @foreach (var check in rule.Checks.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        <span class="tag">@check geçmeli</span>
+                    }
                 }
                 @if (Model.IsForMissingBranch(rule))
                 {
@@ -159,7 +163,7 @@
                     <button type="submit" class="secondary">Kurala ekle</button>
                 </form>
             }
-            <form method="post" asp-page-handler="SetRuleApprovals" class="inline-form compact">
+            <form method="post" asp-page-handler="SetRuleApprovals" class="rule-demand">
                 <input type="hidden" name="ruleId" value="@rule.Id">
                 <select name="approvals" aria-label="@rule.Pattern branch'ine commit'ler nasıl gelsin?">
                     <option value="push" selected="@(rule.Approvals is null)">Doğrudan push yapılabilir</option>
@@ -168,6 +172,19 @@
                         <option value="@count" selected="@(rule.Approvals == count)">@(count == 0 ? "Yalnızca PR ile" : $"Yalnızca PR ile, {count} onayla")</option>
                     }
                 </select>
+                <details open="@(rule.Checks.Length > 0)">
+                    <summary>Geçmesi gereken kontroller</summary>
+                    <textarea name="checks" rows="@Math.Max(2, rule.Checks.Split('\n').Length)" autocapitalize="none" spellcheck="false" placeholder="Her satıra bir ad, ör. test" aria-label="@rule.Pattern için geçmesi gereken kontroller, her satıra bir ad">@rule.Checks</textarea>
+                    <p class="hint">@if (Model.KnownChecks.Count > 0)
+                        {
+                            <text>Bu repoya sonuç gönderenler: @for (var i = 0; i < Model.KnownChecks.Count; i++)
+                            {<text>@(i > 0 ? ", " : "")</text><code>@Model.KnownChecks[i]</code>}.</text>
+                        }
+                        else
+                        {
+                            <text>Bu repoya henüz kontrol sonucu gelmedi. Ad, CI'ın gönderdiği <code>context</code> ile aynı olmalı.</text>
+                        }</p>
+                </details>
                 <button type="submit" class="secondary" aria-label="@rule.Pattern için bu seçimi kaydet">Kaydet</button>
             </form>
         </div>
@@ -186,7 +203,7 @@
         <button type="submit">Kural ekle</button>
     </form>
     <p id="pattern-hint" class="hint">Tam ad (<code>main</code>) ya da sonunda <code>*</code> olan bir başlangıç (<code>release/*</code>). Branch'in var olması gerekmez. Birden çok kural uyarsa en belirgin olanı geçerlidir.</p>
-    <p class="hint">"Yalnızca PR ile" seçilirse o branch'e kimse push yapamaz, sahip ve yönetici de. Kuraldakiler PR'ları merge edebilir. Yazma izni olanların onayı sayılır; PR'ı açanın, son commit'i push'layanın ve branch'in eski hâli için verilen onaylar sayılmaz.</p>
+    <p class="hint">"Yalnızca PR ile" seçilirse o branch'e kimse push yapamaz, sahip ve yönetici de. Kuraldakiler PR'ları merge edebilir. Yazma izni olanların onayı sayılır; PR'ı açanın, son commit'i push'layanın ve branch'in eski hâli için verilen onaylar sayılmaz. Kontroller de istenirse hepsinin PR'ın son commit'inde geçmiş olması gerekir.</p>
 </section>
 
 <section class="card" id="webhooks">

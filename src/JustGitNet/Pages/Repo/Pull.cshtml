@@ -235,13 +235,13 @@ git push</code></pre>
             }
             else if (preview is { Ahead: > 0, IsRelated: true })
             {
-                if (Model.Demand is { Needed: > 0 } or { IsMet: false })
+                if (Model.Demand is { IsWorthTelling: true })
                 {
                     <div class="message @(Model.Demand.IsMet ? "success" : null)">
-                        <p><strong>@(Model.Demand.IsMet ? $"Gereken {Model.Demand.Needed} onay var." : Model.Demand.Problem)</strong></p>
+                        <p><strong>@(Model.Demand.IsMet ? Model.Demand.Praise : Model.Demand.Problem)</strong></p>
                         @if (!Model.Demand.IsMet)
                         {
-                            <p class="hint">@pull.Target branch'inin kuralı bunu istiyor. PR'ı açanın, son commit'i push'layanın, yazma izni olmayanların ve eski hâli için verilen onaylar sayılmaz.</p>
+                            <p class="hint">@pull.Target branch'inin kuralı bunu istiyor. PR'ı açanın, son commit'i push'layanın, yazma izni olmayanların ve eski hâli için verilen onaylar sayılmaz.@(Model.Demand.Checks.Count > 0 ? " Yeni commit gelince kontroller de yeniden geçmeli." : "")</p>
                         }
                     </div>
                 }

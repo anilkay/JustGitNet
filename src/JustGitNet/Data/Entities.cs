@@ -371,6 +371,9 @@ public sealed class BranchRule
     /// </summary>
     public int? Approvals { get; set; }
 
+    /// <summary>The names of the checks that must have passed as well, one on each line. Only asked for together with Approvals.</summary>
+    public string Checks { get; set; } = "";
+
     public List<BranchRuleUser> Users { get; set; } = [];
 }
 

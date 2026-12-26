@@ -22,6 +22,9 @@ public readonly record struct BranchRights(bool CanPush, bool CanForce)
     /// <summary>How many approvals such a pull request needs. Known to those without any right too; null if none is asked for.</summary>
     public int? Approvals { get; init; }
 
+    /// <summary>The names of the checks that must have passed on what it brings, one on each line; null if Approvals is.</summary>
+    public string? Checks { get; init; }
+
     public bool CanMerge => CanPush || OnlyByPull;
 }
 
@@ -62,7 +65,7 @@ public sealed class AccessService(AppDbContext db)
             };
 
             // This holds for the owner and admins too. They can change the rule, and then it is on record.
-            return rule?.Approvals is { } approvals ? new BranchRights { OnlyByPull = rights.CanPush, Approvals = approvals } : rights;
+            return rule?.Approvals is { } approvals ? new BranchRights { OnlyByPull = rights.CanPush, Approvals = approvals, Checks = rule.Checks } : rights;
         };
     }
 

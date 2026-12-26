@@ -9,6 +9,9 @@ public static class BranchPattern
     /// <summary>The most a rule can ask for before a pull request is merged.</summary>
     public const int MaxApprovals = 5;
 
+    /// <summary>So many different checks can be asked for as well.</summary>
+    public const int MaxChecks = 10;
+
     public const int MaxLength = 200;
 
     private static readonly SearchValues<char> Forbidden = SearchValues.Create(" ~^:?*[\\");

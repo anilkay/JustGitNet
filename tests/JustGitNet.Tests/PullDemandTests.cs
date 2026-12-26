@@ -1,5 +1,8 @@
 using System.Net;
+using JustGitNet.Access;
+using JustGitNet.Accounts;
 using JustGitNet.Data;
+using JustGitNet.Repos;
 using Microsoft.EntityFrameworkCore;
 
 namespace JustGitNet.Tests;
@@ -150,5 +153,52 @@ public sealed class PullDemandTests(AppFixture app) : IClassFixture<AppFixture>
         Assert.Equal(HttpStatusCode.Forbidden, (await s.Owner.PostAsync("/kuralgeri/proje/pushes", "Undo", ("id", $"{id}"))).StatusCode);
         Assert.Equal(HttpStatusCode.Redirect, await SetAsync(s.Owner, "push"));
         Assert.Equal(HttpStatusCode.Redirect, (await s.Owner.PostAsync("/kuralgeri/proje/pushes", "Undo", ("id", $"{id}"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Checks_must_pass_on_the_last_commit()
+    {
+        using var s = await PrepareAsync("kontrolsart", "0");
+        var rule = await app.WithServiceAsync((AppDbContext db) => db.BranchRules.Where(r => r.RepositoryId == s.Repo.Id).Select(r => r.Id).SingleAsync());
+        async Task<string> SaveAsync(string approvals, string checks) => WebUtility.HtmlDecode(await (await s.Owner.PostAsync(
+            "/kontrolsart/proje/settings", "SetRuleApprovals", ("ruleId", $"{rule}"), ("approvals", approvals), ("checks", checks))).Content.ReadAsStringAsync());
+        Assert.Contains("Önce \"Yalnızca PR ile\"", await SaveAsync("push", "test"));
+        Assert.Contains("En çok 10 kontrol", await SaveAsync("0", string.Join('\n', Enumerable.Range(1, 11))));
+        Assert.Empty(await SaveAsync("0", " test \r\nbiçim, kod\r\n\r\ntest"));
+        Assert.Contains(">biçim, kod geçmeli</span>", await s.ReadAsync("/kontrolsart/proje/settings"));
+
+        Assert.Contains("test (sonuç gelmedi), biçim, kod (sonuç gelmedi)", await s.ReadAsync());
+        Assert.Contains("şu kontrollerin geçmesi gerekiyor", WebUtility.HtmlDecode(await (await s.MergeAsync()).Content.ReadAsStringAsync()));
+        await ReportAsync("test", CheckState.Success);
+        await ReportAsync("biçim, kod", CheckState.Pending);
+        Assert.Contains("gerekiyor: biçim, kod (sürüyor).", await s.ReadAsync());
+        await ReportAsync("biçim, kod", CheckState.Success);
+        Assert.Contains("Gereken kontroller geçti.", await s.ReadAsync());
+
+        // The results are of that commit only.
+        await s.Git.CommitAsync(s.Work, "b.txt", "3\n", "üçüncü");
+        await s.Git.DoAsync(s.Work, "push", "-q", "origin", "yeni");
+        Assert.Contains("test (sonuç gelmedi)", await s.ReadAsync());
+        await ReportAsync("test", CheckState.Failure);
+        await ReportAsync("biçim, kod", CheckState.Success);
+        Assert.Contains("gerekiyor: test (başarısız).", await s.ReadAsync());
+        Assert.Equal(HttpStatusCode.OK, (await s.MergeAsync()).StatusCode);
+        await ReportAsync("test", CheckState.Success);
+        Assert.Equal(HttpStatusCode.Redirect, (await s.MergeAsync()).StatusCode);
+
+        // The way back needs no emptying of the field first.
+        Assert.Empty(await SaveAsync("push", "test\r\nbiçim, kod"));
+        Assert.DoesNotContain("geçmeli</span>", await s.ReadAsync("/kontrolsart/proje/settings"));
+        var audit = await app.WithServiceAsync((AppDbContext db) => db.AuditEntries.Where(e => e.RepoName == "kontrolsart/proje").Select(e => e.Text).ToListAsync());
+        Assert.Contains("main kuralında şu kontrolleri zorunlu yaptı: test, biçim, kod", audit);
+        Assert.Contains("main kuralında kontrol şartını kaldırdı", audit);
+
+        async Task ReportAsync(string name, CheckState state)
+        {
+            var commit = await s.TipAsync();
+            var user = await app.WithServiceAsync((AppDbContext db) => db.Users.SingleAsync(u => u.Username == s.Name));
+            var repo = await app.WithServiceAsync((AccessService access) => access.FindAsync(user, s.Repo.Id));
+            Assert.Equal(OpStatus.Ok, (await app.WithServiceAsync((CheckService checks) => checks.SaveAsync(user, repo!, commit, name, state, "", null))).Status);
+        }
     }
 }

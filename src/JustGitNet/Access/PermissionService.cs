@@ -1,5 +1,6 @@
 using JustGitNet.Accounts;
 using JustGitNet.Data;
+using JustGitNet.Repos;
 using Microsoft.EntityFrameworkCore;
 
 namespace JustGitNet.Access;
@@ -170,12 +171,35 @@ public sealed class PermissionService(AppDbContext db, AccessService access, Aud
         });
 
     /// <param name="approvals">Null if commits may be pushed to such a branch without a pull request.</param>
-    public Task<OpResult> SetRuleApprovalsAsync(User actor, int repoId, int ruleId, int? approvals) =>
+    /// <param name="checks">The names of the checks that must pass as well, one on each line; null leaves them as they are.</param>
+    public Task<OpResult> SetRuleApprovalsAsync(User actor, int repoId, int ruleId, int? approvals, string? checks = null) =>
         ChangeRuleAsync(actor, repoId, ruleId, adminOnly: false, async (repo, rule) =>
         {
             if (approvals is < 0 or > BranchPattern.MaxApprovals)
             {
                 return OpResult.Invalid($"En çok {BranchPattern.MaxApprovals} onay istenebilir.");
+            }
+
+            var names = (checks ?? rule.Checks).ReplaceLineEndings("\n").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Distinct(StringComparer.Ordinal).ToList();
+            if (names.Count > BranchPattern.MaxChecks || names.Exists(name => name.Length > CheckService.MaxNameLength || name.Any(char.IsControl)))
+            {
+                return OpResult.Invalid($"En çok {BranchPattern.MaxChecks} kontrol istenebilir. Her satıra bir ad yazın; bir ad en fazla {CheckService.MaxNameLength} karakter olabilir.");
+            }
+
+            if (approvals is null && names.Count > 0 && string.Join('\n', names) != rule.Checks)
+            {
+                return OpResult.Invalid("Kontroller yalnızca PR'larda aranır. Önce \"Yalnızca PR ile\" seçeneklerinden birini seçin.");
+            }
+
+            // Pushing is allowed again, so there is nothing left that they could stand in the way of.
+            var wanted = approvals is null ? "" : string.Join('\n', names);
+            if (rule.Checks != wanted)
+            {
+                await RecordAsync(actor, repo, wanted.Length == 0
+                    ? $"{rule.Pattern} kuralında kontrol şartını kaldırdı"
+                    : $"{rule.Pattern} kuralında şu kontrolleri zorunlu yaptı: {string.Join(", ", names)}");
+                rule.Checks = wanted;
             }
 
             if (rule.Approvals != approvals)
