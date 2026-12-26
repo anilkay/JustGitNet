@@ -72,7 +72,7 @@ public sealed partial class GitHttpHandler(
             return;
         }
 
-        if (await AuthorizeAsync(context, owner, repo, service) is not var (_, found))
+        if (await AuthorizeAsync(context, owner, repo, service) is not var (_, found, _))
         {
             return;
         }
@@ -87,7 +87,7 @@ public sealed partial class GitHttpHandler(
 
     public async Task UploadPackAsync(HttpContext context, string owner, string repo)
     {
-        if (await AuthorizeAsync(context, owner, repo, UploadPack) is not var (user, found))
+        if (await AuthorizeAsync(context, owner, repo, UploadPack) is not var (user, found, _))
         {
             return;
         }
@@ -106,13 +106,13 @@ public sealed partial class GitHttpHandler(
 
     public async Task ReceivePackAsync(HttpContext context, string owner, string repo)
     {
-        if (await AuthorizeAsync(context, owner, repo, ReceivePack) is var (user, found))
+        if (await AuthorizeAsync(context, owner, repo, ReceivePack) is var (user, found, agent))
         {
-            await GuardAsync(context, () => ReceivePackAsync(context, user, found));
+            await GuardAsync(context, () => ReceivePackAsync(context, user, found, agent));
         }
     }
 
-    private async Task ReceivePackAsync(HttpContext context, User user, RepoAccess found)
+    private async Task ReceivePackAsync(HttpContext context, User user, RepoAccess found, string? agent)
     {
         var path = repos.PathOf(found.Repo.Id);
         var body = OpenBody(context, options.Value.MaxPushBytes, mayPause: true);
@@ -132,7 +132,7 @@ public sealed partial class GitHttpHandler(
         }
 
         var rights = await access.BranchRightsAsync(currentUser, current, context.RequestAborted);
-        var decision = PushPolicy.Decide(push.Commands, rights, push.Atomic);
+        var decision = PushPolicy.Decide(push.Commands, rights, push.Atomic, isAgent: agent is not null);
         if (decision.Denied.Count > MaxDenied || decision.Denied.Sum(d => d.RefName.Length) > MaxDeniedNameLength)
         {
             await RefuseAsync(context, StatusCodes.Status403Forbidden, "Bu push'ta yetkiniz olmayan branch'ler var.");
@@ -165,7 +165,9 @@ public sealed partial class GitHttpHandler(
         var refused = decision.Denied.Select(d => d.RefName).ToHashSet(StringComparer.Ordinal);
         List<RefCommand> allowed = [.. push.Commands.Where(c => !refused.Contains(c.RefName))];
         List<string> news = [.. allowed.Where(c => !c.IsDelete).Select(c => c.NewId)];
-        var isUnchecked = news.Count > 0 && push.Options.Contains(SecretGate.Bypass);
+
+        // That something is no secret after all is for a person to say.
+        var isUnchecked = news.Count > 0 && agent is null && push.Options.Contains(SecretGate.Bypass);
         var pending = await pushes.PrepareAsync(path, allowed, isUnchecked, context.RequestAborted);
         await using var gate = news.Count > 0 && !isUnchecked ? SecretGate.Open(scanner, options.Value.HooksPath, path, news, logger) : null;
         var report = new PushReport(push.SideBand);
@@ -180,7 +182,7 @@ public sealed partial class GitHttpHandler(
             // Before a large push, git sends an empty one to find out whether the server lets it in.
             if (pending.Commands.Count > 0)
             {
-                landed = await pushes.SettleAsync(user, found.Repo.Id, path, pending, report.ReadLanded());
+                landed = await pushes.SettleAsync(user, found.Repo.Id, path, pending, report.ReadLanded(), agent);
             }
         }
 
@@ -226,8 +228,8 @@ public sealed partial class GitHttpHandler(
 
     private static string Packet(string text) => $"{Encoding.UTF8.GetByteCount(text) + 4:x4}{text}";
 
-    /// <summary>Checks the credentials and the access. When it returns null, the response is complete.</summary>
-    private async Task<(User User, RepoAccess Access)?> AuthorizeAsync(HttpContext context, string owner, string repo, string service)
+    /// <summary>Checks the credentials and the access. When it returns null, the response is complete. The agent is the name of a token for agents.</summary>
+    private async Task<(User User, RepoAccess Access, string? Agent)?> AuthorizeAsync(HttpContext context, string owner, string repo, string service)
     {
         context.Response.Headers.CacheControl = "no-cache";
         var credentials = ReadCredentials(context.Request);
@@ -251,7 +253,7 @@ public sealed partial class GitHttpHandler(
             return null;
         }
 
-        if (service == ReceivePack && login.IsReadOnly)
+        if (service == ReceivePack && login.Rights < TokenRights.Agent)
         {
             await RefuseAsync(context, StatusCodes.Status403Forbidden, "Bu token yalnızca okuyabilir. Push için okuma ve yazma izni olan bir token oluşturun.");
             return null;
@@ -275,7 +277,7 @@ public sealed partial class GitHttpHandler(
             return null;
         }
 
-        return (login.User, found);
+        return (login.User, found, login.Rights == TokenRights.Agent ? login.Name : null);
     }
 
     private static (string Name, string Token)? ReadCredentials(HttpRequest request)

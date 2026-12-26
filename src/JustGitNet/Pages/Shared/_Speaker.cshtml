@@ -1,12 +1,12 @@
-@model JustGitNet.Data.PullEvent
-@* Who says something: a user, or an agent for a user. *@
+@model (string Username, string? Agent)
+@* Who says or does something: a user, or an agent for a user. *@
 @if (Model.Agent is { } agent)
 {
     <span class="avatar agent lane-@Avatar.ColourOf(agent)" aria-hidden="true">@Avatar.InitialsOf(agent)</span>
-    <span><strong>@agent</strong> <span class="tag">agent</span> <span class="muted">@Model.User.Username adına</span></span>
+    <span class="author"><strong>@agent</strong> <span class="tag">agent</span> <span class="muted">@Model.Username adına</span></span>
 }
 else
 {
-    <partial name="_Avatar" model="Model.User.Username" />
-    <strong>@Model.User.Username</strong>
+    <partial name="_Avatar" model="Model.Username" />
+    <strong class="author">@Model.Username</strong>
 }

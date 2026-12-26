@@ -11,7 +11,7 @@
 @foreach (var entry in thread.Answers.Prepend(root))
 {
     <div class="talk-head">
-        <partial name="_Speaker" model="entry" />
+        <partial name="_Speaker" model="(entry.User.Username, entry.Agent)" />
         <span class="muted"><partial name="_Time" model="entry.At" /></span>
         @if (page.CanDelete(entry) && (entry != root || thread.Answers.Count == 0))
         {

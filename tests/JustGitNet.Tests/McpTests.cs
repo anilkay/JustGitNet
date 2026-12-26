@@ -179,7 +179,7 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
 
         var list = (await JsonAsync(await SendAsync(token, Request("tools/list", modern: true), Headers("tools/list"))))["result"]!;
         Assert.Equal("public", (string?)list["cacheScope"]);
-        Assert.Equal(15, list["tools"]!.AsArray().Count);
+        Assert.Equal(16, list["tools"]!.AsArray().Count);
 
         var call = Request("tools/call", new JsonObject { ["name"] = "list_repositories" }, modern: true);
         foreach (var name in new[] { "list_repositories", "=?base64?bGlzdF9yZXBvc2l0b3JpZXM=?=" })
@@ -292,10 +292,10 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
     {
         await app.AddUserAsync("tanim");
         var tools = (await JsonAsync(await SendAsync(app.TokenOf("tanim"), Request("tools/list"))))["result"]!["tools"]!.AsArray();
-        Assert.Equal(["list_repositories", "list_branches", "list_tags", "list_files", "read_file", "search_code", "list_commits", "show_commit", "find_line_origins", "list_pull_requests", "read_pull_request", "comment_on_pull_request", "comment_on_line", "suggest_fix", "answer_comment"], tools.Select(t => (string?)t!["name"]));
+        Assert.Equal(["list_repositories", "list_branches", "list_tags", "list_files", "read_file", "search_code", "list_commits", "show_commit", "find_line_origins", "list_pull_requests", "read_pull_request", "open_pull_request", "comment_on_pull_request", "comment_on_line", "suggest_fix", "answer_comment"], tools.Select(t => (string?)t!["name"]));
         foreach (var tool in tools)
         {
-            Assert.Equal((string?)tool!["name"] is not ("comment_on_pull_request" or "comment_on_line" or "suggest_fix" or "answer_comment"), (bool)tool["annotations"]!["readOnlyHint"]!);
+            Assert.Equal((string?)tool!["name"] is not ("open_pull_request" or "comment_on_pull_request" or "comment_on_line" or "suggest_fix" or "answer_comment"), (bool)tool["annotations"]!["readOnlyHint"]!);
             Assert.False((bool)tool["annotations"]!["destructiveHint"]!);
             Assert.False((bool)tool["annotations"]!["destructiveHint"]!);
             Assert.True(((string)tool["description"]!).Length > 30);
@@ -371,7 +371,7 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
         Assert.StartsWith("okurmcp/kendi  (full access, nothing pushed yet)", await AskAsync("okurmcp", "list_repositories", token: only));
         Assert.DoesNotContain("sahipmcp", await AskAsync("okurmcp", "list_repositories", token: only));
 
-        var (_, reading) = await app.WithServiceAsync((AccessTokenService tokens) => tokens.CreateAsync(reader, "okur", other.Id, isReadOnly: true));
+        var (_, reading) = await app.WithServiceAsync((AccessTokenService tokens) => tokens.CreateAsync(reader, "okur", other.Id, TokenRights.Read));
         Assert.StartsWith("okurmcp/kendi  (read only, ", await AskAsync("okurmcp", "list_repositories", token: reading));
 
         const string repository = "sahipmcp/proje";

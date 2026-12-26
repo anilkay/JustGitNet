@@ -29,8 +29,10 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
 
     private sealed record Tool(string Name, string Title, string Description, Func<McpTools, Call, Task<string>> Run, params Argument[] Arguments)
     {
-        /// <summary>Whether it says something for the user, for which not every token is good enough.</summary>
-        public bool IsWriting { get; init; }
+        /// <summary>What the token must allow. Whatever takes more than reading leaves something behind.</summary>
+        public TokenRights Needs { get; init; }
+
+        public bool IsWriting => Needs > TokenRights.Read;
     }
 
     /// <summary>Tells the agent what to do differently. It is an answer, not a failure of the server.</summary>
@@ -82,23 +84,30 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             + "Each line of the changes begins with its number: the one after the change or, for a removed line (-), the one before it.",
             (tools, call) => tools.ReadPullRequestAsync(call), Repository, PullNumber,
             new("path", "Show the changes of this file only.")),
+        new("open_pull_request", "Open a pull request", "Asks for the merge of one branch into another. Push the source first, with git and this same token as the password. "
+            + $"A token for agents pushes only to branches that begin with {AccessToken.AgentBranches}. A person reviews and merges it. Later pushes to the source appear in it by themselves.",
+            (tools, call) => tools.OpenPullRequestAsync(call), Repository,
+            new("source", "The branch with the changes.", IsRequired: true),
+            new("title", "What it does, in one line. Write in the language of the repository.", IsRequired: true),
+            new("description", "Why, and what to look at, in Markdown."),
+            new("target", "The branch to merge into. The default branch if left out.")) { Needs = TokenRights.Agent },
         new("comment_on_pull_request", "Comment on a pull request", "Writes a comment on a pull request as a whole, such as a summary of a review. Everybody who may read the repository sees it, "
             + "marked as written by an agent for this token's user. For single lines use comment_on_line or suggest_fix.",
-            (tools, call) => tools.CommentAsync(call), Repository, PullNumber, Words) { IsWriting = true },
+            (tools, call) => tools.CommentAsync(call), Repository, PullNumber, Words) { Needs = TokenRights.Comment },
         new("comment_on_line", "Comment on a line", "Writes a comment on one line that an open pull request changes or shows. Read what was already said first, and do not repeat it.",
             (tools, call) => tools.CommentOnLineAsync(call), Repository, PullNumber, Commit, FilePath,
             new("line", "The line's number, as read_pull_request prints it.", IsNumber: true, IsRequired: true), Words,
-            new("side", "new for lines that are there after the change, old for removed ones. new if left out.")) { IsWriting = true },
+            new("side", "new for lines that are there after the change, old for removed ones. new if left out.")) { Needs = TokenRights.Comment },
         new("suggest_fix", "Suggest a fix", "Proposes other lines for up to 50 lines of an open pull request, with an explanation. Nothing changes until a person who may push presses a button on the page; "
             + "that makes a commit. The lines must be there after the change and be shown by read_pull_request.",
             (tools, call) => tools.SuggestFixAsync(call), Repository, PullNumber, Commit, FilePath,
             new("line", "The number of the last line to replace, as read_pull_request prints it.", IsNumber: true, IsRequired: true),
             new("start_line", "The number of the first line to replace. The same as line if left out.", IsNumber: true),
             new("replacement", "The new lines exactly as they shall be in the file, with their indentation and without line numbers or +. Empty to delete the lines.", IsRequired: true, CanBeEmpty: true),
-            new("text", "Why, in Markdown. Write in the language of the pull request.", IsRequired: true)) { IsWriting = true },
+            new("text", "Why, in Markdown. Write in the language of the pull request.", IsRequired: true)) { Needs = TokenRights.Comment },
         new("answer_comment", "Answer a comment", "Answers a comment on a line of a pull request.",
             (tools, call) => tools.AnswerCommentAsync(call), Repository, PullNumber,
-            new("comment", "The number in brackets that read_pull_request prints with the comment.", IsNumber: true, IsRequired: true), Words) { IsWriting = true },
+            new("comment", "The number in brackets that read_pull_request prints with the comment.", IsNumber: true, IsRequired: true), Words) { Needs = TokenRights.Comment },
     ];
 
     public static JsonArray Describe() => new([.. All.Select(tool => new JsonObject
@@ -123,9 +132,11 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         var tool = All.FirstOrDefault(t => t.Name == name) ?? throw new McpException($"Unknown tool. There are: {string.Join(", ", All.Select(t => t.Name))}.");
         try
         {
-            if (tool.IsWriting && !login.CanComment)
+            if (login.Rights < tool.Needs)
             {
-                throw new Refusal("This token may only read. The user can create one that may comment too on the account page.");
+                throw new Refusal(login.Rights == TokenRights.Read
+                    ? "This token may only read. The user can create one for an agent on the account page."
+                    : "This token may only read and comment. The user can create one with the right \"Agent\" on the account page.");
             }
 
             return (await tool.Run(this, new Call(login, ReadArguments(tool, arguments), ct)), IsError: false);
@@ -246,7 +257,7 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         var answer = new Answer();
         foreach (var item in list)
         {
-            var level = (call.Login.IsReadOnly ? RepoLevel.Read : item.Level) switch { RepoLevel.Full => "full access", RepoLevel.Write => "read and write", _ => "read only" };
+            var level = (call.Login.Rights < TokenRights.Agent ? RepoLevel.Read : call.Login.Rights == TokenRights.Agent && item.Level > RepoLevel.Read ? RepoLevel.Write : item.Level) switch { RepoLevel.Full => "full access", RepoLevel.Write => call.Login.Rights == TokenRights.Agent ? $"read, and push to {AccessToken.AgentBranches} branches" : "read and write", _ => "read only" };
             if (!answer.Add($"{item.Repo.Owner.Username}/{item.Repo.Name}  ({level}, {(item.Repo.LastPushAt is { } pushed ? $"last push {Time(pushed)}" : "nothing pushed yet")}{(item.Repo.IsArchived ? ", archived" : "")}){(item.Repo.Description.Length > 0 ? "  " + item.Repo.Description : "")}"))
             {
                 break;
@@ -572,7 +583,7 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         var answer = new Answer();
         foreach (var (pull, comments, approvals, objections) in items)
         {
-            answer.Add($"#{pull.Number}  {pull.Title}  ({pull.Source} into {pull.Target}, by {pull.Author.Username}, {Time(pull.CreatedAt)}; {approvals} approvals, {objections} want changes, {comments} comments)");
+            answer.Add($"#{pull.Number}  {pull.Title}  ({pull.Source} into {pull.Target}, by {SpeakerOf(pull.Author, pull.Agent)}, {Time(pull.CreatedAt)}; {approvals} approvals, {objections} want changes, {comments} comments)");
         }
 
         return answer.End($"continue with page {page + 1}", hasNext);
@@ -581,6 +592,36 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
     private async Task<PullRequest> FindPullAsync(Call call, RepoAccess access) =>
         await pulls.FindAsync(access.Repo.Id, call.Number("number", 0), call.Ct)
             ?? throw new Refusal("There is no such pull request. list_pull_requests prints the numbers.");
+
+    private static string SpeakerOf(User user, string? agent) => agent is null ? user.Username : $"{agent} (agent of {user.Username})";
+
+    private async Task<string> OpenPullRequestAsync(Call call)
+    {
+        var (path, access) = await OpenAsync(call);
+        if (!PullService.CanTalk(access))
+        {
+            throw new Refusal("This repository is archived. Nothing can be written there.");
+        }
+
+        var branches = await reader.ListBranchesAsync(path, call.Ct);
+        BranchInfo Find(string name) => branches.FirstOrDefault(b => b.Name == name) ?? throw new Refusal($"There is no branch {name}. list_branches prints them. Push it first.");
+        var source = Find(call.Text("source")!);
+        var target = call.Text("target") is { } name ? Find(name) : branches.FirstOrDefault(b => b.IsDefault) ?? throw new Refusal("The repository has no default branch. Name a target.");
+        var (title, description) = (call.Text("title")!, call.Text("description") ?? "");
+        if (string.IsNullOrWhiteSpace(title) || title.Length > PullService.MaxTitleLength || description.Length > PullService.MaxTextLength)
+        {
+            throw new Refusal($"title must have 1 to {PullService.MaxTitleLength} characters, description at most {PullService.MaxTextLength}.");
+        }
+
+        var (result, number) = await pulls.OpenAsync(call.Login.User, access, path, source, target, title, description, call.Ct, call.Login.Name);
+        if (result.Status != OpStatus.Ok && number > 0)
+        {
+            throw new Refusal($"#{number} is already open for these branches. Your pushes to {source.Name} are in it; use comment_on_pull_request to say more.");
+        }
+
+        Expect(result, $" {source.Name} must have commits that {target.Name} lacks, and a common history with it.");
+        return $"#{number} is open: {source.Name} into {target.Name}. read_pull_request shows it.";
+    }
 
     private async Task<string> CommentAsync(Call call)
     {
@@ -699,7 +740,7 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
 
         var answer = new Answer();
         answer.Add($"#{pull.Number} {pull.Title}");
-        answer.Add($"{pull.State.ToString().ToLowerInvariant()}, {pull.Source} into {pull.Target}, by {pull.Author.Username}, {Time(pull.CreatedAt)}");
+        answer.Add($"{pull.State.ToString().ToLowerInvariant()}, {pull.Source} into {pull.Target}, by {SpeakerOf(pull.Author, pull.Agent)}, {Time(pull.CreatedAt)}");
         if (isOpen)
         {
             answer.Add(preview switch
@@ -736,8 +777,7 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             answer.Add("");
             var place = entry.Path is not null ? $" [{entry.Id}] on {entry.Path} line {entry.Line} {(entry.IsOld ? "before" : "after")} the change"
                 : entry.ReplyToId is { } answered ? $" in answer to [{answered}]" : "";
-            var speaker = entry.Agent is { } agent ? $"{agent} (agent of {entry.User.Username})" : entry.User.Username;
-            answer.Add($"--- {speaker} {deed}{place}, {Time(entry.At)}{(entry.CommitId is { } id ? $", at commit {id}" : "")}{(entry.DoneBy is { } by ? $" (marked as done by {by.Username})" : "")}");
+            answer.Add($"--- {SpeakerOf(entry.User, entry.Agent)} {deed}{place}, {Time(entry.At)}{(entry.CommitId is { } id ? $", at commit {id}" : "")}{(entry.DoneBy is { } by ? $" (marked as done by {by.Username})" : "")}");
             _ = entry.Quote.Split('\n').Where(line => line.Length > 0).All(line => answer.Add($"> {line}"));
             _ = entry.Text.Split('\n').Where(line => entry.Text.Length > 0).All(answer.Add);
             if (entry.Fix is not null)

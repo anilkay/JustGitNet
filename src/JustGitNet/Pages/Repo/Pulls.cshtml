@@ -67,8 +67,7 @@ else
                 <span class="row-end muted"><partial name="_Time" model="pull.EndedAt ?? pull.CreatedAt" /></span>
                 <span class="row-detail muted pull-line">
                     <span>#@pull.Number</span>
-                    <partial name="_Avatar" model="pull.Author.Username" />
-                    <span>@pull.Author.Username</span>
+                    <partial name="_Speaker" model="(pull.Author.Username, pull.Agent)" />
                     <partial name="_PullRoute" model="pull" />
                 </span>
             </li>

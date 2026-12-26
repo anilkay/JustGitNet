@@ -34,7 +34,12 @@ else
         {
             <li>
                 <p class="push-head">
-                    <strong>@push.User.Username</strong>
+                    <strong>@(push.Agent ?? push.User.Username)</strong>
+                    @if (push.Agent is not null)
+                    {
+                        <span class="tag">agent</span>
+                        <span class="muted">@push.User.Username adına</span>
+                    }
                     @if (push.IsUndo)
                     {
                         <span class="tag accent">geri alma</span>

@@ -67,7 +67,7 @@ else
         {
             <li>
                 <partial name="_PullMark" model="item.Pull.State" />
-                <span class="recent-text"><a href="/@repo/pulls/@item.Pull.Number">@item.Pull.Title</a> <span class="muted">@repo #@item.Pull.Number, @item.Pull.Author.Username</span></span>
+                <span class="recent-text"><a href="/@repo/pulls/@item.Pull.Number">@item.Pull.Title</a> <span class="muted">@repo #@item.Pull.Number, @(item.Pull.Agent is { } agent ? $"{agent} ({item.Pull.Author.Username} adına)" : item.Pull.Author.Username)</span></span>
                 @if (item.Objections > 0)
                 {
                     <span class="tag danger">değişiklik istendi</span>

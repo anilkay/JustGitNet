@@ -94,10 +94,11 @@ public sealed class StatusTests(AppFixture app) : IClassFixture<AppFixture>, IDi
 
         var owner = await app.WithServiceAsync((AppDbContext db) => db.Users.SingleAsync(u => u.Username == "cikapi"));
         var other = await app.AddRepoAsync(owner, "baska");
-        async Task<string> TokenAsync(int? repoId, bool isReadOnly) => (await app.WithServiceAsync((AccessTokenService tokens) => tokens.CreateAsync(owner, $"t{repoId}{isReadOnly}", repoId, isReadOnly))).Token!;
-        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(address, await TokenAsync(repo.Id, isReadOnly: true), good)).Status);
-        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(address, await TokenAsync(other.Id, isReadOnly: false), good)).Status);
-        Assert.Equal(HttpStatusCode.Created, (await SendAsync(address, await TokenAsync(repo.Id, isReadOnly: false), good)).Status);
+        async Task<string> TokenAsync(int? repoId, TokenRights rights) => (await app.WithServiceAsync((AccessTokenService tokens) => tokens.CreateAsync(owner, $"t{repoId}{rights}", repoId, rights))).Token!;
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(address, await TokenAsync(repo.Id, TokenRights.Read), good)).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(address, await TokenAsync(repo.Id, TokenRights.Agent), good)).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(address, await TokenAsync(other.Id, TokenRights.Write), good)).Status);
+        Assert.Equal(HttpStatusCode.Created, (await SendAsync(address, await TokenAsync(repo.Id, TokenRights.Write), good)).Status);
 
         // The session of a browser is none: otherwise any page could send this for somebody who is logged in.
         using var web = await WebClient.LoggedInAsync(app, "cikapi");

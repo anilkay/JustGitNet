@@ -6,10 +6,22 @@ using Microsoft.EntityFrameworkCore;
 
 namespace JustGitNet.Accounts;
 
-/// <summary>Whom a token stands for, the only repository it opens if it is limited to one, and whether it is limited to reading.</summary>
-/// <param name="CanComment">Whether an agent may comment on pull requests with it.</param>
+/// <summary>What a token may at most, from the least to the most. Its user may be allowed less.</summary>
+public enum TokenRights
+{
+    Read,
+
+    /// <summary>Reading, and saying something about pull requests over MCP.</summary>
+    Comment,
+
+    /// <summary>That, pushing to the branches of agents, and opening pull requests.</summary>
+    Agent,
+    Write,
+}
+
+/// <summary>Whom a token stands for, the only repository it opens if it is limited to one, and what it may there.</summary>
 /// <param name="Name">What the user called it.</param>
-public sealed record TokenLogin(User User, int? RepositoryId, bool IsReadOnly, bool CanComment, string Name)
+public sealed record TokenLogin(User User, int? RepositoryId, TokenRights Rights, string Name)
 {
     public bool Covers(Repository repo) => RepositoryId is null || RepositoryId == repo.Id;
 }
@@ -30,7 +42,7 @@ public sealed class AccessTokenService(AppDbContext db, AccessService access, Au
     private static readonly TimeSpan LastUsedPrecision = TimeSpan.FromMinutes(1);
 
     /// <summary>The returned token cannot be read again later.</summary>
-    public async Task<(OpResult Result, string? Token)> CreateAsync(User user, string name, int? repositoryId = null, bool isReadOnly = false, bool canComment = false)
+    public async Task<(OpResult Result, string? Token)> CreateAsync(User user, string name, int? repositoryId = null, TokenRights rights = TokenRights.Write)
     {
         name = name.Trim();
         if (name.Length is 0 or > MaxNameLength)
@@ -53,16 +65,17 @@ public sealed class AccessTokenService(AppDbContext db, AccessService access, Au
         {
             UserId = user.Id,
             RepositoryId = repositoryId,
-            IsReadOnly = isReadOnly,
-            CanComment = isReadOnly && canComment,
+            IsReadOnly = rights is TokenRights.Read or TokenRights.Comment,
+            CanComment = rights == TokenRights.Comment,
+            IsForAgent = rights == TokenRights.Agent,
             Name = name,
             Hash = HashOf(token),
             CreatedAt = time.GetUtcNow(),
         };
         db.AccessTokens.Add(entry);
-        await audit.AddAsync($"“{name}” adlı token'ı oluşturdu ({(repositoryId is null ? "bütün repolar" : "tek repo")}{(!isReadOnly ? "" : canComment ? ", okuma ve yorum" : ", salt okunur")})", user, repositoryId);
+        await audit.AddAsync($"“{name}” adlı token'ı oluşturdu ({(repositoryId is null ? "bütün repolar" : "tek repo")}{(rights switch { TokenRights.Read => ", salt okunur", TokenRights.Comment => ", okuma ve yorum", TokenRights.Agent => ", agent için", _ => "" })})", user, repositoryId);
         await db.SaveChangesAsync();
-        logger.LogInformation("Access token {TokenId} created for {Username} (repository: {RepositoryId}, read-only: {IsReadOnly})", entry.Id, user.Username, repositoryId, isReadOnly);
+        logger.LogInformation("Access token {TokenId} created for {Username} (repository: {RepositoryId}, rights: {Rights})", entry.Id, user.Username, repositoryId, rights);
         return (OpResult.Ok, token);
     }
 
@@ -113,8 +126,11 @@ public sealed class AccessTokenService(AppDbContext db, AccessService access, Au
                 .ExecuteUpdateAsync(set => set.SetProperty(t => t.LastUsedAt, now), ct);
         }
 
-        return new TokenLogin(found.User, found.Token.RepositoryId, found.Token.IsReadOnly, !found.Token.IsReadOnly || found.Token.CanComment, found.Token.Name);
+        return new TokenLogin(found.User, found.Token.RepositoryId, RightsOf(found.Token), found.Token.Name);
     }
+
+    public static TokenRights RightsOf(AccessToken token) =>
+        token.IsForAgent ? TokenRights.Agent : !token.IsReadOnly ? TokenRights.Write : token.CanComment ? TokenRights.Comment : TokenRights.Read;
 
     private static string HashOf(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 }

@@ -37,9 +37,9 @@
                 <li>
                     <strong class="row-name">@entry.Name</strong>
                     <span class="tag">@(entry.Repository is { } only ? $"{only.Owner.Username}/{only.Name}" : "Tüm repolar")</span>
-                    @if (entry.IsReadOnly)
+                    @if (AccessTokenService.RightsOf(entry) is not TokenRights.Write and var rights)
                     {
-                        <span class="tag">@(entry.CanComment ? "Okuma ve yorum" : "Yalnızca okuma")</span>
+                        <span class="tag">@(rights switch { TokenRights.Agent => "Agent", TokenRights.Comment => "Okuma ve yorum", _ => "Yalnızca okuma" })</span>
                     }
                     <form method="post" asp-page-handler="RevokeToken" class="row-actions">
                         <input type="hidden" name="id" value="@entry.Id">
@@ -78,25 +78,26 @@
             <label for="token-rights">İzin</label>
             <select id="token-rights" name="rights" aria-describedby="token-hint">
                 <option value="write">Okuma ve yazma</option>
-                <option value="comment" selected="@(Model.TokenError is not null && Model.TokenRights == "comment")">Okuma ve yorum (agent için)</option>
-                <option value="read" selected="@(Model.TokenError is not null && Model.TokenRights == "read")">Yalnızca okuma</option>
+                <option value="agent" selected="@(Model.TokenError is not null && Model.ChosenRights == "agent")">Agent: kendi branch'leri, PR, yorum</option>
+                <option value="comment" selected="@(Model.TokenError is not null && Model.ChosenRights == "comment")">Okuma ve yorum</option>
+                <option value="read" selected="@(Model.TokenError is not null && Model.ChosenRights == "read")">Yalnızca okuma</option>
             </select>
         </div>
         <button type="submit">Oluştur</button>
     </form>
-    <p id="token-hint" class="hint">Token, yetkilerinizden fazlasını vermez. "Yalnızca okuma" ile clone ve pull çalışır, push çalışmaz. "Okuma ve yorum" buna, bir agent'ın PR'lara yorum yazmasını ekler. "Tüm repolar" sonradan erişeceğiniz repoları da kapsar.</p>
+    <p id="token-hint" class="hint">Token, yetkilerinizden fazlasını vermez. "Yalnızca okuma" ile clone ve pull çalışır, push çalışmaz. "Okuma ve yorum" buna, bir agent'ın PR'lara yorum yazmasını ekler. "Agent" izniyle ayrıca yalnızca <code>agent/</code> ile başlayan branch'lere push yapılır ve PR açılır. "Tüm repolar" sonradan erişeceğiniz repoları da kapsar.</p>
 </section>
 <section class="card" id="agents">
     <h2>Agent bağla (MCP)</h2>
-    <p class="muted">Claude gibi bir agent repolarınızı buradan okuyabilir: dosyalar, commit'ler, değişiklikler ve bir satırın hangi commit'ten geldiği. PR'lara genel yorum ve satır yorumu yazabilir, düzeltme önerebilir. Kodu kendisi değiştiremez: öneriyi siz uygularsınız.</p>
+    <p class="muted">Claude gibi bir agent repolarınızı buradan okuyabilir: dosyalar, commit'ler, değişiklikler ve bir satırın hangi commit'ten geldiği. PR'lara genel yorum ve satır yorumu yazabilir, düzeltme önerebilir. İzin verirseniz kendi branch'inde çalışıp PR da açar. Uygulamak ve merge etmek size kalır.</p>
     <div class="clone">
         <code>@Model.McpUrl</code>
         <button type="button" class="secondary small js-only" data-copy="@Model.McpUrl" aria-label="MCP adresini kopyala">Kopyala</button>
     </div>
     <p>Claude Code için, <code>TOKEN</code> yerine yukarıda açtığınız token'ı yazın:</p>
     <pre><code>claude mcp add --transport http justgitnet @Model.McpUrl --header "Authorization: Bearer TOKEN"</code></pre>
-    <p>Sonra ona, örneğin, "3 numaralı PR'ı incele, sorunları satırlarına yaz ve düzeltme öner" diyebilirsiniz.</p>
-    <p class="hint">Agent'a "Okuma ve yorum" izinli ayrı bir token açın; yorum da yazmasın isterseniz "Yalnızca okuma" seçin. Token'ın adı yorumlarda agent'ın adı olur, örneğin claude-code. Onu tek bir repoyla sınırlayın. Aynı token git'te de geçerlidir: yazma izni varsa agent onunla push da yapabilir.</p>
+    <p>Sonra ona, örneğin, "3 numaralı PR'ı incele, sorunları satırlarına yaz ve düzeltme öner" diyebilirsiniz. "Agent" izinli bir token ile şunu da: "README'deki yazım hatalarını düzelt, agent/yazim branch'ine push'la ve PR aç".</p>
+    <p class="hint">Agent'a ayrı bir token açın: yalnızca inceleyecekse "Okuma ve yorum", kod da yazacaksa "Agent". Token'ın adı yorumlarda agent'ın adı olur, örneğin claude-code. Onu tek bir repoyla sınırlayın. Aynı token git'te şifre yerine geçer. "Okuma ve yazma" izni vermeyin: onunla sizin push yapabildiğiniz her branch'e push yapar.</p>
 </section>
 <div class="card">
     <h2>Şifre değiştir</h2>

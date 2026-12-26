@@ -57,7 +57,7 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
     /// Call it when git has ended, however it did. The push has landed or not by then, so nothing here may make it fail.
     /// Returns what has landed.
     /// </summary>
-    public async Task<IReadOnlyList<RefCommand>> SettleAsync(User user, int repoId, string repoPath, PendingPush pending, IReadOnlySet<string>? landedRefs)
+    public async Task<IReadOnlyList<RefCommand>> SettleAsync(User user, int repoId, string repoPath, PendingPush pending, IReadOnlySet<string>? landedRefs, string? agent = null)
     {
         IReadOnlyList<RefCommand> landed = [.. pending.Commands.Where(c => landedRefs?.Contains(c.RefName) == true)];
         try
@@ -77,7 +77,7 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
             await DropAsync(repoPath, pending.Kept.Values.Where(name => !needed.Contains(name)));
             if (landed.Count > 0)
             {
-                await SaveAsync(user, repoId, changes, landed.Count - changes.Count, isUndo: false, pending.IsUnchecked);
+                await SaveAsync(user, repoId, changes, landed.Count - changes.Count, isUndo: false, pending.IsUnchecked, agent: agent);
                 await ForgetOldAsync(repoId, repoPath);
             }
         }
@@ -132,7 +132,7 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
         return change;
     }
 
-    private async Task SaveAsync(User user, int repoId, List<PushedRef> changes, int moreRefs, bool isUndo, bool isUnchecked = false, int? pullNumber = null)
+    private async Task SaveAsync(User user, int repoId, List<PushedRef> changes, int moreRefs, bool isUndo, bool isUnchecked = false, int? pullNumber = null, string? agent = null)
     {
         var push = new Push
         {
@@ -143,6 +143,7 @@ public sealed class PushLog(AppDbContext db, AccessService access, GitRunner git
             IsUndo = isUndo,
             IsUnchecked = isUnchecked,
             PullNumber = pullNumber,
+            Agent = agent,
             Refs = changes,
         };
         db.Add(push);

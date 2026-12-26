@@ -155,7 +155,7 @@ public sealed class PullService(
 
     /// <summary>The branches must be from the list of the repository.</summary>
     public async Task<(OpResult Result, int Number)> OpenAsync(
-        User user, RepoAccess repo, string repoPath, BranchInfo source, BranchInfo target, string? title, string? description, CancellationToken ct = default)
+        User user, RepoAccess repo, string repoPath, BranchInfo source, BranchInfo target, string? title, string? description, CancellationToken ct = default, string? agent = null)
     {
         if (!CanTalk(repo))
         {
@@ -190,6 +190,7 @@ public sealed class PullService(
                 Source = source.Name,
                 Target = target.Name,
                 AuthorId = user.Id,
+                Agent = agent,
                 CreatedAt = time.GetUtcNow(),
             };
             db.Add(pull);

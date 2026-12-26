@@ -33,8 +33,8 @@ public sealed class AgentCommentTests(AppFixture app) : IClassFixture<AppFixture
         }
     }
 
-    private async Task<string> TokenAsync(User user, string name, bool isReadOnly, bool canComment) =>
-        (await app.WithServiceAsync((AccessTokenService tokens) => tokens.CreateAsync(user, name, null, isReadOnly, canComment))).Token!;
+    private async Task<string> TokenAsync(User user, string name, TokenRights rights = TokenRights.Comment) =>
+        (await app.WithServiceAsync((AccessTokenService tokens) => tokens.CreateAsync(user, name, null, rights))).Token!;
 
     /// <summary>A pull request that changes the fifth line of sayilar.txt, and an agent that may comment on it.</summary>
     private async Task<Setup> PrepareAsync(string owner, string before = Before, string after = After)
@@ -51,7 +51,7 @@ public sealed class AgentCommentTests(AppFixture app) : IClassFixture<AppFixture
         await git.DoAsync(work, "push", "-q", "origin", "yeni");
         var web = await WebClient.LoggedInAsync(app, owner);
         Assert.Equal(HttpStatusCode.Redirect, (await web.PostAsync($"/{owner}/proje/pulls/new?branch=yeni&into=main", "", ("title", "Büyük beş"))).StatusCode);
-        return new Setup(user, repo, git, work, web, await TokenAsync(user, "claude-code", isReadOnly: true, canComment: true));
+        return new Setup(user, repo, git, work, web, await TokenAsync(user, "claude-code"));
     }
 
     private async Task<(string Text, bool IsError)> CallAsync(string token, string tool, JsonObject arguments)
@@ -168,7 +168,7 @@ public sealed class AgentCommentTests(AppFixture app) : IClassFixture<AppFixture
     public async Task Need_a_token_that_may_comment()
     {
         using var s = await PrepareAsync("agenttoken");
-        var reading = await TokenAsync(s.Owner, "okur", isReadOnly: true, canComment: false);
+        var reading = await TokenAsync(s.Owner, "okur", TokenRights.Read);
         foreach (var (tool, arguments) in new (string, object)[]
         {
             ("comment_on_pull_request", new { text = "x" }), ("comment_on_line", new { path = "sayilar.txt", line = 5, text = "x" }),
@@ -178,7 +178,7 @@ public sealed class AgentCommentTests(AppFixture app) : IClassFixture<AppFixture
             Assert.Contains("may only read", await RefusedAsync(s, tool, arguments, reading));
         }
 
-        await AskAsync(s, "comment_on_pull_request", new { text = "yazabilen" }, await TokenAsync(s.Owner, "yazar", isReadOnly: false, canComment: false));
+        await AskAsync(s, "comment_on_pull_request", new { text = "yazabilen" }, await TokenAsync(s.Owner, "yazar", TokenRights.Write));
 
         // The right to comment is none to push.
         using var git = new GitClient(app.BaseAddress, s.Owner.Username, s.Token);
@@ -188,7 +188,7 @@ public sealed class AgentCommentTests(AppFixture app) : IClassFixture<AppFixture
 
         // Nor does it open the repositories of others.
         var stranger = await app.AddUserAsync("agentyabanci");
-        Assert.Contains("no such repository", await RefusedAsync(s, "comment_on_pull_request", new { text = "x" }, await TokenAsync(stranger, "a", isReadOnly: true, canComment: true)));
+        Assert.Contains("no such repository", await RefusedAsync(s, "comment_on_pull_request", new { text = "x" }, await TokenAsync(stranger, "a")));
     }
 
     [Fact]
@@ -236,7 +236,7 @@ public sealed class AgentCommentTests(AppFixture app) : IClassFixture<AppFixture
         using var s = await PrepareAsync("agentbakis");
         var reviewer = await app.AddUserAsync("agentbakan");
         await s.Web.PostAsync($"/{s.Name}/settings", "SetAccess", ("username", "agentbakan"), ("level", "Read"));
-        await AskAsync(s, "comment_on_line", new { path = "sayilar.txt", line = 5, text = "x" }, await TokenAsync(reviewer, "a", isReadOnly: true, canComment: true));
+        await AskAsync(s, "comment_on_line", new { path = "sayilar.txt", line = 5, text = "x" }, await TokenAsync(reviewer, "a"));
         await s.Git.CommitAsync(s.Work, "b.txt", "b", "b");
         await s.Git.DoAsync(s.Work, "push", "-q", "origin", "yeni");
         using var web = await WebClient.LoggedInAsync(app, "agentbakan");
@@ -342,5 +342,62 @@ public sealed class AgentCommentTests(AppFixture app) : IClassFixture<AppFixture
         Assert.DoesNotContain("handler=Fix", await s.Web.GetTextAsync(s.Page));
         Assert.Equal(HttpStatusCode.Forbidden, (await s.Web.PostAsync(s.Page, "Fix", ("id", id))).StatusCode);
         Assert.Equal(tip, await TipAsync(s));
+    }
+
+    // ---- Work of their own ----
+
+    [Fact]
+    public async Task An_agent_pushes_to_its_own_branches_and_opens_a_pull_request()
+    {
+        using var s = await PrepareAsync("agentisci");
+        var token = await TokenAsync(s.Owner, "claude-code", TokenRights.Agent);
+        using var git = new GitClient(app.BaseAddress, s.Owner.Username, token);
+        var work = await git.CloneAsync(s.Owner.Username, "proje");
+        await git.CommitAsync(work, "yeni.txt", "yeni\n", "Yeni dosya");
+        foreach (var name in new[] { "refs/heads/main", "refs/heads/baska", "refs/heads/agents", "refs/heads/Agent/x", "refs/tags/v1", "refs/tags/agent/v1", "refs/notes/x" })
+        {
+            var refused = await git.RunAsync(work, "push", "origin", $"HEAD:{name}");
+            Assert.NotEqual(0, refused.ExitCode);
+            Assert.Contains("agent/", refused.Error);
+        }
+
+        Assert.NotEqual(0, (await git.RunAsync(work, "push", "origin", ":refs/heads/yeni")).ExitCode);
+        Assert.Contains("There is no branch agent/dosya", (await CallAsync(token, "open_pull_request", Open("agent/dosya"))).Text);
+        await git.DoAsync(work, "push", "-q", "origin", "HEAD:refs/heads/agent/dosya");
+
+        // Neither may it say that a secret is none.
+        await git.CommitAsync(work, "k.txt", "k = \"" + "gh" + "p_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5" + "\"\n", "k");
+        Assert.NotEqual(0, (await git.RunAsync(work, "push", "-o", "sifre-degil", "origin", "HEAD:refs/heads/agent/dosya")).ExitCode);
+
+        Assert.Contains("read and comment", (await CallAsync(s.Token, "open_pull_request", Open("agent/dosya"))).Text);
+        var (opened, isError) = await CallAsync(token, "open_pull_request", Open("agent/dosya"));
+        Assert.False(isError, opened);
+        Assert.StartsWith("#2 is open: agent/dosya into main", opened);
+        Assert.Contains("#2 is already open", (await CallAsync(token, "open_pull_request", Open("agent/dosya"))).Text);
+        Assert.Contains("must have commits", (await CallAsync(token, "open_pull_request", Open("main", "yeni"))).Text);
+        Assert.Contains("read, and push to agent/ branches", (await CallAsync(token, "list_repositories", [])).Text);
+
+        var page = await s.Web.GetTextAsync($"/{s.Name}/pulls/2");
+        Assert.Contains("<strong>claude-code</strong> <span class=\"tag\">agent</span> <span class=\"muted\">agentisci adına</span>", page);
+        Assert.Contains("claude-code", await s.Web.GetTextAsync($"/{s.Name}/pulls"));
+        Assert.Contains("<strong>claude-code</strong>", await s.Web.GetTextAsync($"/{s.Name}/pushes"));
+        Assert.Contains("claude-code (agentisci adına)", await s.Web.GetTextAsync("/"));
+
+        JsonObject Open(string source, string target = "main") =>
+            new() { ["repository"] = s.Name, ["source"] = source, ["target"] = target, ["title"] = "Yeni dosya", ["description"] = "Gerekiyordu" };
+    }
+
+    [Fact]
+    public async Task The_rules_hold_for_agents_too()
+    {
+        using var s = await PrepareAsync("agentkurallar");
+        await app.AddUserAsync("agentyazan");
+        await s.Web.PostAsync($"/{s.Name}/settings", "SetAccess", ("username", "agentyazan"), ("level", "Write"));
+        await s.Web.PostAsync($"/{s.Name}/settings", "AddRule", ("pattern", "agent/*"));
+        var writer = await app.WithServiceAsync((AppDbContext db) => db.Users.SingleAsync(u => u.Username == "agentyazan"));
+        using var git = new GitClient(app.BaseAddress, "agentyazan", await TokenAsync(writer, "a", TokenRights.Agent));
+        var work = await git.CloneAsync(s.Owner.Username, "proje");
+        await git.CommitAsync(work, "a.txt", "a", "a");
+        Assert.Contains("push yetkiniz yok", (await git.RunAsync(work, "push", "origin", "HEAD:refs/heads/agent/a")).Error);
     }
 }

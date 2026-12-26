@@ -21,6 +21,9 @@ public sealed class User
 /// <summary>Stands in for the password in git, and only there. Its user can revoke it on its own.</summary>
 public sealed class AccessToken
 {
+    /// <summary>What the branches of agents begin with.</summary>
+    public const string AgentBranches = "agent/";
+
     public int Id { get; set; }
     public int UserId { get; set; }
     public required string Name { get; set; }
@@ -35,6 +38,9 @@ public sealed class AccessToken
 
     /// <summary>Whether agents may comment on pull requests with it though it is limited to reading. Without that limit they may in any case.</summary>
     public bool CanComment { get; set; }
+
+    /// <summary>Whether it is for an agent that works on its own: it pushes to branches that begin with AgentBranches only, and opens pull requests from there.</summary>
+    public bool IsForAgent { get; set; }
 
     /// <summary>SHA-256 of the token. The token itself is shown once and never stored.</summary>
     public required string Hash { get; set; }
@@ -105,6 +111,9 @@ public sealed class Push
     /// <summary>The number of the pull request whose button made it.</summary>
     public int? PullNumber { get; set; }
 
+    /// <summary>The name of the token, if it is one for agents.</summary>
+    public string? Agent { get; set; }
+
     /// <summary>The user asked to skip the search for secrets.</summary>
     public bool IsUnchecked { get; set; }
 
@@ -164,6 +173,10 @@ public sealed class PullRequest
     public required string Target { get; set; }
     public int AuthorId { get; set; }
     public User Author { get; set; } = null!;
+
+    /// <summary>The name of the token, if an agent opened it for the author.</summary>
+    public string? Agent { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public PullState State { get; set; } = PullState.Open;
 

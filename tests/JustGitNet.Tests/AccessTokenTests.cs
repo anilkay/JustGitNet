@@ -24,9 +24,9 @@ public partial class AccessTokenTests(AppFixture app) : IClassFixture<AppFixture
         return (user, await app.AddRepoAsync(user, "proje"));
     }
 
-    private async Task<string> NewTokenAsync(User user, string name = "ci", Repository? only = null, bool isReadOnly = false)
+    private async Task<string> NewTokenAsync(User user, string name = "ci", Repository? only = null, TokenRights rights = TokenRights.Write)
     {
-        var (result, token) = await app.WithServiceAsync((AccessTokenService tokens) => tokens.CreateAsync(user, name, only?.Id, isReadOnly));
+        var (result, token) = await app.WithServiceAsync((AccessTokenService tokens) => tokens.CreateAsync(user, name, only?.Id, rights));
         Assert.Equal(OpResult.Ok, result);
         return token!;
     }
@@ -99,7 +99,7 @@ public partial class AccessTokenTests(AppFixture app) : IClassFixture<AppFixture
             await writer.DoAsync(first, "push", "--quiet", "origin", "main");
         }
 
-        var token = await NewTokenAsync(user, "agent", isReadOnly: true);
+        var token = await NewTokenAsync(user, "agent", rights: TokenRights.Read);
         using var git = new GitClient(app.BaseAddress, user.Username, token);
         var work = await git.CloneAsync(user.Username, "proje");
         Assert.Equal("merhaba", await File.ReadAllTextAsync(Path.Combine(work, "oku.txt")));
@@ -125,9 +125,10 @@ public partial class AccessTokenTests(AppFixture app) : IClassFixture<AppFixture
         await Create("bilgisayar", "write");
         var page = await Create("agent", "read");
         Assert.Contains("class=\"tag\">Okuma ve yorum<", await Create("yorumcu", "comment"));
+        Assert.Contains("class=\"tag\">Agent<", await Create("calisan", "agent"));
         await Create("bozuk", "her-sey"); // a value that the page does not offer gives the lesser right
 
-        Assert.Equal([(true, false), (true, true), (true, false), (false, false)], (await ListAsync(user)).Select(t => (t.IsReadOnly, t.CanComment)));
+        Assert.Equal([TokenRights.Read, TokenRights.Agent, TokenRights.Comment, TokenRights.Read, TokenRights.Write], (await ListAsync(user)).Select(AccessTokenService.RightsOf));
         Assert.Equal(HttpStatusCode.Forbidden, await AskAsync(repo, user.Username, TokenPattern().Match(page).Value));
         Assert.Single(Regex.Matches(page, "class=\"tag\">Yalnızca okuma<"));
     }

@@ -1,4 +1,5 @@
 using JustGitNet.Access;
+using JustGitNet.Data;
 using JustGitNet.Repos;
 
 namespace JustGitNet.Git;
@@ -18,7 +19,8 @@ public static class PushPolicy
     /// <param name="atomic">
     /// The user asked for all or nothing. Git leaves hidden refs out of that promise, so it is kept here.
     /// </param>
-    public static PushDecision Decide(IReadOnlyList<RefCommand> commands, Func<string, BranchRights> rights, bool atomic)
+    /// <param name="isAgent">The token is one for agents, which leaves everything but their own branches alone.</param>
+    public static PushDecision Decide(IReadOnlyList<RefCommand> commands, Func<string, BranchRights> rights, bool atomic, bool isAgent = false)
     {
         var denied = new List<DeniedRef>();
         var denyNonFastForwards = false;
@@ -27,6 +29,12 @@ public static class PushPolicy
             if (command.RefName.StartsWith(PushLog.HiddenPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 denied.Add(new DeniedRef(command.RefName, $"{PushLog.HiddenPrefix} sunucuya ayrılmıştır."));
+                continue;
+            }
+
+            if (isAgent && !command.RefName.StartsWith(BranchPrefix + AccessToken.AgentBranches, StringComparison.Ordinal))
+            {
+                denied.Add(new DeniedRef(command.RefName, $"bu token yalnızca {AccessToken.AgentBranches} ile başlayan branch'lere push yapabilir."));
                 continue;
             }
 

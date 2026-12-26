@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225201653_AgentComments";
+    public override string LastMigrationId => "20261226124112_AgentWork";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -36,6 +36,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Hash")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<bool>("IsForAgent")
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsReadOnly")
                     .HasColumnType("INTEGER");
@@ -287,6 +290,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("Agent")
+                    .HasColumnType("TEXT");
+
                 b.Property<int>("AuthorId")
                     .HasColumnType("INTEGER");
 
@@ -349,6 +355,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("Agent")
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("IsUnchecked")
                     .HasColumnType("INTEGER");

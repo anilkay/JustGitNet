@@ -41,7 +41,7 @@ public sealed class AccountModel(
 
     public string? TokenRepo { get; private set; }
 
-    public string? TokenRights { get; private set; }
+    public string? ChosenRights { get; private set; }
 
     public string? TokenError { get; private set; }
 
@@ -75,11 +75,17 @@ public sealed class AccountModel(
         int? repoId = string.IsNullOrEmpty(repo) ? null : int.TryParse(repo, CultureInfo.InvariantCulture, out var id) ? id : 0;
 
         // Likewise, a value that the page does not offer gives the lesser right.
-        var (result, token) = await tokens.CreateAsync(HttpContext.CurrentUser(), name ?? "", repoId, isReadOnly: rights is not (null or "write"), canComment: rights == "comment");
+        var (result, token) = await tokens.CreateAsync(HttpContext.CurrentUser(), name ?? "", repoId, rights switch
+        {
+            null or "write" => TokenRights.Write,
+            "agent" => TokenRights.Agent,
+            "comment" => TokenRights.Comment,
+            _ => TokenRights.Read,
+        });
         TokenError = result.Message;
         TokenName = name;
         TokenRepo = repo;
-        TokenRights = rights;
+        ChosenRights = rights;
 
         // Shown without a redirect, so that the token is not kept anywhere on the way.
         NewToken = token;

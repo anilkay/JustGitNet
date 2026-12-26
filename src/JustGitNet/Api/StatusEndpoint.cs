@@ -54,9 +54,9 @@ public static class StatusEndpoint
             return Refuse(StatusCodes.Status404NotFound, "There is no such repository, or this token may not open it.");
         }
 
-        if (login.IsReadOnly)
+        if (login.Rights != TokenRights.Write)
         {
-            return Refuse(StatusCodes.Status403Forbidden, "This token may only read.");
+            return Refuse(StatusCodes.Status403Forbidden, "This token may not save results. It takes one that may read and write.");
         }
 
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)

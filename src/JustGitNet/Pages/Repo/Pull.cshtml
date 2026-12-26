@@ -35,8 +35,7 @@ git merge --no-ff @pull.Source</code></pre>
     </p>
     <h2>@pull.Title <span class="muted">#@pull.Number</span></h2>
     <p class="meta muted">
-        <partial name="_Avatar" model="pull.Author.Username" />
-        <span class="author">@pull.Author.Username</span>
+        <partial name="_Speaker" model="(pull.Author.Username, pull.Agent)" />
         <partial name="_Time" model="pull.CreatedAt" />
         @if (pull.MergeId is { } merged)
         {
@@ -151,7 +150,7 @@ git merge --no-ff @pull.Source</code></pre>
                 <div class="talk-head">
                     @if (entry.Agent is not null)
                     {
-                        <partial name="_Speaker" model="entry" />
+                        <partial name="_Speaker" model="(entry.User.Username, entry.Agent)" />
                     }
                     else
                     {
