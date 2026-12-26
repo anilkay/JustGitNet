@@ -32,5 +32,38 @@ public sealed class TemporaryObjects : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Puts what git has written here into the repository. Each file gets its name when it is complete, as git does it itself. Not for packs, which
+    /// the commands for a single commit do not write.
+    /// </summary>
+    public void Keep(string repoPath)
+    {
+        foreach (var folder in Directory.EnumerateDirectories(Folder).Where(path => Path.GetFileName(path).Length == 2))
+        {
+            var goal = Directory.CreateDirectory(Path.Combine(repoPath, "objects", Path.GetFileName(folder))).FullName;
+            foreach (var file in Directory.EnumerateFiles(folder).Where(path => !Path.GetFileName(path).StartsWith("tmp_", StringComparison.Ordinal)))
+            {
+                var target = Path.Combine(goal, Path.GetFileName(file));
+                if (File.Exists(target))
+                {
+                    continue;
+                }
+
+                var part = Path.Combine(goal, $"tmp_obj_{Guid.NewGuid():N}");
+                File.Copy(file, part);
+                try
+                {
+                    File.Move(part, target);
+                }
+                catch (IOException) when (File.Exists(target))
+                {
+                    // Somebody else has just written the same.
+                    File.SetAttributes(part, FileAttributes.Normal);
+                    File.Delete(part);
+                }
+            }
+        }
+    }
+
     public async ValueTask DisposeAsync() => await GitFolder.DeleteAsync(Folder, _logger);
 }

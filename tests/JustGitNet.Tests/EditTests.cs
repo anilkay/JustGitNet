@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using JustGitNet.Accounts;
 using JustGitNet.Data;
 using JustGitNet.Git;
 using Microsoft.EntityFrameworkCore;
@@ -149,6 +150,22 @@ public sealed class EditTests(AppFixture app) : IClassFixture<AppFixture>
     }
 
     [Fact]
+    public async Task What_could_not_be_looked_at_in_time_is_not_saved()
+    {
+        using var s = await PrepareAsync("duzenyavas", ("a.txt", "bir\n"u8.ToArray()));
+        var path = app.PathOf(s.Repo);
+        var result = await app.WithServiceAsync<IServiceProvider, OpResult>(async services =>
+        {
+            var user = s.Repo.Owner;
+            var hasty = new SecretScanner(services.GetRequiredService<GitRunner>()) { TimeLimit = TimeSpan.Zero };
+            var found = (await services.GetRequiredService<JustGitNet.Access.AccessService>().FindAsync(user, s.Repo.Id))!;
+            var branch = (await services.GetRequiredService<GitReader>().ListBranchesAsync(path)).Single(b => b.Name == "main");
+            return await ActivatorUtilities.CreateInstance<JustGitNet.Repos.EditService>(services, hasty).SaveAsync(user, found, path, branch, branch.Tip, "a.txt", "başka\n", null, null);
+        });
+        Assert.Contains("bakılamadı", result.Message);
+    }
+
+    [Fact]
     public async Task Readers_cannot_and_secrets_are_not_saved()
     {
         using var s = await PrepareAsync("duzizin", ("a.txt", Utf8("bir\n")));
@@ -160,7 +177,11 @@ public sealed class EditTests(AppFixture app) : IClassFixture<AppFixture>
         Assert.Equal(HttpStatusCode.Forbidden, (await SaveAsync(s, "a.txt", "x\n", head, web: reader)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await SaveAsync(s, "a.txt", "x\n", head, "pull", "yeni", web: reader)).StatusCode);
 
+        var objects = Directory.GetFiles(Path.Combine(app.PathOf(s.Repo), "objects"), "*", SearchOption.AllDirectories).Length;
         Assert.Contains("şifre ya da anahtar", await ReadPageAsync(await SaveAsync(s, "a.txt", "k = \"" + "gh" + "p_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5" + "\"\n", head)));
+
+        // Not even as something that no branch leads to.
+        Assert.Equal(objects, Directory.GetFiles(Path.Combine(app.PathOf(s.Repo), "objects"), "*", SearchOption.AllDirectories).Length);
         Assert.Equal("bir\n", Encoding.UTF8.GetString(await ReadAsync(s, "a.txt")));
     }
 

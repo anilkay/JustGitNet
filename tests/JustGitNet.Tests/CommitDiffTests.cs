@@ -177,6 +177,32 @@ public class CommitDiffTests(AppFixture app) : IClassFixture<AppFixture>, IAsync
     }
 
     [Fact]
+    public async Task Strange_names_are_read_as_they_are()
+    {
+        Write("a.txt", "bir\n");
+        await SaveAsync("ilk");
+        var blob = await _git.DoAsync(_work, "rev-parse", "HEAD:a.txt");
+        string[] names = ["ş \"tırnak\".txt", "sekme\tlı ğ.txt", "satır\nsonu.txt", "çan\u0007.txt"];
+        var runner = app.Services.GetRequiredService<GitRunner>();
+        var index = await runner.RunAsync(["--git-dir", Repo, "-c", "core.protectNTFS=false", "update-index", "-z", "--index-info"], input: string.Concat(names.Select(n => $"100644 {blob}\t{n}\0")));
+        Assert.True(index.ExitCode == 0, index.Error);
+        var tree = (await runner.RunAsync(["--git-dir", Repo, "-c", "core.protectNTFS=false", "write-tree"])).Output.Trim();
+        var commit = await _git.DoAsync(_work, "commit-tree", "-p", "HEAD", "-m", "adlar", tree);
+        await _git.DoAsync(_work, "branch", "adlar", commit);
+
+        Assert.Equal(names.Order(StringComparer.Ordinal), (await DiffAsync(commit)).Files.Select(f => f.Path).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Pages_beyond_all_reason_are_empty()
+    {
+        // Git is not even asked: there is no such folder.
+        var page = await Reader.ListCommitsAsync(Path.Combine(_work, "yok"), new string('0', 40), 1_000_000);
+        Assert.Empty(page.Items);
+        Assert.False(page.HasNext);
+    }
+
+    [Fact]
     public async Task Only_commits_that_can_be_cloned_are_found()
     {
         Write("a.txt", "gizli\n");

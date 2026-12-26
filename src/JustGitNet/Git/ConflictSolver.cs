@@ -29,9 +29,9 @@ public sealed class ConflictSolver(GitRunner git, TreeEditor editor, ILogger<Con
 
     /// <summary>The tree of the merge with the answers in the place of the conflicts, in their order through all files; null if they do not fit.</summary>
     /// <param name="answers">Whole lines, one character for each byte, for each conflict.</param>
-    public async Task<string?> SolveAsync(string repoPath, string target, string source, IReadOnlyList<string> answers, CancellationToken ct = default)
+    public async Task<string?> SolveAsync(string repoPath, string target, string source, IReadOnlyList<string> answers, CancellationToken ct = default, string? objectFolder = null)
     {
-        if (await MergeAsync(repoPath, target, source, objectFolder: null, ct) is not var (tree, files) || files.Sum(f => f.Conflicts.Count) != answers.Count)
+        if (await MergeAsync(repoPath, target, source, objectFolder, ct) is not var (tree, files) || files.Sum(f => f.Conflicts.Count) != answers.Count)
         {
             return null;
         }
@@ -43,7 +43,7 @@ public sealed class ConflictSolver(GitRunner git, TreeEditor editor, ILogger<Con
             solved.Add((file.Path, file.Mode, string.Concat(file.Plain.SelectMany((text, i) => i < file.Conflicts.Count ? new[] { text, answers[next++] } : [text]))));
         }
 
-        return await editor.WriteTreeAsync(repoPath, tree, solved, ct);
+        return await editor.WriteTreeAsync(repoPath, tree, solved, ct, objectFolder);
     }
 
     private async Task<(string Tree, IReadOnlyList<ConflictFile> Files)?> MergeAsync(string repoPath, string target, string source, string? objectFolder, CancellationToken ct)
@@ -78,7 +78,8 @@ public sealed class ConflictSolver(GitRunner git, TreeEditor editor, ILogger<Con
 
     /// <summary>
     /// Takes a file with git's marks apart. The first and the last mark of each conflict have an id, so no line of a file is taken for
-    /// one. The mark in the middle has none: if several lines could be it, the answer is null.
+    /// one, unless somebody wrote it there on purpose; then two follow each other. The mark in the middle has no id. If several lines could be
+    /// one of them, the answer is null.
     /// </summary>
     public static (IReadOnlyList<string> Plain, IReadOnlyList<ConflictSides> Conflicts)? Parse(string text, string target, string source)
     {
@@ -95,7 +96,7 @@ public sealed class ConflictSolver(GitRunner git, TreeEditor editor, ILogger<Con
 
             var last = lines.FindIndex(i, line => line.StartsWith(end, StringComparison.Ordinal));
             var middles = last < 0 ? [] : Enumerable.Range(i, last - i).Where(at => lines[at].TrimEnd('\n').TrimEnd('\r') == "=======").ToList();
-            if (middles is not [var middle])
+            if (middles is not [var middle] || lines.FindIndex(i + 1, last - i - 1, line => line.StartsWith(start, StringComparison.Ordinal)) >= 0)
             {
                 return null;
             }

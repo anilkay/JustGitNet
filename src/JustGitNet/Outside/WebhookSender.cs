@@ -50,13 +50,13 @@ public sealed class WebhookSender(AppDbContext db, IHttpClientFactory clients, S
 
     private async Task<(int? Status, string? Error)> TryAsync(Webhook hook, string name, string delivery, string body, CancellationToken ct)
     {
-        if (box.Open(hook.ProtectedSecret) is not { } secret)
+        if (box.Open(hook.ProtectedSecret) is not { } secret || WebhookService.AddressOf(hook, box) is not { } address)
         {
-            return (null, "İmza anahtarı okunamıyor. Bir yedekten dönüldüyse webhook'u silip yeniden ekleyin.");
+            return (null, "Adres ya da imza anahtarı okunamıyor. Bir yedekten dönüldüyse webhook'u silip yeniden ekleyin.");
         }
 
         var content = Encoding.UTF8.GetBytes(body);
-        using var request = new HttpRequestMessage(HttpMethod.Post, hook.Url) { Content = new ByteArrayContent(content) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, address) { Content = new ByteArrayContent(content) };
         request.Content.Headers.ContentType = new("application/json");
         request.Headers.Add("User-Agent", "JustGitNet");
         request.Headers.Add("X-GitHub-Event", name);

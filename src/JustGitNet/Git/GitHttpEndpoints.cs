@@ -30,6 +30,13 @@ public static class GitHttpEndpoints
     }
 }
 
+/// <summary>Each of these requests runs a git of its own, and may take hours.</summary>
+public sealed class GitLimiter() : CallLimiter(AtOnce, Waiting)
+{
+    public const int AtOnce = 8;
+    public const int Waiting = 40;
+}
+
 public sealed partial class GitHttpHandler(
     AccessTokenService tokens,
     AccessService access,
@@ -42,6 +49,8 @@ public sealed partial class GitHttpHandler(
     PushEvents events,
     PullService pulls,
     ImportService imports,
+    GitLimiter limiter,
+    TokenFailureLog failures,
     AppDbContext db,
     IOptions<AppOptions> options,
     TimeProvider time,
@@ -59,6 +68,9 @@ public sealed partial class GitHttpHandler(
     private const int MaxDenied = 100;
     private const int MaxDeniedNameLength = 16 * 1024;
 
+    // For the largest push over a slow line. Without an end, a byte now and then would hold a git process for ever.
+    private static readonly TimeSpan MaxBodyTime = TimeSpan.FromHours(6);
+
     // What the server keeps for itself is neither listed nor changed by a client.
     private static readonly string[] Hidden = ["-c", $"transfer.hideRefs={PushLog.HiddenPrefix}", "-c", "receive.advertisePushOptions=true"];
 
@@ -72,13 +84,13 @@ public sealed partial class GitHttpHandler(
             return;
         }
 
-        if (await AuthorizeAsync(context, owner, repo, service) is not var (_, found, _))
+        if (await AuthorizeAsync(context, owner, repo, service) is not var (user, found, _))
         {
             return;
         }
 
         context.Response.ContentType = $"application/x-{service}-advertisement";
-        await GuardAsync(context, () => ExchangeAsync(
+        await GuardAsync(context, user, () => ExchangeAsync(
             context,
             [.. Hidden, service["git-".Length..], "--stateless-rpc", "--http-backend-info-refs", repos.PathOf(found.Repo.Id)],
             Stream.Null,
@@ -93,7 +105,7 @@ public sealed partial class GitHttpHandler(
         }
 
         context.Response.ContentType = $"application/x-{UploadPack}-result";
-        await GuardAsync(context, async () =>
+        await GuardAsync(context, user, async () =>
         {
             var exitCode = await ExchangeAsync(
                 context, [.. Hidden, "upload-pack", "--stateless-rpc", repos.PathOf(found.Repo.Id)], OpenBody(context, MaxUploadPackRequest));
@@ -108,7 +120,7 @@ public sealed partial class GitHttpHandler(
     {
         if (await AuthorizeAsync(context, owner, repo, ReceivePack) is var (user, found, agent))
         {
-            await GuardAsync(context, () => ReceivePackAsync(context, user, found, agent));
+            await GuardAsync(context, user, () => ReceivePackAsync(context, user, found, agent));
         }
     }
 
@@ -239,7 +251,7 @@ public sealed partial class GitHttpHandler(
             if (credentials is not null)
             {
                 // Not the name: some clients put the token there.
-                logger.LogWarning("Git login failed from {Address}", ClientIp.Of(context));
+                failures.Add("Git", ClientIp.Of(context));
             }
 
             context.Response.Headers.WWWAuthenticate = "Basic realm=\"JustGitNet\"";
@@ -320,7 +332,8 @@ public sealed partial class GitHttpHandler(
                 ? new GZipStream(body, CompressionMode.Decompress)
                 : body,
             maxBytes,
-            options.Value.IdleTimeout);
+            options.Value.IdleTimeout,
+            MaxBodyTime);
     }
 
     private async Task<int> ExchangeAsync(
@@ -340,10 +353,18 @@ public sealed partial class GitHttpHandler(
     }
 
     /// <summary>Turns what a client can do wrong into an answer.</summary>
-    private async Task GuardAsync(HttpContext context, Func<Task> serve)
+    private async Task GuardAsync(HttpContext context, User user, Func<Task> serve)
     {
         try
         {
+            using var lease = await limiter.EnterAsync(user.Id, context.RequestAborted);
+            if (!lease.IsAcquired)
+            {
+                context.Response.Headers.RetryAfter = "10";
+                await RefuseAsync(context, StatusCodes.Status429TooManyRequests, "Aynı anda çok fazla git isteğiniz var. Biraz sonra yeniden deneyin.");
+                return;
+            }
+
             await serve();
         }
         catch (PayloadTooLargeException)
@@ -352,7 +373,7 @@ public sealed partial class GitHttpHandler(
         }
         catch (ClientSilentException)
         {
-            await EndAsync(context, StatusCodes.Status408RequestTimeout, "Bağlantı uzun süre sessiz kaldı.");
+            await EndAsync(context, StatusCodes.Status408RequestTimeout, "Bağlantı uzun süre sessiz kaldı ya da çok yavaştı.");
         }
         catch (InvalidDataException)
         {

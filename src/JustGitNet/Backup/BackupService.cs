@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using JustGitNet.Git;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace JustGitNet.Backup;
@@ -19,6 +20,9 @@ public sealed partial class BackupService(IOptions<AppOptions> options, GitRunne
 {
     private const string DatabaseName = "app.db";
     private const int Attempts = 3;
+
+    // It is read into memory. A real one has about a hundred bytes for each repository.
+    private const long MaxManifestLength = 64 * 1024 * 1024;
 
     private readonly AppOptions _options = options.Value;
 
@@ -34,7 +38,7 @@ public sealed partial class BackupService(IOptions<AppOptions> options, GitRunne
             throw new BackupException("Bu klasörde yedeklenecek veri yok.");
         }
 
-        DeleteLeftovers();
+        await DeleteLeftoversAsync();
         var folder = Directory.CreateDirectory(Path.Combine(TempPath, $"backup-{Guid.NewGuid():N}")).FullName;
         try
         {
@@ -132,14 +136,15 @@ public sealed partial class BackupService(IOptions<AppOptions> options, GitRunne
             new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = data, Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite }, ct);
     }
 
-    /// <summary>What a backup leaves behind that was killed.</summary>
-    private void DeleteLeftovers()
+    /// <summary>What a backup or a restore leaves behind that was killed.</summary>
+    private async Task DeleteLeftoversAsync()
     {
-        foreach (var folder in new DirectoryInfo(Directory.CreateDirectory(TempPath).FullName).EnumerateDirectories("backup-*"))
+        var temp = new DirectoryInfo(Directory.CreateDirectory(TempPath).FullName);
+        foreach (var folder in temp.GetDirectories("backup-*").Concat(temp.GetDirectories("restore-*")))
         {
             if (folder.LastWriteTimeUtc < time.GetUtcNow().UtcDateTime.AddDays(-1))
             {
-                folder.Delete(recursive: true);
+                await GitFolder.DeleteAsync(folder.FullName, NullLogger.Instance);
             }
         }
     }
@@ -154,25 +159,35 @@ public sealed partial class BackupService(IOptions<AppOptions> options, GitRunne
             throw new BackupException("Veri klasörü boş değil. Geri yükleme yalnızca boş bir klasöre yapılır, var olan verinin üzerine yazmaz.");
         }
 
+        await DeleteLeftoversAsync();
         var folder = Directory.CreateDirectory(Path.Combine(TempPath, $"restore-{Guid.NewGuid():N}")).FullName;
         try
         {
             await UnpackAsync(input, folder, ct);
             var manifest = await ReadManifestAsync(folder, ct);
             var database = Path.Combine(folder, DatabaseName);
-            await CheckDatabaseAsync(database, manifest, ct);
+            try
+            {
+                await CheckDatabaseAsync(database, manifest, ct);
+            }
+            catch (Exception error) when (error is InvalidCastException or InvalidOperationException or FormatException or OverflowException or IndexOutOfRangeException)
+            {
+                // The tables are there, but not what belongs in them.
+                throw Broken(error);
+            }
+
             foreach (var repo in manifest.Repositories)
             {
                 await RestoreRepoAsync(repo, folder, ct);
             }
 
-            Directory.CreateDirectory(_options.ReposPath);
+            var ready = Directory.CreateDirectory(Path.Combine(folder, "repos")).FullName;
             foreach (var repo in manifest.Repositories)
             {
-                Directory.Move(Path.Combine(folder, $"{repo.Id}.git"), Path.Combine(_options.ReposPath, $"{repo.Id}.git"));
+                Directory.Move(Path.Combine(folder, $"{repo.Id}.git"), Path.Combine(ready, $"{repo.Id}.git"));
             }
 
-            File.Move(database, _options.DatabasePath);
+            PutInPlace(ready, database);
             return manifest;
         }
         catch (Exception error) when (error is SqliteException or JsonException)
@@ -181,7 +196,28 @@ public sealed partial class BackupService(IOptions<AppOptions> options, GitRunne
         }
         finally
         {
-            await GitFolder.DeleteAsync(folder, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+            await GitFolder.DeleteAsync(folder, NullLogger.Instance);
+        }
+    }
+
+    /// <summary>All or nothing: repositories without a database would keep the next attempt from an empty folder.</summary>
+    private void PutInPlace(string repos, string database)
+    {
+        if (Directory.Exists(_options.ReposPath))
+        {
+            // It is empty, or this would not have begun.
+            Directory.Delete(_options.ReposPath);
+        }
+
+        Directory.Move(repos, _options.ReposPath);
+        try
+        {
+            File.Move(database, _options.DatabasePath);
+        }
+        catch
+        {
+            Directory.Move(_options.ReposPath, repos);
+            throw;
         }
     }
 
@@ -202,6 +238,16 @@ public sealed partial class BackupService(IOptions<AppOptions> options, GitRunne
                 if (entry.EntryType != TarEntryType.RegularFile || !EntryPattern().IsMatch(entry.Name) || File.Exists(path))
                 {
                     throw Broken();
+                }
+
+                if (entry.Name == BackupManifest.FileName && entry.Length > MaxManifestLength)
+                {
+                    throw Broken();
+                }
+
+                if (entry.Length > FreeSpace(folder))
+                {
+                    throw new BackupException("Diskte yeterli yer yok. Hiçbir şey geri yüklenmedi.");
                 }
 
                 await using var target = new FileStream(path, FileMode.CreateNew);
@@ -227,6 +273,19 @@ public sealed partial class BackupService(IOptions<AppOptions> options, GitRunne
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException or FormatException or ArgumentException)
         {
             throw Broken(error);
+        }
+    }
+
+    private static long FreeSpace(string folder)
+    {
+        try
+        {
+            return new DriveInfo(Path.GetFullPath(folder)).AvailableFreeSpace;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // A shared folder of another computer does not tell. Writing to it will.
+            return long.MaxValue;
         }
     }
 

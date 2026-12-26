@@ -44,6 +44,9 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     /// <summary>Drawing a page needs everything above it, so it stops at some depth.</summary>
     public const int MaxGraphDepth = 10_000;
 
+    // Git has to walk past all that is skipped. Whoever wants to go further back has a clone.
+    private const int MaxSkip = 100_000;
+
     // Both can be as long as whoever pushed them likes.
     private const int MaxMessageLength = 64 * 1024;
     private const int MaxDiffLength = 4 * 1024 * 1024;
@@ -104,14 +107,14 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     }
 
     /// <summary>
-    /// One page, counted from 1, of the history that ends at a commit. The tip must be an id taken from
+    /// One page, counted from 1, of the history that ends at a commit, up to MaxSkip commits back. The tip must be an id taken from
     /// ListBranchesAsync, never text from a user: git would read "--all" as an option.
     /// </summary>
     public async Task<CommitPage> ListCommitsAsync(
         string repoPath, string tip, int page, int pageSize = 50, CancellationToken ct = default)
     {
         var skip = (page - 1L) * pageSize;
-        if (skip > int.MaxValue)
+        if (skip > MaxSkip)
         {
             return new CommitPage([], HasNext: false, []);
         }
@@ -125,7 +128,7 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
             .Select(f => Read(f.AsSpan(1)))
             .ToList();
         var links = rows.Take(pageSize).Select(f => ParseLink(f[1], f[0]));
-        return new CommitPage(commits, HasNext: rows.Count > pageSize, await DrawAsync(repoPath, tip, (int)skip, links, ct));
+        return new CommitPage(commits, HasNext: rows.Count > pageSize && skip + pageSize <= MaxSkip, await DrawAsync(repoPath, tip, (int)skip, links, ct));
     }
 
     private async Task<IReadOnlyList<GraphRow>> DrawAsync(

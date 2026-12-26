@@ -15,8 +15,29 @@ public sealed class WebhookService(
     private const string Characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     private const int SecretLength = 40;
 
-    public async Task<IReadOnlyList<Webhook>> ListAsync(int repoId, CancellationToken ct = default) =>
-        await db.Webhooks.AsNoTracking().Where(h => h.RepositoryId == repoId).OrderBy(h => h.Id).ToListAsync(ct);
+    /// <summary>With their whole addresses in Url, as far as they can still be read.</summary>
+    public async Task<IReadOnlyList<Webhook>> ListAsync(int repoId, CancellationToken ct = default)
+    {
+        var hooks = await db.Webhooks.AsNoTracking().Where(h => h.RepositoryId == repoId).OrderBy(h => h.Id).ToListAsync(ct);
+        hooks.ForEach(hook => hook.Url = AddressOf(hook, box) ?? hook.Url);
+        return hooks;
+    }
+
+    /// <summary>The whole address; null if it was encrypted with a key that is gone.</summary>
+    public static string? AddressOf(Webhook hook, SecretBox box) => hook.ProtectedUrl is { } closed ? box.Open(closed) : hook.Url;
+
+    /// <summary>Encrypts the addresses from before that was done.</summary>
+    public static async Task CloseOldAsync(AppDbContext db, SecretBox box, CancellationToken ct)
+    {
+        foreach (var hook in await db.Webhooks.Where(h => h.ProtectedUrl == null).ToListAsync(ct))
+        {
+            (hook.Url, hook.ProtectedUrl) = Split(new Uri(hook.Url), box);
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static (string Server, string Closed) Split(Uri address, SecretBox box) => (address.GetLeftPart(UriPartial.Authority) + "/", box.Close(address.AbsoluteUri));
 
     /// <summary>The secret signs every message, so that the receiver can tell who sent it. It is shown once.</summary>
     public async Task<(OpResult Result, string? Secret)> AddAsync(User actor, int repoId, string? url)
@@ -38,7 +59,8 @@ public sealed class WebhookService(
         }
 
         var secret = RandomNumberGenerator.GetString(Characters, SecretLength);
-        var hook = new Webhook { RepositoryId = repoId, Url = address.AbsoluteUri, ProtectedSecret = box.Close(secret), CreatedAt = time.GetUtcNow() };
+        var (server, closed) = Split(address, box);
+        var hook = new Webhook { RepositoryId = repoId, Url = server, ProtectedUrl = closed, ProtectedSecret = box.Close(secret), CreatedAt = time.GetUtcNow() };
         db.Add(hook);
         await audit.AddAsync($"{address.Host} adresine webhook ekledi", actor, repoId);
         await db.SaveChangesAsync();

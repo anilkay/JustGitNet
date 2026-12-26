@@ -364,7 +364,12 @@ public sealed class Webhook
 {
     public int Id { get; set; }
     public int RepositoryId { get; set; }
+
+    /// <summary>The server only. What follows is often a secret itself: whoever knows such an address may write to a chat with it.</summary>
     public required string Url { get; set; }
+
+    /// <summary>The whole address, encrypted. Null for one from before there was this; then Url has all of it until the next start.</summary>
+    public string? ProtectedUrl { get; set; }
 
     /// <summary>Signs the messages. Encrypted, because the server needs it itself again.</summary>
     public required string ProtectedSecret { get; set; }

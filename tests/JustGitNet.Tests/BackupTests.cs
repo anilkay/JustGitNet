@@ -205,6 +205,76 @@ public sealed class BackupTests(AppFixture app) : IClassFixture<AppFixture>, IDi
     }
 
     [Fact]
+    public async Task What_cannot_be_put_in_place_leaves_the_folder_empty()
+    {
+        await AddFullRepoAsync("yarimyedek");
+        var (data, _) = await BackUpAsync();
+        var target = NewFolder();
+
+        // Nothing can take the place of a folder that is not empty.
+        Directory.CreateDirectory(Path.Combine(target, "app.db", "x"));
+        await Assert.ThrowsAnyAsync<Exception>(() => ServiceFor(target).RestoreAsync(new MemoryStream(data)));
+        Directory.Delete(Path.Combine(target, "app.db"), recursive: true);
+        AssertNothingThere(target);
+        await ServiceFor(target).RestoreAsync(new MemoryStream(data));
+        Assert.True(File.Exists(Path.Combine(target, "app.db")));
+    }
+
+    [Fact]
+    public async Task What_an_ended_restore_left_is_deleted_later()
+    {
+        await AddFullRepoAsync("eskiyedek");
+        var (data, _) = await BackUpAsync();
+        var target = NewFolder();
+        var (old, young) = (Path.Combine(target, "tmp", "restore-1"), Path.Combine(target, "tmp", "restore-2"));
+        Directory.CreateDirectory(old);
+        Directory.CreateDirectory(young);
+        Directory.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-2));
+        await ServiceFor(target).RestoreAsync(new MemoryStream(data));
+        Assert.False(Directory.Exists(old));
+        Assert.True(Directory.Exists(young));
+    }
+
+    [Fact]
+    public async Task A_file_larger_than_the_disk_is_refused_at_once()
+    {
+        // A header is enough to claim any size.
+        var header = new byte[512];
+        "app.db"u8.CopyTo(header);
+        "0000600\0"u8.CopyTo(header.AsSpan(100));
+        header[124] = 0x80;
+        header[129] = 1;
+        "00000000000\0"u8.CopyTo(header.AsSpan(136));
+        header[156] = (byte)'0';
+        "ustar\0"u8.CopyTo(header.AsSpan(257));
+        "00"u8.CopyTo(header.AsSpan(263));
+        header.AsSpan(148, 8).Fill((byte)' ');
+        Encoding.ASCII.GetBytes(Convert.ToString(header.Sum(b => (int)b), 8).PadLeft(6, '0') + "\0 ").CopyTo(header, 148);
+        var data = new MemoryStream();
+        await using (var gzip = new GZipStream(data, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            await gzip.WriteAsync(header);
+            await gzip.WriteAsync(new byte[4096]);
+        }
+
+        var target = NewFolder();
+        var error = await Assert.ThrowsAsync<BackupException>(() => ServiceFor(target).RestoreAsync(new MemoryStream(data.ToArray())));
+        Assert.Contains("yer yok", error.Message);
+        AssertNothingThere(target);
+    }
+
+    [Fact]
+    public async Task A_list_without_end_is_refused()
+    {
+        await AddFullRepoAsync("uzunliste");
+        var (data, _) = await BackUpAsync();
+        var swollen = await RepackAsync(data, _ => true, (name, content) => name == "manifest.json" ? [.. content, .. Enumerable.Repeat((byte)' ', 70_000_000)] : content);
+        var target = NewFolder();
+        await Assert.ThrowsAsync<BackupException>(() => ServiceFor(target).RestoreAsync(new MemoryStream(swollen)));
+        AssertNothingThere(target);
+    }
+
+    [Fact]
     public async Task A_backup_without_its_last_bytes_restores_nothing()
     {
         // All files are complete then, but the checksum that would tell so is not.

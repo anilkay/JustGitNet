@@ -63,7 +63,7 @@ public sealed record ConflictPick(string Choice, string Own);
 /// rights as a push to it.
 /// </summary>
 public sealed class PullService(
-    AppDbContext db, AccessService access, GitReader reader, GitRunner git, Merger merger, LineFixer fixer, ConflictSolver solver, SecretScanner scanner, PushLog pushes, PushEvents events, Journey journey,
+    AppDbContext db, AccessService access, GitReader reader, GitRunner git, Merger merger, LineFixer fixer, ConflictSolver solver, SecretScanner scanner, PushLog pushes, PushEvents events, Journey journey, RepoService repos,
     TimeProvider time, ILogger<PullService> logger)
 {
     public const int MaxTitleLength = 200;
@@ -105,19 +105,40 @@ public sealed class PullService(
     {
         var ids = pulls.ConvertAll(p => p.Id);
         var entries = (await db.PullEvents.AsNoTracking().Where(e => ids.Contains(e.PullRequestId) && e.Kind <= PullEventKind.ChangesRequested).OrderBy(e => e.Id)
-            .Select(e => new { e.PullRequestId, e.UserId, e.Kind, HasText = e.Text != "" }).ToListAsync(ct)).ToLookup(e => e.PullRequestId);
+            .Select(e => new { e.PullRequestId, e.UserId, e.Kind, e.CommitId, HasText = e.Text != "" }).ToListAsync(ct)).ToLookup(e => e.PullRequestId);
+
+        // An approval is for what was there. Only where there is one, git has to be asked for the newest commit.
+        var tips = new Dictionary<(int, string), string>();
+        foreach (var repoId in pulls.Where(p => p.State == PullState.Open && entries[p.Id].Any(e => e.Kind == PullEventKind.Approved)).Select(p => p.RepositoryId).Distinct())
+        {
+            try
+            {
+                foreach (var branch in await reader.ListBranchesAsync(repos.PathOf(repoId), ct))
+                {
+                    tips[(repoId, branch.Name)] = branch.Tip;
+                }
+            }
+            catch (Exception error) when (error is InvalidOperationException or IOException)
+            {
+                // One broken repository must not keep the home page away.
+                logger.LogError(error, "The branches of repository {Id} cannot be read", repoId);
+            }
+        }
+
         return pulls.ConvertAll(pull =>
         {
-            var last = entries[pull.Id].Where(e => e.Kind != PullEventKind.Comment).GroupBy(e => e.UserId).Select(g => g.Last().Kind).ToList();
+            var head = pull.State == PullState.Open ? tips.GetValueOrDefault((pull.RepositoryId, pull.Source)) : pull.HeadId;
+            var last = entries[pull.Id].Where(e => e.Kind != PullEventKind.Comment).GroupBy(e => e.UserId).Select(g => g.Last()).ToList();
             return new PullSummary(
                 pull, entries[pull.Id].Count(e => e.HasText),
-                last.Count(kind => kind == PullEventKind.Approved), last.Count(kind => kind == PullEventKind.ChangesRequested));
+                last.Count(e => e.Kind == PullEventKind.Approved && (head is null || e.CommitId == head)), last.Count(e => e.Kind == PullEventKind.ChangesRequested));
         });
     }
 
     /// <summary>With its author and everything said about it, the oldest first.</summary>
     public Task<PullRequest?> FindAsync(int repoId, int number, CancellationToken ct = default) =>
-        db.PullRequests.AsNoTracking().Include(p => p.Author).Include(p => p.Events.OrderBy(e => e.Id)).ThenInclude(e => e.User)
+        // In several statements: in one, the database would repeat all that was said for each of those who were called.
+        db.PullRequests.AsNoTracking().AsSplitQuery().Include(p => p.Author).Include(p => p.Events.OrderBy(e => e.Id)).ThenInclude(e => e.User)
             .Include(p => p.Events).ThenInclude(e => e.DoneBy).Include(p => p.Calls.OrderBy(c => c.User.Username)).ThenInclude(c => c.User)
             .SingleOrDefaultAsync(p => p.RepositoryId == repoId && p.Number == number, ct);
 
@@ -308,11 +329,14 @@ public sealed class PullService(
         var known = (await access.ListReadersAsync(repo)).Where(u => u.Id != userId || agent is not null).ToDictionary(u => u.Username, u => u.Id, StringComparer.Ordinal);
         var named = new HashSet<int>();
         Markdown.ToHtml(text, _ => null, _ => null, name => known.TryGetValue(name, out var id) && (named.Add(id) || true));
+        await using var transaction = await db.Database.BeginTransactionAsync();
         foreach (var id in named)
         {
             await db.Database.ExecuteSqlAsync(
                 $"INSERT INTO PullCalls (PullRequestId, UserId, IsReviewer, NamedIn) VALUES ({pullId}, {id}, 0, {eventId}) ON CONFLICT (PullRequestId, UserId) DO UPDATE SET NamedIn = excluded.NamedIn");
         }
+
+        await transaction.CommitAsync();
     }
 
     /// <summary>A comment, or a review of what the source has at this moment.</summary>
@@ -476,17 +500,20 @@ public sealed class PullService(
             message = CoAuthors.AddTo(message, [$"{entry.User.Username} <{PersonOf(entry.User.Username).Email}>"]);
         }
 
-        var commit = await fixer.CommitAsync(repoPath, source.Tip, entry.CommitId!, entry.Path!, entry.FixStart, entry.FixLines, entry.Fix!, message, me, me);
+        await using var objects = await TemporaryObjects.CreateAsync(repoPath, logger, CancellationToken.None);
+        var commit = await fixer.CommitAsync(repoPath, source.Tip, entry.CommitId!, entry.Path!, entry.FixStart, entry.FixLines, entry.Fix!, message, me, me, objectFolder: objects.Folder);
         if (commit is null || commit == source.Tip)
         {
             return OpResult.Invalid(commit is null ? "Bu satırlar sonra değişmiş, bu yüzden öneri uygulanamıyor." : "Bu düzeltme branch'te zaten var.");
         }
 
         // The words of an agent have not come through a push, where they would have been looked at.
-        if ((await scanner.ScanAsync(repoPath, Path.GetFullPath(Path.Combine(repoPath, "objects")), [commit])).Findings.Count > 0)
+        if (await scanner.ScanAsync(repoPath, objects.Folder, [commit]) is var scan && (scan.IsCut || scan.Findings.Count > 0))
         {
-            return OpResult.Invalid("Öneride şifre ya da anahtar var, bu yüzden uygulanmadı.");
+            return OpResult.Invalid(scan.Findings.Count > 0 ? "Öneride şifre ya da anahtar var, bu yüzden uygulanmadı." : SecretScanner.NoTime);
         }
+
+        objects.Keep(repoPath);
 
         var change = new RefCommand(source.Tip, commit, BranchPrefix + source.Name);
         if (!await pushes.ChangeAsync(user, repo.Repo.Id, repoPath, change, pullNumber: pull.Number))
@@ -538,18 +565,21 @@ public sealed class PullService(
             return OpResult.Invalid("Yazdıklarınız burada kaydedilemeyecek kadar uzun.");
         }
 
-        var tree = await solver.SolveAsync(repoPath, target.Tip, source.Tip, [.. picks.Zip(conflicts, AnswerOf)]);
+        await using var objects = await TemporaryObjects.CreateAsync(repoPath, logger, CancellationToken.None);
+        var tree = await solver.SolveAsync(repoPath, target.Tip, source.Tip, [.. picks.Zip(conflicts, AnswerOf)], objectFolder: objects.Folder);
         if (tree is null)
         {
             return OpResult.Invalid("Conflict'ler bu sırada değişti. Yeniden bakın.");
         }
 
         var me = PersonOf(user.Username);
-        var commit = await merger.CommitAsync(repoPath, tree, [source.Tip, target.Tip], $"Merge branch '{target.Name}' into {source.Name} (#{pull.Number})\n", me, me);
-        if ((await scanner.ScanAsync(repoPath, Path.GetFullPath(Path.Combine(repoPath, "objects")), [commit])).Findings.Count > 0)
+        var commit = await merger.CommitAsync(repoPath, tree, [source.Tip, target.Tip], $"Merge branch '{target.Name}' into {source.Name} (#{pull.Number})\n", me, me, objectFolder: objects.Folder);
+        if (await scanner.ScanAsync(repoPath, objects.Folder, [commit]) is var scan && (scan.IsCut || scan.Findings.Count > 0))
         {
-            return OpResult.Invalid("Yazdıklarınızda şifre ya da anahtar var, bu yüzden kaydedilmedi.");
+            return OpResult.Invalid(scan.Findings.Count > 0 ? "Yazdıklarınızda şifre ya da anahtar var, bu yüzden kaydedilmedi." : SecretScanner.NoTime);
         }
+
+        objects.Keep(repoPath);
 
         var change = new RefCommand(source.Tip, commit, BranchPrefix + source.Name);
         if (!await pushes.ChangeAsync(user, repo.Repo.Id, repoPath, change, pullNumber: pull.Number))
@@ -726,7 +756,7 @@ public sealed class PullService(
 
         var me = PersonOf(user.Username);
         var message = squash
-            ? $"{pull.Title} (#{pull.Number})\n{(pull.Description.Length > 0 ? $"\n{pull.Description}\n" : "")}"
+            ? $"{pull.Title} (#{pull.Number})\n{(pull.Description.Length > 0 ? $"\n{CoAuthors.Quote(pull.Description)}\n" : "")}"
             : $"Merge branch '{pull.Source}' (#{pull.Number})\n\n{pull.Title}\n";
         var author = squash ? await merger.FindAuthorAsync(repoPath, source.Tip) ?? me : me;
         if (squash)
@@ -738,6 +768,17 @@ public sealed class PullService(
         if (await merger.MergeAsync(repoPath, target.Tip, source.Tip, squash, message, author, me) is not { } commit)
         {
             return OpResult.Invalid("Conflict var, bu yüzden merge edilmedi.");
+        }
+
+        // The target cannot move unseen, since git compares it; the source and the pull request itself can.
+        if ((await reader.ListBranchesAsync(repoPath)).FirstOrDefault(b => b.Name == source.Name)?.Tip != source.Tip)
+        {
+            return OpResult.Invalid("Siz bakarken bu PR'a yeni commit geldi. Son hâline bakıp yeniden deneyin.");
+        }
+
+        if (!await db.PullRequests.AnyAsync(p => p.Id == pull.Id && p.State == PullState.Open))
+        {
+            return OpResult.Invalid("Bu PR artık açık değil.");
         }
 
         var merge = new RefCommand(target.Tip, commit, BranchPrefix + target.Name);
@@ -841,7 +882,9 @@ public sealed class PullService(
         }
 
         DateTimeOffset? now = time.GetUtcNow();
-        var changed = await db.PullRequests.Where(p => p.Id == pull.Id && p.State == PullState.Open).ExecuteUpdateAsync(set => set
+        // Closed in the moment in which it was merged, it is merged all the same: the commits are in the target.
+        var isDone = mergeId is not null;
+        var changed = await db.PullRequests.Where(p => p.Id == pull.Id && (p.State == PullState.Open || isDone && p.State == PullState.Closed)).ExecuteUpdateAsync(set => set
             .SetProperty(p => p.State, state).SetProperty(p => p.EndedAt, now)
             .SetProperty(p => p.BaseId, baseId).SetProperty(p => p.HeadId, headId).SetProperty(p => p.MergeId, mergeId));
         if (changed == 0)

@@ -6,6 +6,9 @@ public sealed record SecretScanResult(IReadOnlyList<SecretFinding> Findings, boo
 /// <summary>Looks for secrets in the commits a push brings, before git takes them.</summary>
 public sealed class SecretScanner(GitRunner git)
 {
+    /// <summary>For a single commit made on a page, which is not let in without a look: another attempt costs nothing.</summary>
+    public const string NoTime = "Değişiklikte şifre olup olmadığına zamanında bakılamadı, bu yüzden kaydedilmedi. Yeniden deneyin.";
+
     /// <summary>The first push of a big project may take longer. It is let in then.</summary>
     public TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(60);
 

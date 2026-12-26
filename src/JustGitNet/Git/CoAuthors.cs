@@ -35,19 +35,25 @@ public static partial class CoAuthors
     /// <summary>The message with a line for each of them who is not in it yet. All must be "Name &lt;address&gt;", from git.</summary>
     public static string AddTo(string message, IEnumerable<string> people)
     {
+        // Git looks for such lines in the last paragraph only. If there are some already, these join them.
         var text = message.TrimEnd('\n');
+        var end = text.LastIndexOf("\n\n", StringComparison.Ordinal);
+        string[] last = end >= 0 ? text[(end + 2)..].Split('\n') : [];
+        var hasTrailers = last.Length > 0 && last.All(line => Trailer.IsMatch(line));
+
+        // An address elsewhere in the text names nobody.
         var added = people.DistinctBy(AddressOf, StringComparer.OrdinalIgnoreCase)
-            .Where(person => !text.Contains($"<{AddressOf(person)}>", StringComparison.OrdinalIgnoreCase)).Select(person => $"Co-authored-by: {person}").ToList();
+            .Where(person => !hasTrailers || !last.Any(line => IsFor(line, person))).Select(person => $"Co-authored-by: {person}").ToList();
         if (added.Count == 0)
         {
             return message;
         }
 
-        // Git looks for such lines in the last paragraph only. If there are some already, these join them.
-        var end = text.LastIndexOf("\n\n", StringComparison.Ordinal);
-        var hasTrailers = end >= 0 && text[(end + 2)..].Split('\n').All(line => Trailer.IsMatch(line));
         return $"{text}{(hasTrailers ? "\n" : "\n\n")}{string.Join('\n', added)}\n";
     }
+
+    /// <summary>A text for a message, in which lines such as "Co-authored-by: ..." are quotations: only the commits say who worked on them.</summary>
+    public static string Quote(string text) => Claim.Replace(text, "> $0");
 
     public static string AddressOf(string person) => person[(person.LastIndexOf('<') + 1)..].TrimEnd('>', ' ');
 
@@ -63,7 +69,13 @@ public static partial class CoAuthors
         return !person.TrimEnd().EndsWith('>') ? "" : name.Length > 0 ? name : AddressOf(person).Split('@')[0].Trim();
     }
 
+    private static bool IsFor(string line, string person) =>
+        line.StartsWith("Co-authored-by:", StringComparison.OrdinalIgnoreCase) && line.Contains($"<{AddressOf(person)}>", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsSame(string one, string other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
+
+    [GeneratedRegex(@"^[ \t]*[A-Za-z]+(?:-[A-Za-z]+)*-by[ \t]*:", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
+    private static partial Regex Claim { get; }
 
     [GeneratedRegex(@"^[A-Za-z0-9-]+: \S")]
     private static partial Regex Trailer { get; }

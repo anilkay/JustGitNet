@@ -140,7 +140,7 @@ grep -q "İlk commit" "$WORK/import" || fail "the import did not bring the commi
 step "mirrors to another git server"
 [ "$(status "$URL/repos/new" --data-urlencode "Name=ayna" --data-urlencode "__RequestVerificationToken=$(token /repos/new)")" = 302 ] || fail "creating the target failed"
 [ "$(status "$URL/ali/proje/settings?handler=SetMirror" --data-urlencode "address=http://127.0.0.1:8080/ali/ayna.git" \
-    --data-urlencode "username=ali" --data-urlencode "token=$ACCESS" \
+    --data-urlencode "username=ali" --data-urlencode "token=$ACCESS" --data-urlencode "direction=both" \
     --data-urlencode "__RequestVerificationToken=$(token /ali/proje/settings)")" = 302 ] || fail "the mirror was not set up"
 MIRROR="http://ali:$ACCESS@127.0.0.1:$PORT/ali/ayna.git"
 for _ in $(seq 40); do [ "$(git ls-remote "$MIRROR")" = "$(git ls-remote "$REMOTE")" ] && break; sleep 0.5; done

@@ -113,9 +113,20 @@ public sealed class AccountService(
             return OpResult.NotFound;
         }
 
-        return hasher.VerifyHashedPassword(user, user.PasswordHash, current) == PasswordVerificationResult.Failed
-            ? OpResult.Invalid("Mevcut şifre hatalı.")
-            : await SetPasswordAsync(user, next, "kendi şifresini değiştirdi", user);
+        // Wherever they come from: whoever got into a session shall not find out the password too.
+        if (throttle.IsBlocked(user.Username, ip: null))
+        {
+            return OpResult.Invalid("Çok fazla hatalı deneme yapıldı. 15 dakika sonra yeniden deneyin.");
+        }
+
+        if (hasher.VerifyHashedPassword(user, user.PasswordHash, current) == PasswordVerificationResult.Failed)
+        {
+            throttle.RecordFailure(user.Username, ip: null);
+            return OpResult.Invalid("Mevcut şifre hatalı.");
+        }
+
+        throttle.RecordSuccess(user.Username, ip: null);
+        return await SetPasswordAsync(user, next, "kendi şifresini değiştirdi", user);
     }
 
     /// <summary>For an account that may be in the wrong hands, so its access tokens go too.</summary>

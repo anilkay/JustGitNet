@@ -77,14 +77,16 @@ public sealed class CoAuthorTests(AppFixture app) : IClassFixture<AppFixture>
         using var web = await WebClient.LoggedInAsync(app, "yantek");
         var tip = (await git.RunAsync(work, "rev-parse", "HEAD")).Output.Trim();
         Assert.Equal(HttpStatusCode.Redirect, (await web.PostAsync(
-            "/yantek/proje/pulls/new?branch=yeni&into=main", "", ("title", "Hepsi"), ("description", "Açıklama.\n\nReviewed-by: Veli <veli@example.com>"))).StatusCode);
+            "/yantek/proje/pulls/new?branch=yeni&into=main", "", ("title", "Hepsi"), ("description", "Açıklama.\n\nReviewed-by: Veli <veli@example.com>\nCo-authored-by: Claude <noreply@robot.example>"))).StatusCode);
 
         Assert.Equal(HttpStatusCode.Redirect, (await web.PostAsync("/yantek/proje/pulls/1", "Merge", ("head", tip), ("way", "squash"))).StatusCode);
 
         var trailers = await app.Services.GetRequiredService<GitRunner>().RunAsync(
             ["--git-dir", app.PathOf(repo), "log", "-1", "--format=%an%n%(trailers:only)", "main"]);
         var lines = trailers.Output.Trim().Split('\n');
-        Assert.Equal(["yantek", "Reviewed-by: Veli <veli@example.com>"], lines[..2]);
-        Assert.Equal(["Co-authored-by: Başka Biri <baska@example.com>", "Co-authored-by: Claude Opus <noreply@robot.example>"], lines[2..].Order(StringComparer.Ordinal));
+
+        // The description names nobody, and does not keep out whom a commit names.
+        Assert.Equal("yantek", lines[0]);
+        Assert.Equal(["Co-authored-by: Başka Biri <baska@example.com>", "Co-authored-by: Claude Opus <noreply@robot.example>"], lines[1..].Order(StringComparer.Ordinal));
     }
 }

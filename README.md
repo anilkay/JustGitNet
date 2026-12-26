@@ -427,10 +427,10 @@ podman run --rm -i -v justgitnet-new:/data ghcr.io/anilkay/justgitnet admin rest
 Then start the application with that volume. Passwords and access tokens work as before; everyone logs in again, because the
 backup leaves out the session keys. A token revoked or a user disabled after the backup was made is valid again.
 
-Keys for webhooks and tokens for syncing have to be entered again
-after a restore.
+Webhooks and tokens for syncing have to be entered again after a restore: their secrets are encrypted with a key that is
+not in the file.
 
-The file holds the code, password hashes, hashes of access tokens and the addresses of webhooks, so keep it as safe as the server itself. It is an
+The file holds the code, password hashes, and hashes of access tokens, so keep it as safe as the server itself. It is an
 ordinary `tar.gz` with a [git bundle](https://git-scm.com/docs/git-bundle) of each repository: `git clone 1.bundle` opens
 one without JustGitNet. Try a restore now and then; a backup that was never restored is only a hope.
 

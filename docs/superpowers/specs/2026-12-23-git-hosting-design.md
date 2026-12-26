@@ -61,7 +61,7 @@ Releases with files or notes of their own are out of scope too; the interface li
 
 - Web: a cookie that is `HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS; 14 days, extended with use.
 - When a password changes or an account is deactivated, web sessions become invalid on their next request.
-- **[Decision]** After 5 failed attempts within 15 minutes for the same username and IP pair, `429` is returned for 15 minutes. So it is after 100 failures for a username from everywhere, and after 50 from one address with any username, since addresses can be many or, behind a proxy on a private network, made up. These two do not hold for the address from where that user logged in last; otherwise anybody could lock anybody out. The counters live in memory and reset on restart. They cover the web login only.
+- **[Decision]** After 5 failed attempts within 15 minutes for the same username and IP pair, `429` is returned for 15 minutes. So it is after 100 failures for a username from everywhere, and after 50 from one address with any username, since addresses can be many or, behind a proxy on a private network, made up. These two do not hold for the address from where that user logged in last; otherwise anybody could lock anybody out. The counters live in memory and reset on restart. They cover the web login only. Whoever changes their password gets five attempts at the current one in the same way.
 - The error message does not reveal whether the username or the password was wrong, or that the account is deactivated.
 
 ### Access tokens
@@ -185,9 +185,9 @@ A pull request asks for one branch (the source) to be merged into another (the t
 - A conflict about lines of text can be solved on a page by whoever may push to the source. For each place that both sides have changed, one side is chosen, or both one after the other, or other lines are written. The answers become a merge commit on the source, with the source's commit as its first parent; the target stays as it is. It is recorded like a push and checked for secrets.
 - **[Decision]** The page is computed from the two commits, and an answer to other commits than the current ones is refused. Git's marks carry the ids of the commits, so no line of a file is taken for one. Deleted files, binary files, files over 1 MB, more than 20 files or 100 conflicts, and places where the middle mark is not clear are left to git.
 - Whoever said something about an older commit of the source is shown how many commits are new, and gets a page with only the changes since. It compares two merges into the target as it is now, one with the older commit and one with the current one, so that changes of the target, merged or rebased into the source, are left out. With a conflict in either, the two commits themselves are compared. The page opens only for commits that a review or a comment in the pull request is about.
-- **[Decision]** Two ways to merge: a merge commit, which is always made, or a single commit with all changes (squash) whose author is the author of the source's last commit. The committer is the user who merged. The message holds the title and the number, and a `Co-authored-by` line for everybody else who worked on the commits.
+- **[Decision]** Two ways to merge: a merge commit, which is always made, or a single commit with all changes (squash) whose author is the author of the source's last commit. The committer is the user who merged. The message holds the title and the number, and a `Co-authored-by` line for everybody else who worked on the commits. Such lines in the description of the pull request are quoted, so that it cannot name authors.
 - Deleting the source after the merge is offered to those who could delete it with git. The default branch is never offered.
-- Nothing is merged when there is a conflict, when the source has changed since the user loaded the page, or when the target moves at the same moment. An approval of a source that has changed is refused in the same way, and older ones are marked as given to an earlier state.
+- Nothing is merged when there is a conflict, when the source has changed since the user loaded the page, when it was closed meanwhile, or when the source or the target moves at the same moment. An approval of a source that has changed is refused in the same way, and older ones are marked as given to an earlier state.
 - A merge on the web is a push: it is in the record, can be undone, and is told to webhooks and the sync.
 - If a push with git brings the source into the target, the pull request counts as merged. If one of its branches is deleted, it is closed, and can be reopened when the branch is back.
 - **[Decision]** Only one can be open for the same two branches.
@@ -215,7 +215,8 @@ Git's "smart HTTP" protocol:
 - The `Git-Protocol` header is passed to the `GIT_PROTOCOL` environment variable only if it has the expected form (protocol v2).
 - Clients may gzip large request bodies; the server decompresses them.
 - Bodies and responses are streamed, never collected in memory.
-- ASP.NET Core's default 30 MB limit is raised for `git-receive-pack`. **[Decision]** The limit is configurable and defaults to 2 GB. It also applies to the size after decompression.
+- ASP.NET Core's default 30 MB limit is raised for `git-receive-pack`. **[Decision]** The limit is configurable and defaults to 2 GB. It also applies to the size after decompression. A body may take six hours at most.
+- A user gets at most 8 git requests at the same time over all tokens; 40 more wait for their turn, and beyond that the answer is `429`. Failed logins with a token are logged at most 30 times a minute, with the number of those left out.
 - `git` is started without a shell, with an argument list. If the client disconnects, the process is terminated.
 - No hooks of the hosted repositories run. The only hook is the server's own, see section 6.2.
 
@@ -234,8 +235,8 @@ Git's "smart HTTP" protocol:
 - A comment on a line names the last commit the agent has read. If there is a newer one, nothing is written. The answer repeats the line, so that a wrong number is noticed.
 - A branch must be one from the list and a commit must be a full id that a branch or tag leads to, as on the pages. No text from an agent reaches git as an option, pattern or revision.
 - Answers are plain text of at most about 60,000 characters. A longer one ends with how to get the rest. A wrong argument gets an answer that says what to do instead.
-- A user gets at most 300 requests a minute and 4 at the same time over all tokens; beyond that the answer is `429`.
-- **[Decision]** Tool names, descriptions and answers are English, unlike the pages, because models read them. The server tells the agent to treat contents as data and not as instructions.
+- A user gets at most 300 requests a minute and 4 at the same time over all tokens; beyond that the answer is `429`. The address for build servers (6.4) counts for itself.
+- **[Decision]** Tool names, descriptions and answers are English, unlike the pages, because models read them. The server tells the agent to treat contents, descriptions and comments as data and not as instructions. What people wrote is indented in the answers, so that it cannot pass for a line of the server's own.
 - **[Decision]** The protocol is implemented here and not with a library. The part needed is small.
 
 ### 6.2 Secrets in a push
@@ -248,6 +249,7 @@ A password that was pushed is hard to take back: the record of pushes keeps old 
 - `git push -o sifre-degil` skips the check for one push. Everyone who may push may do so, and the list of pushes shows it.
 - Git keeps the objects of a push in a folder of their own until its `pre-receive` hook has agreed, and deletes them otherwise. The server's hook only passes the question on to the application. It lives in the data folder, which therefore must allow programs to run; if it does not, pushes go through and an error is logged.
 - **[Decision]** After 60 seconds the check gives up and the push is accepted with a note. Otherwise a big project could never arrive. If the check itself fails, the push is refused.
+- What is saved, solved or applied on a page is looked at before it gets into the repository, and refused if there was no time for that.
 - Not looked at: binary files, files over 10 MB, commit messages, and commits that came in by an import.
 
 ### 6.3 Calling other servers
@@ -266,6 +268,7 @@ An owner or admin adds up to 10 addresses to a repository. After each push that 
 - When a pull request is opened, closed, merged or reopened, a `pull_request` event is sent in the same way.
 - What happened before an address was added is not told to it.
 - The secret for the signature is made by the server and shown once.
+- Of the address, only the server is stored readable. The rest is often a secret itself, so the whole is encrypted like the tokens (6.3) and shown to those who manage the repository.
 - An answer in the range 200-299 within 10 seconds counts as received. Otherwise there are two more attempts, after 10 and 60 seconds, unless the answer is a clear refusal such as `404`. Later messages to the same address wait meanwhile, so that an old one never comes last.
 - The user who pushes does not wait for any of this. The settings page shows how the last attempt went, and a button sends a `ping`.
 - **[Decision]** Waiting messages are kept in memory only. Those not sent before the server stops are lost.
@@ -513,7 +516,7 @@ justgitnet-data/
 - `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
 - `RepoImport`: RepositoryId, Url, StartedAt, Error (null while it runs); deleted when it is done
 - `Mirror`: RepositoryId, Url, Username, ProtectedToken, CreatedAt, IsPending, LastSyncAt, LastError, Direction, UserId, Failures
-- `Webhook`: Id, RepositoryId, Url, ProtectedSecret, CreatedAt, LastSentAt, LastStatus, LastError
+- `Webhook`: Id, RepositoryId, Url (the server only), ProtectedUrl, ProtectedSecret, CreatedAt, LastSentAt, LastStatus, LastError
 - `CommitCheck`: Id, RepositoryId, CommitId, Name, State, Text, Link, UserId, At; (RepositoryId, CommitId, Name) unique
 - `BranchRule`: Id, RepositoryId, Pattern, Approvals (null if pushes are allowed), Checks; (RepositoryId, Pattern) unique
 - `BranchRuleUser`: BranchRuleId, UserId, CanForce; (BranchRuleId, UserId) unique
@@ -525,7 +528,7 @@ justgitnet-data/
 - The database is copied first. Repositories created later are not in the backup; those deleted meanwhile are taken out of the copy.
 - **[Decision]** The session keys are left out. Whoever finds a backup could make a session of an admin with them. After a restore everyone logs in again.
 - A repository git cannot read does not stop the backup. It is reported, the exit code is 1, and a restore makes an empty repository in its place.
-- A restore refuses a data folder that holds anything, a damaged or incomplete file, and a file from a newer version. It takes only the names listed above from the file, and moves nothing into place before everything has been checked. An older backup gets the current tables.
+- A restore refuses a data folder that holds anything, a damaged or incomplete file, and a file from a newer version. It takes only the names listed above from the file, and moves nothing into place before everything has been checked; if that fails, the folder is empty again. What does not fit on the disk is refused. An older backup gets the current tables.
 - A file written by the application itself is readable only by its owner, never replaces another one, and gets its name when it is complete.
 
 **Log of changes:**

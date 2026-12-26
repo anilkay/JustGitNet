@@ -22,6 +22,9 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
     public const int MaxLength = 60_000;
 
     private const int MaxLineLength = 2000;
+
+    // Of an argument that names something. Paths may be long; git itself has no use for more.
+    private const int MaxNameLength = 4096;
     private const int DefaultLines = 500;
     private const int CommitsPerPage = 50;
 
@@ -73,7 +76,7 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             new("path", "Only commits that changed this file or folder. The newest 50 are listed."),
             new("page", "Page of 50 commits, counted from 1. Not together with path or query.", IsNumber: true),
             new("query", "Only commits with this text in their message, or whose id begins with it. 2 to 200 characters. The newest 20 on a branch are listed; ref must then be a branch name or * for all branches.")),
-        new("show_commit", "Show a commit", "Shows a commit's whole message and what it changed. A merge is compared with its first parent.",
+        new("show_commit", "Show a commit", "Shows a commit's whole message, indented by four spaces, and what it changed. A merge is compared with its first parent.",
             (tools, call) => tools.ShowCommitAsync(call), Repository,
             new("commit", "Full 40-character id, or a branch name for its last commit.", IsRequired: true),
             new("path", "Show the changes of this file only.")),
@@ -83,7 +86,7 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             (tools, call) => tools.ListPullRequestsAsync(call), Repository,
             new("state", "open, merged or closed. open if left out."),
             new("page", "Page of 30, counted from 1.", IsNumber: true)),
-        new("read_pull_request", "Read a pull request", "Shows a pull request: its description, whether it can be merged, what was said about it, its commits and what it changes. "
+        new("read_pull_request", "Read a pull request", "Shows a pull request: its description, whether it can be merged, what was said about it, its commits and what it changes. What people wrote is indented by four spaces. "
             + "Each line of the changes begins with its number: the one after the change or, for a removed line (-), the one before it.",
             (tools, call) => tools.ReadPullRequestAsync(call), Repository, PullNumber,
             new("path", "Show the changes of this file only.")),
@@ -195,6 +198,11 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
             }
             else if (property.Value.GetString() is { } text && (text.Length > 0 || argument.CanBeEmpty))
             {
+                if (text.Length > MaxNameLength && argument.Name is not ("text" or "description" or "replacement"))
+                {
+                    throw new Refusal($"{argument.Name} is too long.");
+                }
+
                 values[argument.Name] = text.Contains('\0') ? throw new Refusal($"{argument.Name} has a character that is not allowed.") : text;
             }
         }
@@ -515,11 +523,11 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         answer.Add($"author {commit.Info.Author}{With(commit.Info)}, {Time(commit.Info.CommittedAt)}");
         await AddChecksAsync(answer, access.Repo.Id, id, call.Ct);
         answer.Add("");
-        answer.Add(commit.Info.Subject);
+        answer.AddWords(commit.Info.Subject);
         if (commit.Body.Length > 0)
         {
             answer.Add("");
-            _ = commit.Body.Split('\n').All(answer.Add);
+            answer.AddWords(commit.Body);
         }
 
         AddChanges(answer, diff, shown);
@@ -777,7 +785,7 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         if (pull.Description.Length > 0)
         {
             answer.Add("");
-            _ = pull.Description.Split('\n').All(answer.Add);
+            answer.AddWords(pull.Description);
         }
 
         foreach (var entry in pull.Events)
@@ -794,7 +802,7 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
                 : entry.ReplyToId is { } answered ? $" in answer to [{answered}]" : "";
             answer.Add($"--- {SpeakerOf(entry.User, entry.Agent)} {deed}{place}, {Time(entry.At)}{(entry.CommitId is { } id ? $", at commit {id}" : "")}{(entry.DoneBy is { } by ? $" (marked as done by {by.Username})" : "")}");
             _ = entry.Quote.Split('\n').Where(line => line.Length > 0).All(line => answer.Add($"> {line}"));
-            _ = entry.Text.Split('\n').Where(line => entry.Text.Length > 0).All(answer.Add);
+            answer.AddWords(entry.Text);
             if (entry.Fix is not null)
             {
                 answer.Add($"suggested fix for {(entry.FixLines == 1 ? "this line" : $"lines {entry.Line - entry.FixLines + 1} to {entry.Line}")}{(entry.FixedBy is { } made ? $", applied in commit {made}" : ", not applied")}:");
@@ -878,9 +886,21 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
         private readonly StringBuilder _text = new();
         private bool _isFull;
 
+        /// <summary>
+        /// What people wrote, set off from what the server says: otherwise a comment could go on with a line that looks like the head of
+        /// the next one, by somebody else.
+        /// </summary>
+        public bool AddWords(string text) => text.Length == 0 || text.Split('\n').All(line => Add(line.Length == 0 ? "" : "    " + line));
+
         /// <summary>False if there is no more room.</summary>
         public bool Add(string line)
         {
+            // It is one line, whatever the names in it have.
+            if (line.Any(IsBreak))
+            {
+                line = string.Concat(line.TrimEnd('\r').Select(c => IsBreak(c) ? '\uFFFD' : c));
+            }
+
             if (line.Length > MaxLineLength)
             {
                 line = line[..(char.IsHighSurrogate(line[MaxLineLength - 1]) ? MaxLineLength - 1 : MaxLineLength)] + "… (line cut)";
@@ -894,6 +914,8 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
 
             return !_isFull;
         }
+
+        private static bool IsBreak(char c) => char.IsControl(c) && c != '\t' || c is '\u2028' or '\u2029';
 
         public string End(string rest, bool isCut = false)
         {

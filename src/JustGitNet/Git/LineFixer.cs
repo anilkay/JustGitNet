@@ -21,10 +21,11 @@ public sealed class LineFixer(GitRunner git, Merger merger, TreeEditor editor)
     /// <param name="tip">Where the branch is.</param>
     /// <param name="seen">The commit in which the lines have the given numbers.</param>
     /// <param name="replacement">Whole lines, each with a line break at its end; or nothing.</param>
+    /// <param name="objectFolder">Where the new objects go, if not into the repository.</param>
     public Task<string?> CommitAsync(
         string repoPath, string tip, string seen, string path, int firstLine, int lineCount, string replacement, string message, Person author, Person committer,
-        CancellationToken ct = default) =>
-        CommitAsync(repoPath, tip, seen, path, text => Replace(text, firstLine, lineCount, replacement), message, author, committer, ct);
+        CancellationToken ct = default, string? objectFolder = null) =>
+        CommitAsync(repoPath, tip, seen, path, text => Replace(text, firstLine, lineCount, replacement), message, author, committer, objectFolder, ct);
 
     /// <summary>
     /// The whole text of a file for a form, with "\n" at the end of each line; null if a form would not bring it back as it is:
@@ -46,23 +47,25 @@ public sealed class LineFixer(GitRunner git, Merger merger, TreeEditor editor)
 
     /// <summary>The same for the whole text of a file, which keeps its kind of line breaks. Lines that did not change stay as they are.</summary>
     public Task<string?> CommitTextAsync(
-        string repoPath, string tip, string seen, string path, string text, string message, Person author, Person committer, CancellationToken ct = default) =>
-        CommitAsync(repoPath, tip, seen, path, old => Rewrite(old, TreeEditor.FromText(FromForm(text))), message, author, committer, ct);
+        string repoPath, string tip, string seen, string path, string text, string message, Person author, Person committer, CancellationToken ct = default,
+        string? objectFolder = null) =>
+        CommitAsync(repoPath, tip, seen, path, old => Rewrite(old, TreeEditor.FromText(FromForm(text))), message, author, committer, objectFolder, ct);
 
     private async Task<string?> CommitAsync(
-        string repoPath, string tip, string seen, string path, Func<string, string?> change, string message, Person author, Person committer, CancellationToken ct)
+        string repoPath, string tip, string seen, string path, Func<string, string?> change, string message, Person author, Person committer, string? objectFolder,
+        CancellationToken ct)
     {
         if (await editor.FindAsync(repoPath, seen, path, ct) is not { } file || await editor.ReadAsync(repoPath, file.Id, ct) is not { } text || change(text) is not { } changed)
         {
             return null;
         }
 
-        var tree = await editor.WriteTreeAsync(repoPath, seen, [(path, file.Mode, changed)], ct);
+        var tree = await editor.WriteTreeAsync(repoPath, seen, [(path, file.Mode, changed)], ct, objectFolder);
         if (seen != tip)
         {
             // Git knows best where the lines went in the meantime. It wants a commit for that, which nobody will see.
-            var fix = await merger.CommitAsync(repoPath, tree, [seen], message, author, committer, ct);
-            var merge = await git.RunAsync(["--git-dir", repoPath, "merge-tree", "--write-tree", "--no-messages", "--name-only", $"--merge-base={seen}", tip, fix], ct);
+            var fix = await merger.CommitAsync(repoPath, tree, [seen], message, author, committer, ct, objectFolder);
+            var merge = await git.RunAsync(["--git-dir", repoPath, "merge-tree", "--write-tree", "--no-messages", "--name-only", $"--merge-base={seen}", tip, fix], ct, objectFolder: objectFolder);
             if (merge.ExitCode == 1)
             {
                 return null;
@@ -72,7 +75,7 @@ public sealed class LineFixer(GitRunner git, Merger merger, TreeEditor editor)
         }
 
         var before = TreeEditor.Expect(await git.RunAsync(["--git-dir", repoPath, "rev-parse", "--verify", $"{tip}^{{tree}}"], ct), "rev-parse");
-        return tree == before ? tip : await merger.CommitAsync(repoPath, tree, [tip], message, author, committer, ct);
+        return tree == before ? tip : await merger.CommitAsync(repoPath, tree, [tip], message, author, committer, ct, objectFolder);
     }
 
     private static string WithoutMark(string bytes) => bytes.StartsWith(Mark, StringComparison.Ordinal) ? bytes[Mark.Length..] : bytes;

@@ -9,7 +9,8 @@ namespace JustGitNet.Repos;
 
 /// <summary>Small changes to a file on the page, for which nobody should have to clone. Each is a commit, and a push in the list of pushes.</summary>
 public sealed class EditService(
-    AppDbContext db, AccessService access, LineFixer fixer, SecretScanner scanner, PushLog pushes, PullService pulls, ImportService imports, TimeProvider time)
+    AppDbContext db, AccessService access, LineFixer fixer, SecretScanner scanner, PushLog pushes, PullService pulls, ImportService imports, TimeProvider time,
+    ILogger<EditService> logger)
 {
     public const int MaxMessageLength = 5000;
 
@@ -72,7 +73,8 @@ public sealed class EditService(
         }
 
         var me = PullService.PersonOf(user.Username);
-        var commit = await fixer.CommitTextAsync(repoPath, branch.Tip, seen, path, text, words.Length > 0 ? words + "\n" : $"Update {path}\n", me, me);
+        await using var objects = await TemporaryObjects.CreateAsync(repoPath, logger, CancellationToken.None);
+        var commit = await fixer.CommitTextAsync(repoPath, branch.Tip, seen, path, text, words.Length > 0 ? words + "\n" : $"Update {path}\n", me, me, objectFolder: objects.Folder);
         if (commit is null || commit == branch.Tip)
         {
             return OpResult.Invalid(commit is null
@@ -80,10 +82,12 @@ public sealed class EditService(
                 : "Dosyada bir değişiklik yok.");
         }
 
-        if ((await scanner.ScanAsync(repoPath, Path.GetFullPath(Path.Combine(repoPath, "objects")), [commit])).Findings.Count > 0)
+        if (await scanner.ScanAsync(repoPath, objects.Folder, [commit]) is var scan && (scan.IsCut || scan.Findings.Count > 0))
         {
-            return OpResult.Invalid("Metinde şifre ya da anahtar var, bu yüzden kaydedilmedi.");
+            return OpResult.Invalid(scan.Findings.Count > 0 ? "Metinde şifre ya da anahtar var, bu yüzden kaydedilmedi." : SecretScanner.NoTime);
         }
+
+        objects.Keep(repoPath);
 
         var change = new RefCommand(newBranch is null ? branch.Tip : new string('0', commit.Length), commit, BranchPrefix + goal);
         if (!await pushes.ChangeAsync(user, repo.Repo.Id, repoPath, change))

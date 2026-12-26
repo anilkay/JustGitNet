@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.RegularExpressions;
 using JustGitNet.Data;
 using JustGitNet.Git;
 using Microsoft.EntityFrameworkCore;
@@ -6,8 +7,13 @@ using Microsoft.Extensions.Options;
 
 namespace JustGitNet;
 
-public static class Startup
+public static partial class Startup
 {
+    private static readonly Version OldestGit = new(2, 40);
+
+    [GeneratedRegex(@"[0-9]{1,4}\.[0-9]{1,4}")]
+    private static partial Regex VersionPattern();
+
     /// <summary>Prepares the data folder and database, and stops with a clear message if git is missing.</summary>
     public static async Task InitializeAsync(IServiceProvider services)
     {
@@ -28,6 +34,11 @@ public static class Startup
         }
     }
 
+    /// <summary>What is wrong with a git that calls itself so, or null. Older ones lack commands and safeguards that are relied on here.</summary>
+    public static string? FindFault(string printed) =>
+        VersionPattern().Match(printed) is { Success: true } match && Version.Parse(match.Value) is var version && version < OldestGit
+            ? $"git {version} çok eski: en az {OldestGit} gerekiyor. git'i güncelleyin ya da JustGitNet:GitPath ayarına yenisinin tam yolunu yazın." : null;
+
     private static async Task RequireGitAsync(GitRunner git, string path)
     {
         try
@@ -35,6 +46,11 @@ public static class Startup
             var result = await git.RunAsync(["--version"]);
             if (result.ExitCode == 0)
             {
+                if (FindFault(result.Output) is { } fault)
+                {
+                    throw new InvalidOperationException(fault);
+                }
+
                 return;
             }
         }

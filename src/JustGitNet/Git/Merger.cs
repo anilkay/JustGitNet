@@ -30,13 +30,15 @@ public sealed class Merger(GitRunner git, TimeProvider time)
 
     /// <summary>Commits a tree that is already written, now.</summary>
     public async Task<string> CommitAsync(
-        string repoPath, string tree, IReadOnlyList<string> parents, string message, Person author, Person committer, CancellationToken ct = default)
+        string repoPath, string tree, IReadOnlyList<string> parents, string message, Person author, Person committer, CancellationToken ct = default,
+        string? objectFolder = null)
     {
         var now = time.GetLocalNow();
         var date = string.Create(CultureInfo.InvariantCulture, $"@{now.ToUnixTimeSeconds()} {(now.Offset < TimeSpan.Zero ? '-' : '+')}{now.Offset:hhmm}");
         var commit = await git.RunAsync(
             ["--git-dir", repoPath, "commit-tree", .. parents.SelectMany(parent => new[] { "-p", parent }), "-F", "-", tree],
             ct,
+            objectFolder: objectFolder,
             input: message,
             environment: new Dictionary<string, string>
             {

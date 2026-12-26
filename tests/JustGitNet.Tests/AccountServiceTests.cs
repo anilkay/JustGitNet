@@ -115,6 +115,19 @@ public class AccountServiceTests(AppFixture app) : IClassFixture<AppFixture>
     }
 
     [Fact]
+    public async Task The_current_password_cannot_be_guessed_without_end()
+    {
+        var user = await app.AddUserAsync("tahminci");
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Contains("hatalı", (await Accounts(a => a.ChangePasswordAsync(user.Id, "yanlis-parola", "yeni-parola-1"))).Message);
+        }
+
+        Assert.Contains("15 dakika", (await Accounts(a => a.ChangePasswordAsync(user.Id, Password, "yeni-parola-1"))).Message);
+        Assert.Equal(user.SecurityStamp, (await app.ReloadAsync(user)).SecurityStamp);
+    }
+
+    [Fact]
     public async Task Resetting_the_password_ends_sessions()
     {
         var user = await app.AddUserAsync("sifirlanan");

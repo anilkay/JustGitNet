@@ -133,6 +133,8 @@ public sealed class PullSolveTests(AppFixture app) : IClassFixture<AppFixture>
     [InlineData("<<<<<<< T\nx\n=======\n=======\ny\n>>>>>>> S\n", null)]
     [InlineData("<<<<<<< T\nx\n=======\ny\n", null)]
     [InlineData("a\n", null)]
+    [InlineData("a\n<<<<<<< T\nb\n<<<<<<< T\n1\n=======\n2\n>>>>>>> S\n", null)]
+    [InlineData("<<<<<<< T\n1\n<<<<<<< T\n=======\n2\n>>>>>>> S\n", null)]
     public void Marks_are_told_from_the_text(string text, string? expected)
     {
         var found = ConflictSolver.Parse(text, "T", "S");

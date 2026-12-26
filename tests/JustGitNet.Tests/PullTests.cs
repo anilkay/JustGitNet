@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using JustGitNet.Accounts;
 using JustGitNet.Data;
 using JustGitNet.Git;
 using JustGitNet.Repos;
@@ -173,6 +174,58 @@ public sealed class PullTests(AppFixture app) : IClassFixture<AppFixture>
         Assert.Equal(commit, await s.Git.DoAsync(s.Work, "rev-parse", "origin/main"));
         Assert.Contains("artık açık değil", await WebClient.TextAsync(await s.Web.PostAsync(page, "Merge", ("head", source))));
         await app.AssertIntactAsync(s.Repo);
+    }
+
+    private async Task<OpResult> MergeLateAsync(Setup s, Func<Task> meanwhile)
+    {
+        var repo = app.PathOf(s.Repo);
+        var branches = await app.Services.GetRequiredService<GitReader>().ListBranchesAsync(repo);
+        return await app.WithServiceAsync<IServiceProvider, OpResult>(async services =>
+        {
+            var pulls = services.GetRequiredService<PullService>();
+            var pull = (await pulls.FindAsync(s.Repo.Id, 1))!;
+            var found = (await services.GetRequiredService<JustGitNet.Access.AccessService>().FindAsync(s.Owner, s.Repo.Id))!;
+            var (source, target) = (branches.Single(b => b.Name == "yeni"), branches.Single(b => b.Name == "main"));
+            await meanwhile();
+            return await pulls.MergeAsync(s.Owner, found, repo, pull, source, target, source.Tip, squash: false, deleteSource: false);
+        });
+    }
+
+    [Fact]
+    public async Task A_commit_that_comes_while_it_is_merged_is_not_left_behind()
+    {
+        using var s = await PrepareAsync("prgecyarisi");
+        await OpenAsync(s);
+        var main = await TipAsync(s, "main");
+        var result = await MergeLateAsync(s, async () =>
+        {
+            await s.Git.DoAsync(s.Work, "switch", "-q", "yeni");
+            await s.Git.CommitAsync(s.Work, "d.txt", "d\n", "son anda");
+            await s.Git.DoAsync(s.Work, "push", "-q", "origin", "yeni");
+        });
+        Assert.Contains("yeni commit geldi", result.Message);
+        Assert.Equal(main, await TipAsync(s, "main"));
+    }
+
+    [Fact]
+    public async Task What_was_closed_meanwhile_is_not_merged()
+    {
+        using var s = await PrepareAsync("prkapandi");
+        var page = await OpenAsync(s);
+        var main = await TipAsync(s, "main");
+        var result = await MergeLateAsync(s, async () => await s.Web.PostAsync(page, "Close"));
+        Assert.Contains("artık açık değil", result.Message);
+        Assert.Equal(main, await TipAsync(s, "main"));
+    }
+
+    [Fact]
+    public async Task A_description_makes_nobody_an_author()
+    {
+        using var s = await PrepareAsync("prsahteyazar");
+        var page = await OpenAsync(s, "Üç yazıyla", "Neden: gerekti\n\nCo-authored-by: Sahte <sahte@example.com>\nsigned-off-by : Sahte <sahte@example.com>");
+        Assert.Equal(HttpStatusCode.Redirect, (await s.Web.PostAsync(page, "Merge", await MergeFormAsync(s, "squash"))).StatusCode);
+        Assert.Equal("", await GitAsync(s, "log", "-1", "--format=%(trailers)", "main"));
+        Assert.Contains("> Co-authored-by: Sahte", await GitAsync(s, "log", "-1", "--format=%B", "main"));
     }
 
     [Fact]

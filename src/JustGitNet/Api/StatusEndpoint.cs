@@ -3,11 +3,13 @@ using System.Text.Json;
 using JustGitNet.Access;
 using JustGitNet.Accounts;
 using JustGitNet.Data;
-using JustGitNet.Mcp;
 using JustGitNet.Repos;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace JustGitNet.Api;
+
+/// <summary>Of its own, so that a user's agent and build server do not take each other's room.</summary>
+public sealed class StatusLimiter() : CallLimiter(atOnce: 4, waiting: 50, perMinute: 300);
 
 /// <summary>
 /// Where a build server says how a commit did. The address and the fields are those of GitHub's commit statuses, because
@@ -24,7 +26,7 @@ public static class StatusEndpoint
 
     private static async Task<IResult> SaveAsync(
         HttpContext context, string owner, string repo, string commit,
-        AccessTokenService tokens, AccessService access, CheckService checks, McpLimiter limiter, ILogger<CheckService> logger)
+        AccessTokenService tokens, AccessService access, CheckService checks, StatusLimiter limiter, TokenFailureLog failures)
     {
         var ct = context.RequestAborted;
         var header = context.Request.Headers.Authorization.ToString();
@@ -34,7 +36,7 @@ public static class StatusEndpoint
         {
             if (header.Length > 0)
             {
-                logger.LogWarning("API login failed from {Address}", ClientIp.Of(context));
+                failures.Add("API", ClientIp.Of(context));
             }
 
             context.Response.Headers.WWWAuthenticate = "Bearer realm=\"JustGitNet\"";

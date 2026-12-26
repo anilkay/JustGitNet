@@ -14,7 +14,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226182338_TwoWaySync";
+    public override string LastMigrationId => "20261226191936_CloseWebhookAddresses";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -639,6 +639,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("ProtectedSecret")
                     .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ProtectedUrl")
                     .HasColumnType("TEXT");
 
                 b.Property<int>("RepositoryId")

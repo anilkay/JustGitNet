@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace JustGitNet.Git;
 
@@ -169,8 +170,38 @@ public sealed record CommitDiff(int FileCount, long Added, long Removed, IReadOn
         return first.Length > 2 ? first[2..] : first;
     }
 
-    // Git puts names with unusual characters in quotes.
-    private static string Unquote(string name) => name.Length > 1 && name[0] == '"' && name[^1] == '"' ? name[1..^1] : name;
+    /// <summary>Git puts names with unusual characters in quotes, and writes those as in C: \t, \", or \303 for a byte.</summary>
+    private static string Unquote(string name)
+    {
+        if (name.Length < 2 || name[0] != '"' || name[^1] != '"')
+        {
+            return name;
+        }
+
+        var bytes = new List<byte>();
+        for (var i = 1; i < name.Length - 1;)
+        {
+            if (name[i] != '\\')
+            {
+                var end = name.IndexOf('\\', i) is var next and > 0 ? next : name.Length - 1;
+                bytes.AddRange(Encoding.UTF8.GetBytes(name[i..end]));
+                i = end;
+                continue;
+            }
+
+            if (i + 3 < name.Length && name.AsSpan(i + 1, 3) is var digits && !digits.ContainsAnyExceptInRange('0', '7'))
+            {
+                bytes.Add((byte)Convert.ToInt32(digits.ToString(), 8));
+                i += 4;
+                continue;
+            }
+
+            bytes.Add((byte)(name[i + 1] switch { 'a' => '\a', 'b' => '\b', 'f' => '\f', 'n' => '\n', 'r' => '\r', 't' => '\t', 'v' => '\v', var other => other }));
+            i += 2;
+        }
+
+        return Encoding.UTF8.GetString([.. bytes]);
+    }
 
     /// <summary>"@@ -5,2 +7 @@": two lines from line 5 became one line at line 7.</summary>
     private static (int Before, int BeforeCount, int After, int AfterCount) ParseRange(string line)

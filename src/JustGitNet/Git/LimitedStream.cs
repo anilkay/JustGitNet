@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace JustGitNet.Git;
 
 public sealed class PayloadTooLargeException() : IOException("The request body is larger than allowed.");
@@ -6,10 +8,12 @@ public sealed class ClientSilentException() : IOException("The client has stoppe
 
 /// <summary>
 /// Reads another stream and fails as soon as it turns out to be longer than allowed, or when a single
-/// read has to wait longer than allowed.
+/// read has to wait longer than allowed, or all of them together take longer than allowed.
 /// </summary>
-public sealed class LimitedStream(Stream inner, long maxBytes, TimeSpan idleTimeout) : Stream
+public sealed class LimitedStream(Stream inner, long maxBytes, TimeSpan idleTimeout, TimeSpan totalTimeout) : Stream
 {
+    private readonly long _start = Stopwatch.GetTimestamp();
+
     public long BytesRead { get; private set; }
 
     public override bool CanRead => true;
@@ -20,8 +24,14 @@ public sealed class LimitedStream(Stream inner, long maxBytes, TimeSpan idleTime
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
+        var left = totalTimeout - Stopwatch.GetElapsedTime(_start);
+        if (left <= TimeSpan.Zero)
+        {
+            throw new ClientSilentException();
+        }
+
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        patience.CancelAfter(idleTimeout);
+        patience.CancelAfter(left < idleTimeout ? left : idleTimeout);
         try
         {
             return Count(await inner.ReadAsync(buffer, patience.Token));

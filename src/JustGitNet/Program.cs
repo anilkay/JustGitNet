@@ -81,7 +81,10 @@ services.AddScoped<EditService>();
 services.AddScoped<CheckService>();
 services.AddScoped<Journey>();
 services.AddScoped<GitHttpHandler>();
+services.AddSingleton<GitLimiter>();
 services.AddSingleton<McpLimiter>();
+services.AddSingleton<StatusLimiter>();
+services.AddSingleton<TokenFailureLog>();
 services.AddScoped<McpTools>();
 services.AddScoped<McpHandler>();
 

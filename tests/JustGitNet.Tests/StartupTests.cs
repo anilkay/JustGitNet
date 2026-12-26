@@ -30,6 +30,24 @@ public class StartupTests(AppFixture app) : IClassFixture<AppFixture>
         }
     }
 
+    [Theory]
+    [InlineData("git version 2.39.5", false)]
+    [InlineData("git version 1.99.1", false)]
+    [InlineData("git version 2.40.0", true)]
+    [InlineData("git version 2.52.0.windows.1", true)]
+    [InlineData("git version 3.0.0-rc1", true)]
+    [InlineData("git version 2.39.5 (Apple Git-154)", false)]
+    [InlineData("something else", true)]
+    public void Old_git_is_told_from_new(string printed, bool isGood)
+    {
+        var fault = Startup.FindFault(printed);
+        Assert.Equal(isGood, fault is null);
+        if (!isGood)
+        {
+            Assert.Contains("en az 2.40", fault);
+        }
+    }
+
     [Fact]
     public async Task Leftover_migration_lock_does_not_block_startup()
     {

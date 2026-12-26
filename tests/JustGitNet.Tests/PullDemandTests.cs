@@ -130,6 +130,24 @@ public sealed class PullDemandTests(AppFixture app) : IClassFixture<AppFixture>
     }
 
     [Fact]
+    public async Task The_list_counts_approvals_of_the_last_commit_only()
+    {
+        using var s = await PrepareAsync("listeonayi", "1");
+        using var writer = await JoinAsync(s, "listeonayiyazar", AccessLevel.Write);
+        await s.SayAsync(writer, "Approved");
+        Assert.Contains("1 onay", await s.ReadAsync("/listeonayi/proje/pulls"));
+        await s.Git.CommitAsync(s.Work, "b.txt", "3\n", "üçüncü");
+        await s.Git.DoAsync(s.Work, "push", "-q", "origin", "yeni");
+        Assert.DoesNotContain("1 onay", await s.ReadAsync("/listeonayi/proje/pulls"));
+        Assert.DoesNotContain("1 onay", await s.ReadAsync("/"));
+
+        // What was merged keeps those it was merged with.
+        await s.SayAsync(writer, "Approved");
+        Assert.Equal(HttpStatusCode.Redirect, (await s.MergeAsync()).StatusCode);
+        Assert.Contains("1 onay", await s.ReadAsync("/listeonayi/proje/pulls?state=merged"));
+    }
+
+    [Fact]
     public async Task Does_not_count_the_approval_of_who_is_gone()
     {
         using var s = await PrepareAsync("ayrilan", "1");

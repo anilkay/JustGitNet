@@ -114,9 +114,9 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
             return await db.SaveChangesAsync();
         });
         var open = await AskAsync("mcppr", "read_pull_request", new { repository = "mcppr/proje", number = 1 });
-        Assert.Matches(@"mcppr wrote \[(\d+)\] on src/a\.cs line 3 after the change, .* \(marked as done by mcppr\)\n> \+    int x;\nAdı kısa\n\n--- mcppr wrote in answer to \[\1\], ", open);
+        Assert.Matches(@"mcppr wrote \[(\d+)\] on src/a\.cs line 3 after the change, .* \(marked as done by mcppr\)\n> \+    int x;\n    Adı kısa\n\n--- mcppr wrote in answer to \[\1\], ", open);
         Assert.Contains("\ncheck build: failure, 3 errors\n", open);
-        foreach (var part in new[] { "#1 Alan\nopen, main into eski", "no conflicts", "Neden\nböyle", "mcppr wrote", "bakar mısınız", "1 commits:", ids[2], "=== src/a.cs: ", "+    int x;" })
+        foreach (var part in new[] { "#1 Alan\nopen, main into eski", "no conflicts", "    Neden\n    böyle", "mcppr wrote", "bakar mısınız", "1 commits:", ids[2], "=== src/a.cs: ", "+    int x;" })
         {
             Assert.Contains(part, open);
         }
@@ -285,6 +285,14 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(app.TokenOf("sakin"), Request("ping"))).StatusCode);
     }
 
+    [Fact]
+    public async Task Arguments_have_an_end()
+    {
+        await app.AddUserAsync("uzuncu");
+        var error = await RefusedAsync("uzuncu", "list_branches", new { repository = "uzuncu/" + new string('a', 100_000) });
+        Assert.Contains("repository is too long", error);
+    }
+
     // ---- The tools ----
 
     [Fact]
@@ -348,7 +356,7 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
         Assert.Contains("1 files changed, 1 lines added, 0 removed", commit);
         Assert.Contains("=== src/a.cs: modified, +1 -0\n", commit);
         Assert.Contains("\n+    int x;\n", commit);
-        Assert.Contains("İlk commit\n\nUzun açıklama.\n", await AskAsync("gezgin", "show_commit", new { repository, commit = ids[0] }));
+        Assert.Contains("    İlk commit\n\n    Uzun açıklama.\n", await AskAsync("gezgin", "show_commit", new { repository, commit = ids[0] }));
 
         var origins = (await AskAsync("gezgin", "find_line_origins", new { repository, path = "src/a.cs" })).Split('\n')[1..];
         Assert.Equal([$"1-2  {ids[0]}", $"3-3  {ids[2]}", $"4-4  {ids[0]}"], origins.Select(o => o[..45]));
