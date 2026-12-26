@@ -48,12 +48,17 @@ public sealed record PullDemand(int Needed, int Given, IReadOnlyList<string> Aga
 /// <param name="Text">What shall stand there; nothing to delete them.</param>
 public sealed record ProposedFix(string RepoPath, int FirstLine, string Text);
 
+/// <summary>What shall stand in the place of one conflict.</summary>
+/// <param name="Choice">"target", "source", "both" or "own".</param>
+/// <param name="Own">The lines the user has written, with "\n" at the end of each.</param>
+public sealed record ConflictPick(string Choice, string Own);
+
 /// <summary>
 /// Requests to merge one branch into another, and what is said about them. Merging moves a branch, so it needs the same
 /// rights as a push to it.
 /// </summary>
 public sealed class PullService(
-    AppDbContext db, AccessService access, GitReader reader, GitRunner git, Merger merger, LineFixer fixer, SecretScanner scanner, PushLog pushes, PushEvents events, Journey journey,
+    AppDbContext db, AccessService access, GitReader reader, GitRunner git, Merger merger, LineFixer fixer, ConflictSolver solver, SecretScanner scanner, PushLog pushes, PushEvents events, Journey journey,
     TimeProvider time, ILogger<PullService> logger)
 {
     public const int MaxTitleLength = 200;
@@ -490,6 +495,79 @@ public sealed class PullService(
         await db.Repositories.Where(r => r.Id == repo.Repo.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.LastPushAt, now));
         await SettleAsync(user, repo.Repo.Id, repoPath, [change]);
         return OpResult.Ok;
+    }
+
+    /// <summary>Merges the target into the source with the user's answer to each conflict. That is a push to the source, and needs the right to it.</summary>
+    /// <param name="seenSource">Where the source was on the page the user saw.</param>
+    public async Task<OpResult> SolveAsync(
+        User user, RepoAccess repo, string repoPath, PullRequest pull, BranchInfo source, BranchInfo target, string? seenSource, string? seenTarget, IReadOnlyList<ConflictPick> picks)
+    {
+        if (!(await RightsAsync(user, repo, pull, source)).CanFix)
+        {
+            return OpResult.Forbidden;
+        }
+
+        if (pull.State != PullState.Open)
+        {
+            return OpResult.Invalid("Bu PR artık açık değil.");
+        }
+
+        if (seenSource != source.Tip || seenTarget != target.Tip)
+        {
+            return OpResult.Invalid("Siz bakarken branch'lerden birine yeni commit geldi. Conflict'lere yeniden bakın.");
+        }
+
+        if (await solver.FindAsync(repoPath, target.Tip, source.Tip) is not { } files)
+        {
+            return OpResult.Invalid("Burada çözülecek bir conflict yok.");
+        }
+
+        var conflicts = files.SelectMany(file => file.Conflicts).ToList();
+        if (picks.Count != conflicts.Count || picks.Any(pick => pick.Choice is not ("target" or "source" or "both" or "own")))
+        {
+            return OpResult.Invalid("Her conflict için bir seçim yapın.");
+        }
+
+        if (picks.Sum(pick => (long)pick.Own.Length) > TreeEditor.MaxLength)
+        {
+            return OpResult.Invalid("Yazdıklarınız burada kaydedilemeyecek kadar uzun.");
+        }
+
+        var tree = await solver.SolveAsync(repoPath, target.Tip, source.Tip, [.. picks.Zip(conflicts, AnswerOf)]);
+        if (tree is null)
+        {
+            return OpResult.Invalid("Conflict'ler bu sırada değişti. Yeniden bakın.");
+        }
+
+        var me = PersonOf(user.Username);
+        var commit = await merger.CommitAsync(repoPath, tree, [source.Tip, target.Tip], $"Merge branch '{target.Name}' into {source.Name} (#{pull.Number})\n", me, me);
+        if ((await scanner.ScanAsync(repoPath, Path.GetFullPath(Path.Combine(repoPath, "objects")), [commit])).Findings.Count > 0)
+        {
+            return OpResult.Invalid("Yazdıklarınızda şifre ya da anahtar var, bu yüzden kaydedilmedi.");
+        }
+
+        var change = new RefCommand(source.Tip, commit, BranchPrefix + source.Name);
+        if (!await pushes.ChangeAsync(user, repo.Repo.Id, repoPath, change, pullNumber: pull.Number))
+        {
+            return OpResult.Invalid($"{source.Name} branch'i bu sırada değişti, bu yüzden kaydedilmedi. Yeniden deneyin.");
+        }
+
+        var now = time.GetUtcNow();
+        await db.Repositories.Where(r => r.Id == repo.Repo.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.LastPushAt, now));
+        await SettleAsync(user, repo.Repo.Id, repoPath, [change]);
+        return OpResult.Ok;
+    }
+
+    private static string AnswerOf(ConflictPick pick, ConflictSides sides)
+    {
+        if (pick.Choice != "own")
+        {
+            return pick.Choice switch { "target" => sides.Target, "source" => sides.Source, _ => sides.Both };
+        }
+
+        // What follows begins on a line of its own, and the file keeps its kind of line breaks.
+        var text = pick.Own.Length == 0 || pick.Own.EndsWith('\n') ? pick.Own : pick.Own + "\n";
+        return TreeEditor.FromText(sides.Both.Contains("\r\n", StringComparison.Ordinal) ? text.Replace("\n", "\r\n", StringComparison.Ordinal) : text);
     }
 
     /// <summary>For commits made on a page. The address leads nowhere: the real one of the user is nobody's business.</summary>

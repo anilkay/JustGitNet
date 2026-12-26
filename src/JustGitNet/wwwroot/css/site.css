@@ -455,6 +455,12 @@ kbd { min-width: 1.75rem; padding: .125rem .5rem; text-align: center; font: .875
 .ways label { display: flex; align-items: flex-start; gap: .625rem; margin: .625rem 0 0; font-weight: 400; }
 .ways input { flex: none; width: 1.25rem; height: 1.25rem; min-height: 0; margin: .15rem 0 0; accent-color: var(--accent-fill); }
 .ways .muted { display: block; font-size: .875rem; }
+.solve > .card { margin-top: 1rem; }
+.solve .ways + .ways { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+.sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 0 1rem; }
+.sides > div { min-width: 0; }
+.solve details { margin-top: .625rem; }
+.solve textarea { font-family: var(--mono); font-size: .875rem; line-height: 1.6; tab-size: 4; white-space: pre; overflow: auto; }
 .people { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
 .people legend { margin-top: 1rem; }
 .ways + .check { margin-top: 1rem; }

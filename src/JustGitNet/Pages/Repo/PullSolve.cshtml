@@ -1,0 +1,77 @@
+@page "/{owner}/{repo}/pulls/{number:int:min(1)}/solve"
+@using JustGitNet.Repos
+@model PullSolveModel
+@{
+    var pull = Model.Pull;
+    ViewData["Title"] = $"Conflict çöz · PR #{pull.Number} · {Model.FullName}";
+    ViewData["Tab"] = "pulls";
+    var number = 0;
+    var total = Model.Files?.Sum(file => file.Conflicts.Count) ?? 0;
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/files.css" asp-append-version="true">
+}
+<partial name="_RepoHeader" model="Model" />
+<aside class="lesson">
+    <h2>Conflict nedir?</h2>
+    <p>İki branch aynı satırları farklı değiştirirse git hangisinin doğru olduğunu bilemez ve size sorar. Conflict bir hata değildir, bir sorudur.</p>
+    <p>Burada verdiğiniz cevaplar <code>@pull.Source</code> branch'ine bir merge commit'i olur. <code>@pull.Target</code> değişmez; o, PR merge edilince değişir.</p>
+    <pre><code>git switch @pull.Source
+git merge origin/@pull.Target
+# dosyaları düzeltin
+git add .
+git commit</code></pre>
+</aside>
+<partial name="_Message" model="Model.Error" />
+<h2>Conflict çöz <span class="muted"><a href="@Model.Path/pulls/@pull.Number">#@pull.Number @pull.Title</a></span></h2>
+@if (Model.Files is not { } files)
+{
+    <div class="message">
+        <p><strong>Burada çözülecek bir conflict yok.</strong> Silinen ya da metin olmayan dosyalardaki ve çok sayıdaki conflict'leri kendi bilgisayarınızda çözün.</p>
+        <a href="@Model.Path/pulls/@pull.Number">PR'a dön</a>
+    </div>
+    return;
+}
+<p class="muted">@files.Count dosyada @total conflict var. Git'in kendisinin birleştirdiği yerler burada görünmez.</p>
+<form method="post" class="solve">
+    <input type="hidden" name="head" value="@Model.Source.Tip">
+    <input type="hidden" name="into" value="@Model.Target.Tip">
+    @foreach (var file in files)
+    {
+        <section class="card">
+            <h3><code>@file.Path</code></h3>
+            @foreach (var (index, sides) in file.Conflicts.Index())
+            {
+                var i = number++;
+                var pick = i < Model.Picks.Count ? Model.Picks[i] : null;
+                var target = (file.Path, PullSolveModel.Show(file, index, sides.Target, DiffLineKind.Removed), $"{pull.Target} tarafı");
+                var source = (file.Path, PullSolveModel.Show(file, index, sides.Source, DiffLineKind.Added), $"{pull.Source} tarafı");
+                var own = pick?.Own ?? string.Concat(PullSolveModel.LinesOf(sides.Both).Select(line => line + "\n"));
+                <fieldset class="ways">
+                    <legend>@(i + 1) / @total</legend>
+                    <div class="sides">
+                        <div>
+                            <label><input type="radio" name="pick@(i)" value="target" checked="@(pick?.Choice == "target")" required> <span><strong>@pull.Target</strong>@(sides.Target.Length == 0 ? " (satırları silmiş)" : "")</span></label>
+                            <partial name="_Quote" model="target" />
+                        </div>
+                        <div>
+                            <label><input type="radio" name="pick@(i)" value="source" checked="@(pick?.Choice == "source")"> <span><strong>@pull.Source</strong>@(sides.Source.Length == 0 ? " (satırları silmiş)" : "")</span></label>
+                            <partial name="_Quote" model="source" />
+                        </div>
+                    </div>
+                    <label><input type="radio" name="pick@(i)" value="both" checked="@(pick?.Choice == "both")"> <span>İkisi de kalsın <span class="muted">Önce @pull.Target, sonra @pull.Source satırları.</span></span></label>
+                    <label><input type="radio" name="pick@(i)" value="own" checked="@(pick?.Choice == "own")"> <span>Kendim yazacağım</span></label>
+                    <details open="@(pick?.Choice == "own")">
+                        <summary>Yeni satırları yaz</summary>
+                        <textarea name="own@(i)" rows="@Math.Clamp(own.Count(c => c == '\n') + 1, 3, 20)" wrap="off" autocapitalize="none" spellcheck="false" aria-label="@(i + 1). conflict'in yerine gelecek satırlar">@("\n" + own)</textarea>
+                    </details>
+                </fieldset>
+            }
+        </section>
+    }
+    <div class="buttons">
+        <button type="submit">Merge commit'i oluştur</button>
+        <a class="button secondary" href="@Model.Path/pulls/@pull.Number">Vazgeç</a>
+    </div>
+    <p class="hint"><code>@pull.Source</code> branch'ine sizin adınıza bir commit eklenir. Sonuç çalışıyor mu diye PR'daki değişikliklere bir daha bakın.</p>
+</form>

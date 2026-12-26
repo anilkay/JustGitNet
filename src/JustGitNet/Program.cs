@@ -74,6 +74,7 @@ services.AddScoped<PushLog>();
 services.AddSingleton<Merger>();
 services.AddSingleton<TreeEditor>();
 services.AddSingleton<LineFixer>();
+services.AddSingleton<ConflictSolver>();
 services.AddScoped<PullService>();
 services.AddScoped<WaitingService>();
 services.AddScoped<EditService>();
