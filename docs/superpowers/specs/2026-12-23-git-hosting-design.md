@@ -16,15 +16,16 @@ A git-only hosting application that lets a small team keep its code on its own s
 - `clone`, `fetch` and `push` over HTTP(S)
 - A small web interface showing commit history, what a commit changed, files with their history, branches, and what a merge or a cherry-pick would change
 - Pull requests: asking for a merge, talking about it, and merging on the web
-- Agents over MCP: reading, comments on pull requests and suggested fixes
+- Agents over MCP: reading, comments on pull requests, suggested fixes, and pull requests from branches of their own
+- Small changes to a text file, and solving the conflicts of a pull request, on the web
 - Webhooks, which tell other programs about a push, and an address where those say how the commit did
 - Help for those new to git: short lessons on the pages and a personal line of first steps
 - Running as a single container with no external dependencies
 
 ### Out of scope
 
-- Issues, wiki, CI, notifications on the pages, stars, forks
-- Editing files or solving conflicts on the web; searching several repositories at once, commit messages or the past
+- Issues, wiki, CI, stars, forks
+- Creating, renaming, deleting or uploading files on the web; searching several repositories at once, commit messages or the past
 - SSH, Git LFS, two-factor authentication, external login (OAuth/LDAP)
 - Open registration, sending email, publicly readable hosted repositories
 - Transferring the ownership of a repository
@@ -71,7 +72,7 @@ Git uses HTTP Basic with the username and an **access token**. The password work
 - A token is `jgn_` followed by 40 random letters and digits. It is shown once, right after its creation; only its SHA-256 hash is stored.
 - A token opens either every repository its user may open, also later ones, or a single repository chosen when it is created. The choice cannot be changed. For any other repository, a single-repository token gets the same `404` as for a missing one.
 - **[Decision]** A single-repository token still belongs to the user who created it, so branch rules and force permission apply as usual. Anyone who can open a repository can create one for it. It is deleted with the repository.
-- A token may read and write, read and comment, or only read. Commenting is for agents (section 6.1). With the last two both requests of a push get `403`, whatever its user may do. The choice cannot be changed. Tokens from before this choice read and write.
+- A token may read and write, work as an agent, read and comment, or only read. The two in the middle are for agents (section 6.1). With the last two both requests of a push get `403`, whatever its user may do. That of an agent pushes to branches that begin with `agent/` and nowhere else, tags included, and only as far as its user may; it cannot skip the check for secrets (6.2). The choice cannot be changed. Tokens from before this choice read and write.
 - A token gives its user's own rights in git, no more. A revoked token, or one of a deactivated user, is refused on the next git request.
 - **[Decision]** Git never checks a password, not even to say that it was the right one. It is therefore no place to guess passwords, needs no attempt limit, and an old password saved in a git client cannot lock its user out of the web login.
 - **[Decision]** Changing one's own password keeps the tokens; the page says so and lists them. When a password is reset, by an admin or with the command, the user's tokens are deleted, because the account may be in the wrong hands.
@@ -131,6 +132,8 @@ A rule is a branch name or pattern plus the list of users who may push to the ma
 - A rule can demand a pull request with 0 to 5 approvals. A matching branch then changes only by merging a pull request on the web: every push that updates, rewrites or deletes it is refused, and so is undoing. Creating it by a push stays possible, for otherwise there would be nothing to open a pull request into. Those listed in the rule may merge.
 - **[Decision]** This demand holds for the owner and admins too. They can take it out of the rule, which the log of changes then shows.
 - **[Decision]** An approval counts if it is of the source's current commit, by somebody who has write access now, and not by whoever pushed that commit; the author cannot approve anyway. A request for changes by somebody with write access holds the merge up until the same person approves.
+- Such a rule can also name up to 10 checks (section 6.4). Each must have the state `success` on the source's current commit before the merge. The settings page offers the names that have been reported. The page of the pull request names everything that is missing at once.
+- **[Decision]** The results come from anybody with a token that may write. They guard against mistakes, not against somebody who has write access and cheats.
 - **[Decision]** A pattern is either an exact name or has a single `*` at the end (`release/*`, `*`). When several rules match, the exact name wins, then the longest pattern. For example, if the `*` rule is empty and the `dev` rule lists Ali, Ali can push only to `dev`.
 - **[Decision]** A rule's pattern cannot be edited; the rule is deleted and created again. Otherwise an owner could extend force permission granted by an admin to other branches.
 - **[Decision]** Matching ignores case. On Windows, a push to `MAIN` can overwrite the `main` branch.
@@ -174,10 +177,13 @@ A pull request asks for one branch (the source) to be merged into another (the t
 
 - Everyone who can read the repository may open one, comment, approve it or ask for changes. Nobody reviews their own. The author and those with write access may edit, close and reopen it. In an archived repository nothing can be done.
 - A comment can be on a single line of the changes, before or after them. It keeps the line and up to three before it. Others answer below it, and who began it or may edit the pull request marks it as done. The page shows it below its line and in the talk.
+- The author and those with write access choose who should review it, among all who can read the repository. `@name` in a description or comment calls such a person; other names stay plain text. Both lead to the list of what waits for that user (section 7). Whoever loses access is no longer listed.
 - **[Decision]** Such a comment moves with its line when the branch gets new commits, and is found again by its text, not by its number. Once the line has changed, the comment is only in the talk, with the old line and the mark "eski hâli için". Comments that are not done do not stop a merge.
 - An agent's comment can suggest other lines for up to 50 lines that end with its own. Whoever may push to the source applies it with a button. That makes a commit in their name, with the agent as co-author, which is recorded like a push and checked for secrets.
 - **[Decision]** Git merges the suggestion into the branch as it is by then, so it still fits after commits elsewhere in the file. If its lines have changed, or a line right beside them, it is refused and nothing happens. Encoding, line ends and the byte order mark of the file stay as they are.
 - **[Decision]** Merging needs the same permission as a push to the target, branch rules included. Approvals only inform, unless the rule of the target demands them (4.1).
+- A conflict about lines of text can be solved on a page by whoever may push to the source. For each place that both sides have changed, one side is chosen, or both one after the other, or other lines are written. The answers become a merge commit on the source, with the source's commit as its first parent; the target stays as it is. It is recorded like a push and checked for secrets.
+- **[Decision]** The page is computed from the two commits, and an answer to other commits than the current ones is refused. Git's marks carry the ids of the commits, so no line of a file is taken for one. Deleted files, binary files, files over 1 MB, more than 20 files or 100 conflicts, and places where the middle mark is not clear are left to git.
 - Whoever said something about an older commit of the source is shown how many commits are new, and gets a page with only the changes since. It compares two merges into the target as it is now, one with the older commit and one with the current one, so that changes of the target, merged or rebased into the source, are left out. With a conflict in either, the two commits themselves are compared. The page opens only for commits that a review or a comment in the pull request is about.
 - **[Decision]** Two ways to merge: a merge commit, which is always made, or a single commit with all changes (squash) whose author is the author of the source's last commit. The committer is the user who merged. The message holds the title and the number, and a `Co-authored-by` line for everybody else who worked on the commits.
 - Deleting the source after the merge is offered to those who could delete it with git. The default branch is never offered.
@@ -219,8 +225,9 @@ Git's "smart HTTP" protocol:
 
 - Served are revision 2026-07-28, where every request says its version, and 2025-11-25 and 2025-06-18, which begin with `initialize`. For 2026-07-28 the headers must say the same as the body.
 - The client sends an access token as `Authorization: Bearer`. It opens the same repositories as in git; others look like missing ones. The web session is not accepted. A request with an `Origin` other than the server's own gets `403`.
-- The tools for reading are `list_repositories`, `list_branches`, `list_tags`, `list_files`, `read_file`, `search_code`, `list_commits`, `show_commit`, `find_line_origins`, `list_pull_requests` and `read_pull_request`. Those for writing are `comment_on_pull_request`, `comment_on_line`, `suggest_fix` and `answer_comment`; they need a token that may comment or write.
-- **[Decision]** An agent can say something, but change nothing. Changes go through git, where the branch rules, the force check and the record of pushes are, or through a person who applies a suggestion (section 5.3). An agent cannot approve, ask for changes, merge, delete or mark as done.
+- The tools for reading are `list_repositories`, `list_branches`, `list_tags`, `list_files`, `read_file`, `search_code`, `list_commits`, `show_commit`, `find_line_origins`, `list_pull_requests` and `read_pull_request`. Those for writing are `comment_on_pull_request`, `comment_on_line`, `suggest_fix` and `answer_comment`, which need a token that may at least comment, and `open_pull_request`, which needs one of an agent or one that may write.
+- An agent works on a branch `agent/...` that it pushes with git, and opens a pull request from it, with reviewers if it likes. The pull request belongs to the token's user, waits on that user's home page until looked at, and shows the token's name.
+- **[Decision]** Over MCP an agent can say something, but change no file or branch. Changes go through git, where the branch rules, the force check and the record of pushes are, or through a person who applies a suggestion (section 5.3). An agent cannot approve, ask for changes, merge, delete or mark as done.
 - A comment of an agent belongs to the token's user, who can delete it, and is shown under the token's name with the mark "agent". It does not count as a look of the user at the pull request. Agents can write 200 on one pull request, of the 1,000 there can be.
 - A comment on a line names the last commit the agent has read. If there is a newer one, nothing is written. The answer repeats the line, so that a wrong number is noticed.
 - A branch must be one from the list and a commit must be a full id that a branch or tag leads to, as on the pages. No text from an agent reaches git as an option, pattern or revision.
@@ -265,7 +272,7 @@ An owner or admin adds up to 10 addresses to a repository. After each push that 
 
 - `POST /api/v3/repos/{owner}/{repo}/statuses/{commit}` saves how a commit did, with the fields of GitHub's commit statuses: `state` (`pending`, `success`, `failure`, `error`), `context`, `description`, `target_url`. It needs an access token with write access, and never takes the web session.
 - There is one result for each `context` of a commit; a later one replaces it. A commit can have 50. The commit must be on a branch or tag, and is named by its full id. Links are `http` or `https` only.
-- **[Decision]** The results inform and do not stop a merge. Nothing is run on the server.
+- The results inform, and stop a merge only if the rule of the target names them (4.1). Nothing is run on the server.
 
 ### 6.5 Import
 
@@ -295,16 +302,18 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | Page | Content |
 |---|---|
 | `/login` | Username, password |
-| `/` | Accessible repositories: name, access, description, time of last push; from six repositories on, a field that filters the list while typing; "Yeni repo" button; the newest 5 open pull requests and 8 pushes in them |
+| `/` | Accessible repositories: name, access, description, time of last push; from six repositories on, a field that filters the list while typing; "Yeni repo" button; what waits for the user; the newest 5 other open pull requests and 8 pushes in them |
 | `/repos/new` | Repository name and description, or the address of a repository on another server to begin with |
 | `/{owner}/{repo}` | Commit history |
 | `/{owner}/{repo}/commit/{id}` | One commit and what it changed |
 | `/{owner}/{repo}/files/{path}` | A folder with its README, or a file with its line |
+| `/{owner}/{repo}/edit/{path}` | Changes a text file |
 | `/{owner}/{repo}/raw/{path}` | Downloads a file |
 | `/{owner}/{repo}/branches` | Branch list |
 | `/{owner}/{repo}/pulls` | Open, merged and closed pull requests, 30 per page |
 | `/{owner}/{repo}/pulls/new` | Choose two branches and open a pull request |
 | `/{owner}/{repo}/pulls/{number}` | One pull request: commits, talk, merge, changes |
+| `/{owner}/{repo}/pulls/{number}/solve` | The conflicts of a pull request, with a choice for each |
 | `/{owner}/{repo}/pushes` | Who pushed what and when, with buttons to undo |
 | `/{owner}/{repo}/tags` | Tags with their messages, newest first |
 | `/{owner}/{repo}/archive` | All files of a branch, tag or commit as one zip file |
@@ -382,7 +391,18 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 - It says so when there is nothing to merge, and when the branches have no common commit, which git refuses to merge.
 - Looking at the page does not write to the repository. Git puts the merged files into a temporary folder that is deleted afterwards. This and the cherry-pick preview need git 2.40 or newer; without a container that is up to the server.
 
-**A pull request:** Its state, branches, title and description, its commits, what was said in order of time, whether it can be merged and how, and last the changes, as the merge preview shows them. With a conflict, the page has the commands that solve it. Of one that has ended, the changes are those from where the branches parted to its last commit.
+**A pull request:** Its state, branches, title and description, its commits, what was said in order of time, whether it can be merged and how, and last the changes, as the merge preview shows them. With a conflict, the page leads to where it can be solved and has the commands for it. Of one that has ended, the changes are those from where the branches parted to its last commit.
+
+**What waits for the user:** On the home page, open pull requests in repositories that are not archived, each with a word that says why: the user was asked to review it, or nobody has reviewed it and nobody in particular was asked; there are commits after the user's review; somebody has answered or called the user by name since the last look; it is the user's own and was approved, objected to, or got a suggestion; the user's agent opened it.
+
+- **[Decision]** Nothing is ticked off by hand. An entry leaves the list once its reason is gone. Opening the page of a pull request counts as a look.
+- **[Decision]** Unreviewed pull requests wait only for the owner and those with write access, not for every admin.
+
+**Editing a file:** The text of a file on a branch, a commit message, and the choice between the same branch and a new one, from which a pull request is opened next.
+
+- Saving is a push: it needs the same rights, is recorded, and is checked for secrets.
+- If the branch has moved since the page was opened, git merges the change. If that is not possible, nothing is saved and the text stays in the form.
+- **[Decision]** Lines that were not changed keep their bytes, and new ones get the line ends of their neighbours. Files a form cannot bring back unchanged (not UTF-8, over 1 MB, or with control characters) are not offered.
 
 **Missing commits:** For the same two branches, the commits of one that the other lacks, newest first, as `git cherry` finds them. The merge preview and this page link to each other.
 
@@ -450,7 +470,10 @@ a1b2c3d  Login hatası düzeltildi    Ali   2 saat önce
 | Git runner | Starting `git` safely, streaming, cancellation |
 | Git HTTP endpoints | Section 6 |
 | MCP | Section 6.1; asks the same readers as the pages, and writes comments through the same service |
-| Line fixer | Making a commit of a suggestion with `git read-tree`, `update-index`, `write-tree` and `merge-tree` |
+| Tree editor | Reading a file, and making a tree with other content for some files, with `git read-tree`, `update-index` and `write-tree` |
+| Line fixer | Making a commit of a suggestion or of an edited file, merged into the branch with `git merge-tree` |
+| Conflict solver | Finding the conflicts of a merge, and making its tree with an answer to each |
+| Waiting | What a user has to look at, over all repositories |
 | Git reader | Producing commit and branch lists, the graph and changes from `git log` / `git for-each-ref` / `git diff-tree` output, missing commits from `git log --cherry-mark`, previews of merges and cherry-picks from `git merge-tree`, and a file's line from `git log` and `git blame` |
 | File reader | Folders and files from `git ls-tree` / `git cat-file` |
 | Push log | The record of pushes, keeping old commits, undoing |
@@ -472,19 +495,21 @@ justgitnet-data/
 ```
 
 - `User`: Id, Username (unique), PasswordHash, SecurityStamp, IsAdmin, IsActive, IsJourneyOff, CreatedAt
-- `AccessToken`: Id, UserId, RepositoryId (empty for all repositories), IsReadOnly, CanComment, Name, Hash (unique), CreatedAt, LastUsedAt
+- `AccessToken`: Id, UserId, RepositoryId (empty for all repositories), IsReadOnly, CanComment, IsForAgent, Name, Hash (unique), CreatedAt, LastUsedAt
 - `StationVisit`: UserId, Station, ReachedAt, IsSeen; (UserId, Station) unique
 - `Repository`: Id, OwnerId, Name, Description, IsArchived, CreatedAt, LastPushAt, MaintainedAt; (OwnerId, Name) unique
-- `PullRequest`: Id, RepositoryId, Number, Title, Description, Source, Target, AuthorId, CreatedAt, State, EndedAt, BaseId, HeadId, MergeId; (RepositoryId, Number) unique, and (RepositoryId, Source, Target) unique among open ones
+- `PullRequest`: Id, RepositoryId, Number, Title, Description, Source, Target, AuthorId, Agent (the token's name if an agent opened it), CreatedAt, State, EndedAt, BaseId, HeadId, MergeId; (RepositoryId, Number) unique, and (RepositoryId, Source, Target) unique among open ones
 - `PullEvent`: Id, PullRequestId, UserId, At, Kind (comment, approval, request for changes, merge, closing, reopening), Text, Agent (the token's name if an agent wrote it), CommitId; for a comment on a line Path, IsOld, Line, Quote, DoneById, and Fix, FixLines, FixStart and FixedBy for a suggestion; ReplyToId for an answer to one
-- `Push`: Id, RepositoryId, UserId, PushedAt, MoreRefs, PullNumber, IsUndo, IsUnchecked (the check for secrets was skipped)
+- `PullCall`: PullRequestId, UserId, IsReviewer, NamedIn (the last text that calls the user by name)
+- `PullLook`: PullRequestId, UserId, LastEventId (the last thing said when the user looked)
+- `Push`: Id, RepositoryId, UserId, Agent, PushedAt, MoreRefs, PullNumber, IsUndo, IsUnchecked (the check for secrets was skipped)
 - `PushedRef`: Id, PushId, RefName, OldId, NewId, Change, Added, Lost, KeptAs (the hidden ref, or null)
 - `RepositoryAccess`: RepositoryId, UserId, Level (Read/Write), CanForce (true only with Write); (RepositoryId, UserId) unique
 - `RepoImport`: RepositoryId, Url, StartedAt, Error (null while it runs); deleted when it is done
 - `Mirror`: RepositoryId, Url, Username, ProtectedToken, CreatedAt, IsPending, LastSyncAt, LastError
 - `Webhook`: Id, RepositoryId, Url, ProtectedSecret, CreatedAt, LastSentAt, LastStatus, LastError
 - `CommitCheck`: Id, RepositoryId, CommitId, Name, State, Text, Link, UserId, At; (RepositoryId, CommitId, Name) unique
-- `BranchRule`: Id, RepositoryId, Pattern, Approvals (null if pushes are allowed); (RepositoryId, Pattern) unique
+- `BranchRule`: Id, RepositoryId, Pattern, Approvals (null if pushes are allowed), Checks; (RepositoryId, Pattern) unique
 - `BranchRuleUser`: BranchRuleId, UserId, CanForce; (BranchRuleId, UserId) unique
 - `AuditEntry`: Id, At, Actor, RepoName, Text (no references, see "Log of changes")
 
@@ -625,8 +650,13 @@ Tests connect a real `git` client to the running application.
 52. After a review, a rebase of the source or a merge of the target into it shows no changes as new; one more commit shows only its own.
 53. Nobody, the owner and admins included, gets a commit into a branch whose rule demands an approval without an approval that counts: not by a push, by force, by deleting the branch, by undoing, or by approving what they pushed themselves.
 54. A build server can save a result with a token that may write to the repository, and with no other. It appears with the commit and with its pull request, and text and links in it cannot run anything in a browser.
-55. An agent with a token that may comment can write about a pull request and suggest a fix, and by no means changes a file, a branch or a review. With a token that may only read it cannot write anything.
+55. An agent with a token that may only comment can write about a pull request and suggest a fix, and by no means changes a file, a branch or a review. With a token that may only read it cannot write anything.
 56. An applied suggestion changes exactly its lines, also after other commits have moved them, and is never applied to lines that say something else by now. Only those who may push to the source can apply it.
+57. An agent's token pushes to `agent/...` and opens a pull request from there. It changes no other branch and no tag, not even those its user may push to, and cannot skip the check for secrets.
+58. Whoever is asked to review a pull request, or called by name in it, finds it on the home page, and no longer once they have answered or looked. Nobody is told of a pull request they cannot read.
+59. If a rule names checks, nothing is merged before each of them has passed on the last commit, whoever merges.
+60. A file saved on its page differs from the one before in the changed lines only, whatever its line ends are. A change that came in between is kept.
+61. The conflicts of a pull request solved on its page give the files a merge with the same answers in git would give. The target does not change, and only those who may push to the source can do it.
 
 ## 11. Left to the developer
 

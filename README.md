@@ -10,9 +10,10 @@ It is meant for a small team that wants its code on its own server:
 - every repository is private; its owner gives others read or write access
 - rules for who may push to which branch, including branches that do not exist yet
 - force pushes and branch deletion only for those an admin allows
-- pull requests with comments on single lines, approvals that a branch can demand, what is new since your last look, and a check for conflicts, merged on the web or with git
+- pull requests with comments on single lines, approvals and passed checks that a branch can demand, reviewers and `@names`, what is new since your last look, and a check for conflicts, merged on the web or with git
 - descriptions, renaming, and an archive for finished repositories: still readable, no longer writable
-- the latest pushes to your repositories on the home page
+- what waits for you on the home page: pull requests to review, answers, suggestions; below them the latest pushes
+- small changes to a text file on its page, and conflicts of a pull request solved on the web
 - changes one below the other or side by side, with coloured code, the changed part of a line marked, and pictures before and after
 - co-authors beside the author, whether people or tools such as Claude Code
 - a list of tags with their messages, and a zip file of any branch, tag or commit
@@ -21,8 +22,8 @@ It is meant for a small team that wants its code on its own server:
 - a search in the code, file names and commit messages of one branch or of all of them
 - a check that refuses a push with a key or token in it, before it is too late
 - a record of who pushed what and when, with a button that undoes a force push or a deletion for 90 days
-- a door for agents over MCP, limited to what their token opens: they read the repositories, comment on pull requests and suggest
-  fixes that a person applies with a button
+- a door for agents over MCP, limited to what their token opens: they read the repositories, comment on pull requests, suggest
+  fixes that a person applies with a button, and work on branches of their own for which they open pull requests
 - import of a repository with its whole history from GitHub or any other git server
 - a mirror that sends every change to a second git server
 - webhooks with the message format of GitHub, to start a CI job or a deployment after a push, and the results of that job beside
@@ -51,6 +52,8 @@ More: [files and README](docs/screenshots/files.png), [a file's line](docs/scree
 [a pull request](docs/screenshots/pull.png), [a comment on a line](docs/screenshots/line-comment.png),
 [a fix suggested by an agent](docs/screenshots/agent.png),
 [what is new since your last look](docs/screenshots/since.png),
+[what waits for you](docs/screenshots/waiting.png), [editing a file](docs/screenshots/edit.png),
+[solving conflicts](docs/screenshots/solve.png),
 [a merge preview with a conflict](docs/screenshots/merge-preview.png),
 [commits another branch lacks](docs/screenshots/cherry.png), [a cherry-pick preview](docs/screenshots/cherry-pick.png),
 [permissions and branch rules](docs/screenshots/settings.png),
@@ -140,6 +143,9 @@ A rule can also ask for a **pull request**, with up to five approvals. Then nobo
 or an admin; those listed merge pull requests into it. Only approvals by people with write access count, not the one of whoever
 pushed the last commit, and none from before that commit. If somebody has asked for changes, that person has to approve first.
 
+Such a rule can also name up to 10 **checks**, the results of your build server. All of them must have passed on the last commit
+before anybody can merge. A name nobody ever reports keeps the branch closed until it is taken out of the rule.
+
 If one push contains several branches, those you may not push to are refused and the others go through; with `--atomic`
 nothing goes through. Force is the
 exception: when it is missing for any branch in the push, no branch in that push is rewritten. Push the permitted branch
@@ -172,6 +178,11 @@ at a line to see its station. In git's words this is `git log` and `git blame` o
 - Pictures in a README are shown if they are in the repository. Those from other sites are links, so that no other server
   learns who reads the page. HTML in a README is left out.
 
+"Düzenle" above a text file opens it for small changes. "Kaydet" makes a commit in your name, on the same branch if you may push
+to it, or on a new one from which you open a pull request. If others have changed the file meanwhile, git merges the two; where that is not
+possible, nothing is saved and your text stays on the page. Lines you did not touch keep their bytes, line ends included. Files that are not
+UTF-8 text or are over 1 MB cannot be edited there, and new files need a push.
+
 ## Before a merge or a cherry-pick
 
 "Merge önizle" in the branch list shows what merging a branch would change, and which files would conflict. Any two
@@ -188,12 +199,20 @@ the same.
 
 After the first push of a branch, git prints the address where a pull request can be opened. Everyone who can read the
 repository may open one, comment, approve it or ask for changes. Merging needs the permission to push to the receiving
-branch, so a branch rule on `main` also decides who can merge into it. Approvals are
+branch, so a branch rule on `main` also decides who can merge into it. Approvals and results of checks are
 for information, unless the rule of the receiving branch asks for them.
 
+You can choose who should review it, and call anybody who can read the repository by writing `@name` in a text. There is no e-mail:
+such a pull request appears on their home page under "Sizi bekleyenler", with a word about why. So do those nobody has reviewed yet,
+answers to you, new commits after your review, and suggestions to your own pull requests. What you have dealt with leaves the list by itself.
+
 "Merge et" makes a merge commit, or a single commit with all changes; that one names everybody else who worked on it in
-`Co-authored-by` lines, as GitHub does. With a conflict the page names the files and shows the commands to solve it on your
-own machine; after the push the pull request can be merged. If you merge with git and push, the pull request ends by itself.
+`Co-authored-by` lines, as GitHub does. If you merge with git and push, the pull request ends by itself.
+
+With a conflict, "Burada çöz" shows each place that both branches have changed, side by side. Take one side or both, or write the
+lines yourself. The answers become a merge commit on the branch of the pull request, never on the receiving one. Whoever may
+not push to that branch does not get the button. A deleted file, a picture, or more than 20 files or 100 conflicts are left to git on your own machine; the page has the
+commands.
 
 To comment on a single line, click its number in the changes. The comment moves along when the branch gets new commits, until
 that line itself changes. Others can answer it, and it can be marked as done.
@@ -218,7 +237,7 @@ Git accepts access tokens only; the password works on the web pages only. Create
 the account page. It is shown once. When a device is lost, revoke its token there and the others keep working.
 
 A token opens either every repository you may open or a single one, which suits CI jobs. It can also be limited to reading:
-`clone` and `fetch` work, `push` is refused.
+`clone` and `fetch` work, `push` is refused. Two more kinds are for [agents](#agents).
 
 A token gives its user's own rights in git and does not expire. Changing your password keeps your tokens; when someone
 else has to reset it, the tokens are deleted.
@@ -268,7 +287,8 @@ curl -H "Authorization: Bearer $TOKEN" https://git.example.com/api/v3/repos/ali/
 ```
 
 The state is `pending`, `success`, `failure` or `error`. A later result with the same `context` replaces the earlier one. The
-results are for information; they do not stop a merge.
+results are for information, unless a [branch rule](#who-may-do-what) names them. Anybody with a token that may write can send one, so
+they protect from mistakes and not from a colleague who cheats.
 
 ## Agents
 
@@ -285,11 +305,21 @@ commit a line came from, and read pull requests.
 They can also take part in a pull request: comment on it as a whole or on single lines, answer, and suggest other lines for up to
 50 lines at a time. Ask, for example, "review pull request 3, write the problems on their lines and suggest fixes". What they
 write is marked as theirs, with the name of the token, so call it something like `claude-code`. A suggestion changes nothing
-until someone who may push to the branch presses **Uygula**, which makes a commit with the agent as co-author. Agents cannot
-approve or merge.
+until someone who may push to the branch presses **Uygula**, which makes a commit with the agent as co-author.
 
-A token has one of three rights: reading and writing, reading and commenting, or only reading. It works in git as well, so an
-agent that can run git could push with one that may write. Give agents one that may read and comment, and limit it to one repository.
+An agent can also do a whole task: it pushes a branch with git and opens a pull request for it, which then waits for you on your
+home page. For this, create a token with the right **Agent**. It pushes only to branches whose names begin with `agent/`, whatever
+you yourself may do, and cannot skip the check for keys and passwords.
+
+| Right of the token | Read | Comment, suggest | Push to `agent/...`, open pull requests | Push everywhere you may |
+|---|:-:|:-:|:-:|:-:|
+| Only reading | ✓ | | | |
+| Reading and commenting | ✓ | ✓ | | |
+| Agent | ✓ | ✓ | ✓ | |
+| Reading and writing | ✓ | ✓ | ✓ | ✓ |
+
+No token approves or merges. A pull request of your agent counts as yours, so if a rule asks for an approval, somebody else
+has to give it. Give agents one of the first three, and limit it to one repository.
 
 What an agent reads was written by whoever may push. A file can contain text that tries to give it orders; the server says
 so to the agent, but cannot prevent it from listening. An agent that listens could write what it reads in one repository into a
