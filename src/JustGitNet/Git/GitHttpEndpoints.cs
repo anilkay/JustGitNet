@@ -31,10 +31,13 @@ public static class GitHttpEndpoints
 }
 
 /// <summary>Each of these requests runs a git of its own, and may take hours.</summary>
-public sealed class GitLimiter() : CallLimiter(AtOnce, Waiting)
+public sealed class GitLimiter() : CallLimiter(AtOnce, Waiting, together: AtOnceTogether)
 {
     public const int AtOnce = 8;
     public const int Waiting = 40;
+
+    /// <summary>Of all users, so that a few accounts cannot fill the server with processes.</summary>
+    public const int AtOnceTogether = 32;
 }
 
 public sealed partial class GitHttpHandler(
@@ -157,9 +160,9 @@ public sealed partial class GitHttpHandler(
         // Maintenance stays in the foreground: detached, it would outlive this request and hold the
         // repository's files open.
         List<string> args = [.. Hidden, "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"];
-        foreach (var denied in decision.Denied)
+        foreach (var rule in decision.HideRules(push.Commands, MaxDenied, MaxDeniedNameLength))
         {
-            args.AddRange(["-c", $"receive.hideRefs={denied.RefName}"]);
+            args.AddRange(["-c", $"receive.hideRefs={rule}"]);
         }
 
         if (decision.DenyNonFastForwards)

@@ -107,6 +107,13 @@ public sealed class ConflictSolver(GitRunner git, TreeEditor editor, ILogger<Con
         }
 
         plain.Add(string.Concat(lines[from..]));
+
+        // An end that is left over: one of them was in the file, and what stands between them could belong to either side.
+        if (lines.Count(line => line.StartsWith(end, StringComparison.Ordinal)) > conflicts.Count)
+        {
+            return null;
+        }
+
         return conflicts.Count > 0 ? (plain, conflicts) : null;
     }
 }

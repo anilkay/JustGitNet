@@ -52,18 +52,48 @@ public sealed class LimiterTests(AppFixture app) : IClassFixture<AppFixture>
     }
 
     [Fact]
+    public async Task All_users_together_run_only_so_many_git_requests()
+    {
+        await using var limiter = new GitLimiter();
+        var running = new List<IDisposable>();
+        for (var i = 0; i < GitLimiter.AtOnceTogether; i++)
+        {
+            var lease = await limiter.EnterAsync(i / GitLimiter.AtOnce, default);
+            Assert.True(lease.IsAcquired);
+            running.Add(lease);
+        }
+
+        // Somebody else has to wait, and gets the first place that becomes free.
+        var next = limiter.EnterAsync(1000, default).AsTask();
+        await Task.Delay(50);
+        Assert.False(next.IsCompleted);
+        running[0].Dispose();
+        using var late = await next.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(late.IsAcquired);
+        running.ForEach(lease => lease.Dispose());
+    }
+
+    [Fact]
     public async Task An_agent_does_not_use_up_the_room_of_the_build_server()
     {
         var user = await app.AddUserAsync("ikiside");
         var agents = app.Services.GetRequiredService<McpLimiter>();
-        for (var i = 0; i < 2 * McpLimiter.PerMinute; i++)
-        {
-            (await agents.EnterAsync(user.Id, default)).Dispose();
-        }
-
         using var http = new HttpClient { BaseAddress = app.BaseAddress };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", app.TokenOf("ikiside"));
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await http.PostAsync("/mcp", new StringContent("{}"))).StatusCode);
+
+        // Every ten seconds there is room for some more, which may be just between the last call and the request.
+        var answer = HttpStatusCode.OK;
+        for (var round = 0; round < 3 && answer != HttpStatusCode.TooManyRequests; round++)
+        {
+            for (var i = 0; i < 2 * McpLimiter.PerMinute; i++)
+            {
+                (await agents.EnterAsync(user.Id, default)).Dispose();
+            }
+
+            answer = (await http.PostAsync("/mcp", new StringContent("{}"))).StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, answer);
         Assert.Equal(HttpStatusCode.NotFound, (await http.PostAsync("/api/v3/repos/ikiside/yok/statuses/x", new StringContent("{}"))).StatusCode);
     }
 

@@ -9,6 +9,37 @@ using JustGitNet.Code;
 namespace JustGitNet.Web;
 
 /// <summary>
+/// What the texts of one page may cost together. Each has a part of its own, which is enough for what people write, so nobody can
+/// use up what others need; only what goes beyond that is shared.
+/// </summary>
+public sealed class MarkdownBudget
+{
+    // For looking ahead, from all marks of a text together. When it is used up, marks are plain text.
+    private const int BaseSteps = 500_000;
+    private const int StepsPerCharacter = 10;
+
+    // A long README needs well under one step per character.
+    private const int OwnBaseSteps = 2000;
+    private const int OwnStepsPerCharacter = 2;
+
+    private long _shared = 10 * BaseSteps;
+
+    /// <summary>By all texts so far.</summary>
+    public long Used { get; private set; }
+
+    /// <summary>How much a text of this length may use now.</summary>
+    public long For(int length) => OwnFor(length) + Math.Min(BaseSteps + (StepsPerCharacter - OwnStepsPerCharacter) * (long)length, _shared);
+
+    public void Use(int length, long steps)
+    {
+        Used += steps;
+        _shared = Math.Max(0, _shared - Math.Max(0, steps - OwnFor(length)));
+    }
+
+    private static long OwnFor(int length) => OwnBaseSteps + OwnStepsPerCharacter * (long)length;
+}
+
+/// <summary>
 /// Turns the Markdown that README files use into HTML: headings, lists, tables, code, quotes, links and pictures. Whoever
 /// may push writes this text, so every tag in the result comes from here: HTML in the text is left out, and everything else is
 /// encoded. What is not understood stays as it was typed.
@@ -21,9 +52,8 @@ public sealed partial class Markdown
     private const int MaxSpan = 1000;
     private const int MaxColumns = 50;
 
-    // For looking ahead, from all marks of a text together. What people write needs a small part of it; when it is used up, marks are plain text.
-    private const int BaseSteps = 500_000;
-    private const int StepsPerCharacter = 10;
+    // For trying a pattern, which stops soon but is slower than looking at single characters.
+    private const int StepsPerPattern = 20;
 
     private static readonly HtmlEncoder Encoder = HtmlEncoder.Create(UnicodeRanges.All);
 
@@ -35,7 +65,7 @@ public sealed partial class Markdown
     private readonly Dictionary<string, string> _references = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _ids = [];
     private readonly Func<string, bool>? _isUser;
-    private int _steps;
+    private long _steps;
 
     private Markdown(Func<string, string?> link, Func<string, string?> image, Func<string, bool>? isUser)
     {
@@ -49,12 +79,16 @@ public sealed partial class Markdown
     /// without an address of its own becomes a link.
     /// </summary>
     /// <param name="isUser">Whether there is such a user, whose name stands out where it follows an "@".</param>
-    public static string ToHtml(string text, Func<string, string?> link, Func<string, string?> image, Func<string, bool>? isUser = null)
+    /// <param name="budget">The same one for all texts of a page.</param>
+    public static string ToHtml(string text, Func<string, string?> link, Func<string, string?> image, Func<string, bool>? isUser = null, MarkdownBudget? budget = null)
     {
-        var markdown = new Markdown(link, image, isUser) { _steps = BaseSteps + (int)Math.Min(StepsPerCharacter * (long)text.Length, int.MaxValue / 2) };
+        budget ??= new MarkdownBudget();
+        var given = budget.For(text.Length);
+        var markdown = new Markdown(link, image, isUser) { _steps = given };
         var lines = text.ReplaceLineEndings("\n").Split('\n').Select(ExpandIndent).ToList();
         markdown.CollectReferences(lines);
         markdown.WriteBlocks(lines, depth: 0, isTight: false);
+        budget.Use(text.Length, given - markdown._steps);
         return markdown._html.ToString();
     }
 
@@ -642,6 +676,7 @@ public sealed partial class Markdown
                 return null;
             }
 
+            owner._steps -= StepsPerPattern;
             var label = s[(at + 1)..close];
             if (close + 1 < s.Length && s[close + 1] == '(' && AddressPattern().Match(s, close + 1, Math.Min(s.Length - close - 1, MaxSpan)) is { Success: true } match)
             {
@@ -670,6 +705,12 @@ public sealed partial class Markdown
                 return end > 0 ? ("", end + 3) : null;
             }
 
+            if (owner._steps <= 0)
+            {
+                return null;
+            }
+
+            owner._steps -= StepsPerPattern;
             var match = AngledPattern().Match(s, at, Math.Min(s.Length - at, MaxSpan));
             return match.Success ? (match.Groups[1].Value, match.Index + match.Length) : null;
         }

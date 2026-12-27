@@ -8,12 +8,22 @@ public abstract class CallLimiter : IAsyncDisposable
 {
     private readonly PartitionedRateLimiter<int> _calls;
 
-    protected CallLimiter(int atOnce, int waiting, int? perMinute = null)
+    /// <param name="together">How many of all users run at once. Whoever comes then waits, and keeps a place of their own meanwhile.</param>
+    protected CallLimiter(int atOnce, int waiting, int? perMinute = null, int? together = null)
     {
         var room = PartitionedRateLimiter.Create<int, int>(user => RateLimitPartition.GetConcurrencyLimiter(user, _ => new ConcurrencyLimiterOptions
         {
             PermitLimit = atOnce, QueueLimit = waiting,
         }));
+        if (together is { } all)
+        {
+            // Each user waits here with no more than may run for that user, so the line needs no end.
+            room = PartitionedRateLimiter.CreateChained(room, PartitionedRateLimiter.Create<int, int>(_ => RateLimitPartition.GetConcurrencyLimiter(0, _ => new ConcurrencyLimiterOptions
+            {
+                PermitLimit = all, QueueLimit = int.MaxValue,
+            })));
+        }
+
         _calls = perMinute is not { } count ? room : PartitionedRateLimiter.CreateChained(
             PartitionedRateLimiter.Create<int, int>(user => RateLimitPartition.GetTokenBucketLimiter(user, _ => new TokenBucketRateLimiterOptions
             {

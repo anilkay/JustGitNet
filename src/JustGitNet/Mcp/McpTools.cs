@@ -514,7 +514,8 @@ public sealed class McpTools(AccessService access, RepoService repos, GitReader 
     {
         var (path, access) = await OpenAsync(call);
         var (id, _) = await FindCommitAsync(path, call.Text("commit"), call.Ct);
-        var commit = (await reader.FindCommitAsync(path, id, call.Ct))!;
+        var commit = await reader.FindCommitAsync(path, id, call.Ct)
+            ?? throw new Refusal("There is no such branch any more. It was deleted or changed at this moment; list_branches prints what there is.");
         var diff = await reader.ReadDiffAsync(path, commit, call.Ct);
         var shown = FindChanged(call, diff, "This commit");
         var answer = new Answer();

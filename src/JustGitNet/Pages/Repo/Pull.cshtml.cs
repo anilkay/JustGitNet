@@ -98,7 +98,9 @@ public sealed class PullModel(AccessService access, RepoService repos, GitReader
     public bool CanFinish(PullEvent root) => PullService.CanFinish(HttpContext.CurrentUser(), Access, Pull, root);
 
     /// <summary>Links lead to other sites or into this one, and pictures from elsewhere are links, as in a README.</summary>
-    public string Format(string text) => Markdown.ToHtml(text, LinkFrom, _ => null, name => People.Any(user => user.Username == name));
+    public string Format(string text) => Markdown.ToHtml(text, LinkFrom, _ => null, name => People.Any(user => user.Username == name), _budget);
+
+    private readonly MarkdownBudget _budget = new();
 
     private static string? LinkFrom(string address) =>
         Uri.TryCreate(address, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) ? address : null;

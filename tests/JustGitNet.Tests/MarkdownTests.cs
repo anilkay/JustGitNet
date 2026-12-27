@@ -164,6 +164,33 @@ public class MarkdownTests
         Assert.True(watch.ElapsedMilliseconds < 150, $"{watch.ElapsedMilliseconds} ms");
     }
 
+    /// <summary>A page shows many comments, and each may be written to keep the server busy.</summary>
+    [Theory]
+    [InlineData("*a ")]
+    [InlineData("_a* ")]
+    [InlineData("[`")]
+    [InlineData("[a](")]
+    [InlineData("<a ")]
+    public void Many_such_texts_on_one_page_share_what_they_may_cost(string piece)
+    {
+        var text = string.Concat(Enumerable.Repeat(piece, 20_000 / piece.Length));
+        var alone = new MarkdownBudget();
+        Markdown.ToHtml(text, _ => null, _ => null, budget: alone);
+        var page = new MarkdownBudget();
+        for (var i = 0; i < 200; i++)
+        {
+            Markdown.ToHtml(text, _ => null, _ => null, budget: page);
+        }
+
+        Assert.True(alone.Used > 50_000, $"{alone.Used}");
+        // The shared part once, the own part of each, and one step for each mark that is only passed by.
+        Assert.True(page.Used < 20_000_000, $"{page.Used} for 200, {alone.Used} for one");
+
+        // What people write needs so little that there is always enough of it.
+        Assert.Equal("<p><strong>kalın</strong>, <em>eğik</em>, <code>kod</code> ve <a href=\"https://example.com/a\">bağ</a></p>",
+            Markdown.ToHtml("**kalın**, *eğik*, `kod` ve [bağ](https://example.com/a)", a => a, _ => null, budget: page).Trim());
+    }
+
     [Fact]
     public void A_long_text_keeps_its_marks()
     {

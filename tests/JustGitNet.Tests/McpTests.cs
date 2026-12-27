@@ -93,6 +93,43 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
     }
 
     [Fact]
+    public async Task A_branch_deleted_at_that_moment_is_said_to_be_gone()
+    {
+        var (repo, _) = await PrepareAsync("mcpyaris");
+        using var git = new GitClient(app.BaseAddress, "mcpyaris", app.TokenOf("mcpyaris"));
+        var work = await git.CloneAsync("mcpyaris", "proje");
+        await git.CommitAsync(work, "c.txt", "1\n", "Yalnız");
+        var lone = await git.DoAsync(work, "rev-parse", "HEAD");
+        await git.DoAsync(work, "push", "-q", "origin", "main:refs/heads/gecici");
+
+        // It comes and goes while an agent asks for it.
+        using var stop = new CancellationTokenSource();
+        var flicker = Task.Run(async () =>
+        {
+            for (var isThere = true; !stop.IsCancellationRequested; isThere = !isThere)
+            {
+                string[] change = isThere ? ["update-ref", "-d", "refs/heads/gecici"] : ["update-ref", "refs/heads/gecici", lone];
+                await git.RunAsync(app.PathOf(repo), change);
+            }
+        });
+        var answers = new List<string>();
+        for (var i = 0; i < 60; i++)
+        {
+            var json = await JsonAsync(await SendAsync(app.TokenOf("mcpyaris"), Request("tools/call", new JsonObject
+            {
+                ["name"] = "show_commit",
+                ["arguments"] = new JsonObject { ["repository"] = "mcpyaris/proje", ["commit"] = "gecici" },
+            }), ("MCP-Protocol-Version", "2025-11-25")));
+            answers.Add((string?)json["error"]?["message"] ?? (string)json["result"]!["content"]![0]!["text"]!);
+        }
+
+        await stop.CancelAsync();
+        await flicker;
+        Assert.Contains(answers, answer => answer.Contains(lone));
+        Assert.Empty(answers.Where(answer => !answer.Contains(lone) && !answer.Contains("no such branch")).Distinct());
+    }
+
+    [Fact]
     public async Task Pull_requests_can_be_read()
     {
         var (_, ids) = await PrepareAsync("mcppr");

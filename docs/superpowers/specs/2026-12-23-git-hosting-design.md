@@ -183,7 +183,7 @@ A pull request asks for one branch (the source) to be merged into another (the t
 - **[Decision]** Git merges the suggestion into the branch as it is by then, so it still fits after commits elsewhere in the file. If its lines have changed, or a line right beside them, it is refused and nothing happens. Encoding, line ends and the byte order mark of the file stay as they are.
 - **[Decision]** Merging needs the same permission as a push to the target, branch rules included. Approvals only inform, unless the rule of the target demands them (4.1).
 - A conflict about lines of text can be solved on a page by whoever may push to the source. For each place that both sides have changed, one side is chosen, or both one after the other, or other lines are written. The answers become a merge commit on the source, with the source's commit as its first parent; the target stays as it is. It is recorded like a push and checked for secrets.
-- **[Decision]** The page is computed from the two commits, and an answer to other commits than the current ones is refused. Git's marks carry the ids of the commits, so no line of a file is taken for one. Deleted files, binary files, files over 1 MB, more than 20 files or 100 conflicts, and places where the middle mark is not clear are left to git.
+- **[Decision]** The page is computed from the two commits, and an answer to other commits than the current ones is refused. Git's marks carry the ids of the commits, so no line of a file is taken for one; if somebody wrote such a line there on purpose, the conflict is left to git. Deleted files, binary files, files over 1 MB, more than 20 files or 100 conflicts, and places where the middle mark is not clear are left to git.
 - Whoever said something about an older commit of the source is shown how many commits are new, and gets a page with only the changes since. It compares two merges into the target as it is now, one with the older commit and one with the current one, so that changes of the target, merged or rebased into the source, are left out. With a conflict in either, the two commits themselves are compared. The page opens only for commits that a review or a comment in the pull request is about.
 - **[Decision]** Two ways to merge: a merge commit, which is always made, or a single commit with all changes (squash) whose author is the author of the source's last commit. The committer is the user who merged. The message holds the title and the number, and a `Co-authored-by` line for everybody else who worked on the commits. Such lines in the description of the pull request are quoted, so that it cannot name authors.
 - Deleting the source after the merge is offered to those who could delete it with git. The default branch is never offered.
@@ -192,7 +192,7 @@ A pull request asks for one branch (the source) to be merged into another (the t
 - If a push with git brings the source into the target, the pull request counts as merged. If one of its branches is deleted, it is closed, and can be reopened when the branch is back.
 - **[Decision]** Only one can be open for the same two branches.
 - When one ends, hidden refs (`refs/justgitnet/pulls/{number}/...`) keep its commits, so its changes stay visible after the branch is gone.
-- Texts are Markdown of at most 20,000 characters, without pictures; links lead only to `http`, `https` and `mailto` addresses. Comments can be deleted by who wrote them, by the owner and by admins, as long as nobody has answered them; approvals and requests for changes stay.
+- Texts are Markdown of at most 20,000 characters, without pictures. All texts of a page share what looking for the ends of marks may cost, and each has a part of its own that is enough for what people write; links lead only to `http`, `https` and `mailto` addresses. Comments can be deleted by who wrote them, by the owner and by admins, as long as nobody has answered them; approvals and requests for changes stay.
 - The first push of a new branch prints the address where a pull request can be opened.
 
 ## 6. Git access
@@ -206,7 +206,7 @@ Git's "smart HTTP" protocol:
 | `POST /{owner}/{repo}.git/git-upload-pack` | `git upload-pack --stateless-rpc` | Read |
 | `POST /{owner}/{repo}.git/git-receive-pack` | `git receive-pack --stateless-rpc` | Write |
 
-- The command list at the start of a push request (old id, new id, ref) is read and permission is checked for each branch. Git is made to refuse unauthorized pushes and deletions by passing `-c receive.hideRefs=<ref>` to `receive-pack`. Authorized branches in the same push go through.
+- The command list at the start of a push request (old id, new id, ref) is read and permission is checked for each branch. Git is made to refuse unauthorized pushes and deletions by passing `-c receive.hideRefs=<ref>` to `receive-pack`. That hides all names below the ref as well, so authorized ones among them (`a/b` with a refused `a`) are named again with `!`. Authorized branches in the same push go through.
 - For each refused branch the user sees a message such as `JustGitNet: main branch'ine push yetkiniz yok.`
 - If force permission is missing for any branch in the push, `-c receive.denyNonFastForwards=true` is added. Git does not apply this setting per branch: if branches with and without force permission are force-pushed together, the permitted one is refused too, and succeeds when pushed on its own.
 - Permissions are read again on every push and are never written to the repository's config file.
@@ -216,7 +216,7 @@ Git's "smart HTTP" protocol:
 - Clients may gzip large request bodies; the server decompresses them.
 - Bodies and responses are streamed, never collected in memory.
 - ASP.NET Core's default 30 MB limit is raised for `git-receive-pack`. **[Decision]** The limit is configurable and defaults to 2 GB. It also applies to the size after decompression. A body may take six hours at most.
-- A user gets at most 8 git requests at the same time over all tokens; 40 more wait for their turn, and beyond that the answer is `429`. Failed logins with a token are logged at most 30 times a minute, with the number of those left out.
+- A user gets at most 8 git requests at the same time over all tokens; 40 more wait for their turn, and beyond that the answer is `429`. All users together get 32 at the same time; the rest waits. Failed logins with a token are logged at most 30 times a minute, with the number of those left out.
 - `git` is started without a shell, with an argument list. If the client disconnects, the process is terminated.
 - No hooks of the hosted repositories run. The only hook is the server's own, see section 6.2.
 

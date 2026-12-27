@@ -25,6 +25,18 @@ public class PushPolicyTests
         Assert.Equal(new DeniedRef(refName, message), Assert.Single(decision.Denied));
 
     [Fact]
+    public void Git_hides_what_is_denied_and_nothing_below_it()
+    {
+        RefCommand[] commands = [Create("refs/heads/a/b/c/d"), Create("refs/heads/a/b"), Create("refs/heads/a"), Create("refs/heads/a/b/c"), Create("refs/heads/ab")];
+        var decision = new PushDecision([new DeniedRef("refs/heads/a/b/c", ""), new DeniedRef("refs/heads/a", "")], DenyNonFastForwards: false);
+        Assert.Equal(["refs/heads/a", "!refs/heads/a/b", "refs/heads/a/b/c", "!refs/heads/a/b/c/d"], decision.HideRules(commands, 2, 1000));
+
+        // Too many for a command: then all below are refused as well, never more allowed.
+        Assert.Equal(["refs/heads/a", "refs/heads/a/b/c"], decision.HideRules(commands, 1, 1000));
+        Assert.Equal(["refs/heads/a", "refs/heads/a/b/c"], decision.HideRules(commands, 2, 10));
+    }
+
+    [Fact]
     public void Where_the_disk_sees_no_difference_a_name_has_one_spelling()
     {
         IReadOnlyList<DeniedRef> Denied(IReadOnlyCollection<string>? taken, params RefCommand[] commands) =>

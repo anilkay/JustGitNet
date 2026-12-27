@@ -51,6 +51,24 @@ public class BranchRuleGitTests(AppFixture app) : IClassFixture<AppFixture>, IDi
         app.WithServiceAsync((AppDbContext db) => db.BranchRules.Where(r => r.RepositoryId == repo.Id).ExecuteDeleteAsync());
 
     [Fact]
+    public async Task A_refused_branch_does_not_take_those_below_its_name_with_it()
+    {
+        var (repo, _, ali) = await NewWorldAsync();
+        await app.AddRuleAsync(repo, "a");
+        await app.AddRuleAsync(repo, "a/b/gizli");
+
+        var push = await ali.Git.RunAsync(ali.Work, "push", "origin", "main:a", "main:a/b/acik", "main:a/b/gizli", "main:c");
+        Assert.NotEqual(0, push.ExitCode);
+        Assert.Contains("a branch'ine push yetkiniz yok", push.Error);
+        Assert.Contains("a/b/gizli branch'ine push yetkiniz yok", push.Error);
+        Assert.Equal(["a/b/acik", "c", "dev", "main"], (await BranchesAsync(ali)).Keys.Order(StringComparer.Ordinal));
+
+        // All or nothing stays so.
+        Assert.False(await PushAsync(ali, "--atomic", "main:a", "main:a/d"));
+        Assert.DoesNotContain("a/d", await BranchesAsync(ali));
+    }
+
+    [Fact]
     public async Task Rewriting_and_deleting_need_force()
     {
         var (repo, _, ali) = await NewWorldAsync();

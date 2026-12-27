@@ -7,7 +7,38 @@ namespace JustGitNet.Git;
 /// <summary>A ref the user may not change, with the reason to show.</summary>
 public sealed record DeniedRef(string RefName, string Message);
 
-public sealed record PushDecision(IReadOnlyList<DeniedRef> Denied, bool DenyNonFastForwards);
+public sealed record PushDecision(IReadOnlyList<DeniedRef> Denied, bool DenyNonFastForwards)
+{
+    /// <summary>
+    /// What git must hide to refuse the denied refs and no others. It hides all names below a hidden one too ("a/b" with "a"), so the
+    /// allowed ones among them are named with a "!". Of the rules that fit a name git takes the last, and here that is the longest.
+    /// </summary>
+    /// <param name="maxShown">Beyond so many allowed ones, or so many characters, all below a denied name are refused: a command has an end.</param>
+    public IReadOnlyList<string> HideRules(IReadOnlyList<RefCommand> commands, int maxShown, int maxLength)
+    {
+        var denied = Denied.Select(d => d.RefName).ToHashSet(StringComparer.Ordinal);
+        var shown = commands.Select(c => c.RefName).Where(name => !denied.Contains(name) && IsBelowDenied(name)).Distinct().ToList();
+        if (shown.Count > maxShown || shown.Sum(name => name.Length) > maxLength)
+        {
+            shown.Clear();
+        }
+
+        return [.. denied.Select(name => (Name: name, Rule: name)).Concat(shown.Select(name => (Name: name, Rule: "!" + name))).OrderBy(r => r.Name.Length).Select(r => r.Rule)];
+
+        bool IsBelowDenied(string name)
+        {
+            for (var slash = name.IndexOf('/'); slash >= 0; slash = name.IndexOf('/', slash + 1))
+            {
+                if (denied.Contains(name[..slash]))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+}
 
 /// <summary>Turns a user's branch rights into what git must refuse in one push.</summary>
 public static class PushPolicy

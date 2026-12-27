@@ -132,6 +132,8 @@ public sealed class PullSolveTests(AppFixture app) : IClassFixture<AppFixture>
     [InlineData("<<<<<<< baska\n<<<<<<< T\nx\n=======\n>>>>>>> S\n=======\n", "<<<<<<< baska\n[x\n|]=======\n")]
     [InlineData("<<<<<<< T\nx\n=======\n=======\ny\n>>>>>>> S\n", null)]
     [InlineData("<<<<<<< T\nx\n=======\ny\n", null)]
+    [InlineData("<<<<<<< T\nx\n=======\nsahte\n>>>>>>> S\ndaha\n=======\ny\n>>>>>>> S\nb\n", null)]
+    [InlineData(">>>>>>> S\n<<<<<<< T\nx\n=======\ny\n>>>>>>> S\n", null)]
     [InlineData("a\n", null)]
     [InlineData("a\n<<<<<<< T\nb\n<<<<<<< T\n1\n=======\n2\n>>>>>>> S\n", null)]
     [InlineData("<<<<<<< T\n1\n<<<<<<< T\n=======\n2\n>>>>>>> S\n", null)]
