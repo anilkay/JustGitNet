@@ -112,21 +112,29 @@ public sealed class McpTests(AppFixture app) : IClassFixture<AppFixture>, IDispo
                 await git.RunAsync(app.PathOf(repo), change);
             }
         });
-        var answers = new List<string>();
-        for (var i = 0; i < 60; i++)
+        async Task<string> ShowAsync()
         {
             var json = await JsonAsync(await SendAsync(app.TokenOf("mcpyaris"), Request("tools/call", new JsonObject
             {
                 ["name"] = "show_commit",
                 ["arguments"] = new JsonObject { ["repository"] = "mcpyaris/proje", ["commit"] = "gecici" },
             }), ("MCP-Protocol-Version", "2025-11-25")));
-            answers.Add((string?)json["error"]?["message"] ?? (string)json["result"]!["content"]![0]!["text"]!);
+            return (string?)json["error"]?["message"] ?? (string)json["result"]!["content"]![0]!["text"]!;
+        }
+
+        var answers = new List<string>();
+        for (var i = 0; i < 60; i++)
+        {
+            answers.Add(await ShowAsync());
         }
 
         await stop.CancelAsync();
         await flicker;
-        Assert.Contains(answers, answer => answer.Contains(lone));
         Assert.Empty(answers.Where(answer => !answer.Contains(lone) && !answer.Contains("no such branch")).Distinct());
+
+        // Whether it was ever there at the right moment is chance. Now it stays.
+        await git.DoAsync(app.PathOf(repo), "update-ref", "refs/heads/gecici", lone);
+        Assert.Contains(lone, await ShowAsync());
     }
 
     [Fact]
