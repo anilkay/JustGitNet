@@ -55,6 +55,8 @@ git config --global user.email smoke@example.com
 git config --global init.defaultBranch main
 
 browse() { curl -sS --fail-with-body -b "$WORK/cookies" -c "$WORK/cookies" "$@"; }
+# The whole page is read first: grep stops at what it finds, and curl would fail because nobody takes the rest.
+shows() { browse -o "$WORK/page" "$1" && grep -q -- "$2" "$WORK/page"; }
 status() { browse -o /dev/null -w '%{http_code}' "$@"; }
 token() { browse "$URL$1" | sed -n 's/.*name="__RequestVerificationToken" type="hidden" value="\([^"]*\)".*/\1/p' | head -n 1; }
 
@@ -93,7 +95,7 @@ echo "merhaba" > "$WORK/first/oku.txt"
 git -C "$WORK/first" add oku.txt
 git -C "$WORK/first" commit -q -m "İlk commit"
 git -C "$WORK/first" push -q origin main
-browse "$URL/ali/proje" | grep -q "İlk commit" || fail "the commit is not on the page"
+shows "$URL/ali/proje" "İlk commit" || fail "the commit is not on the page"
 
 step "refuses a push with a key in it"
 echo "TOKEN=$ACCESS" > "$WORK/first/app.env"
@@ -104,8 +106,8 @@ grep -q "app.env, satır 1" "$WORK/refused" || fail "the refusal does not name t
 git -C "$WORK/first" reset -q --hard origin/main
 
 step "shows files and where their lines came from"
-browse "$URL/ali/proje/files" | grep -q "oku.txt" || fail "the file is not listed"
-browse "$URL/ali/proje/files/oku.txt" | grep -q "Bütün satırlar bu durakta bindi" || fail "the file's line does not work"
+shows "$URL/ali/proje/files" "oku.txt" || fail "the file is not listed"
+shows "$URL/ali/proje/files/oku.txt" "Bütün satırlar bu durakta bindi" || fail "the file's line does not work"
 [ "$(browse "$URL/ali/proje/raw/oku.txt")" = "merhaba" ] || fail "the download is not the file"
 
 step "shows what a merge would change"
@@ -114,9 +116,9 @@ echo "dünya" >> "$WORK/first/oku.txt"
 git -C "$WORK/first" commit -q -a -m "Dev"
 git -C "$WORK/first" push -q origin dev
 git -C "$WORK/first" switch -q main
-browse "$URL/ali/proje/merge-preview?branch=dev" | grep -q "Conflict yok" || fail "the merge preview does not work"
-browse "$URL/ali/proje/cherry?branch=dev" | grep -q "1 commit eksik" || fail "the list of missing commits does not work"
-browse "$URL/ali/proje/cherry-pick/$(git -C "$WORK/first" rev-parse dev)" | grep -q "Conflict yok" || fail "the cherry-pick preview does not work"
+shows "$URL/ali/proje/merge-preview?branch=dev" "Conflict yok" || fail "the merge preview does not work"
+shows "$URL/ali/proje/cherry?branch=dev" "1 commit eksik" || fail "the list of missing commits does not work"
+shows "$URL/ali/proje/cherry-pick/$(git -C "$WORK/first" rev-parse dev)" "Conflict yok" || fail "the cherry-pick preview does not work"
 
 step "refuses a push with a read-only token"
 READER=$(browse "$URL/account?handler=CreateToken" --data-urlencode "name=reader" --data-urlencode "rights=read" \
@@ -129,7 +131,7 @@ done | tr '\n' ' ' | grep -q "upload 200 receive 403" || fail "the read-only tok
 step "lists a tag and packs its files"
 git -C "$WORK/first" tag -a v1.0 -m "İlk sürüm" main
 git -C "$WORK/first" push -q origin v1.0
-browse "$URL/ali/proje/tags" | grep -q "İlk sürüm" || fail "the tag is not listed"
+shows "$URL/ali/proje/tags" "İlk sürüm" || fail "the tag is not listed"
 browse -o "$WORK/v1.0.zip" "$URL/ali/proje/archive?tag=v1.0"
 [ "$(head -c 2 "$WORK/v1.0.zip")" = PK ] || fail "the archive is not a zip file"
 
@@ -159,11 +161,11 @@ grep -q "Son sıkıştırma" "$WORK/storage" || fail "the repository was not pac
 git ls-remote "$REMOTE" >/dev/null || fail "the packed repository cannot be read"
 
 step "searches all branches"
-browse "$URL/ali/proje/search?branch=*&q=D%C3%9CNYA" | grep -q "<mark>dünya</mark>" || fail "the search does not find a word in other letters"
+shows "$URL/ali/proje/search?branch=*&q=D%C3%9CNYA" "<mark>dünya</mark>" || fail "the search does not find a word in other letters"
 
 step "counts commits and lists files"
-browse "$URL/ali/proje/stats" | grep -q "En yoğun sefer" || fail "the statistics do not work"
-browse "$URL/ali/proje/file-list" | grep -q '"oku.txt"' || fail "the list of paths does not work"
+shows "$URL/ali/proje/stats" "En yoğun sefer" || fail "the statistics do not work"
+shows "$URL/ali/proje/file-list" '"oku.txt"' || fail "the list of paths does not work"
 
 step "archives a repository and records it"
 [ "$(status "$URL/ali/kopya/settings?handler=Archive" --data-urlencode "value=true" \
@@ -187,7 +189,7 @@ ask() { curl -sS --fail-with-body "$URL/mcp" -H "Authorization: Bearer $1" -H "C
 READ='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_file","arguments":{"repository":"ali/proje","path":"oku.txt"}}}'
 ask "$ACCESS" "$READ" | grep -q 'merhaba' || fail "an agent cannot read a file"
 if ask "jgn_wrong" "$READ" >/dev/null 2>&1; then fail "an agent got in without a token"; fi
-curl -fsS "$URL/mcp/SKILL.md" | grep -q "^name: justgitnet" || fail "the skill cannot be downloaded"
+shows "$URL/mcp/SKILL.md" "^name: justgitnet" || fail "the skill cannot be downloaded"
 
 step "undoes a force push"
 LOST=$(git -C "$WORK/first" rev-parse main)
@@ -203,7 +205,7 @@ step "opens and merges a pull request"
 git -C "$WORK/first" push -q origin main:refs/heads/hedef
 NEW="$URL/ali/proje/pulls/new?branch=dev&into=hedef"
 [ "$(status "$NEW" --data-urlencode "title=Dünya da gelsin" --data-urlencode "__RequestVerificationToken=$(token /account)")" = 302 ] || fail "no pull request was opened"
-browse "$URL/ali/proje/pulls/1" | grep -q "Conflict yok" || fail "the pull request does not say whether there is a conflict"
+shows "$URL/ali/proje/pulls/1" "Conflict yok" || fail "the pull request does not say whether there is a conflict"
 [ "$(status "$URL/ali/proje/pulls/1?handler=Merge" --data-urlencode "head=$(git -C "$WORK/first" rev-parse dev)" \
     --data-urlencode "way=merge" --data-urlencode "__RequestVerificationToken=$(token /account)")" = 302 ] || fail "the pull request was not merged"
 git -C "$WORK/first" fetch -q origin

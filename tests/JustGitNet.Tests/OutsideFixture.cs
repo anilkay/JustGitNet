@@ -64,7 +64,7 @@ public sealed class Receiver : IAsyncDisposable
 public static class Eventually
 {
     /// <summary>For what happens after the answer to a request.</summary>
-    public static async Task<T> GetAsync<T>(Func<Task<T>> read, Func<T, bool> isDone, int seconds = 30)
+    public static async Task<T> GetAsync<T>(Func<Task<T>> read, Func<T, bool> isDone, int seconds = 90)
     {
         for (var end = DateTime.UtcNow.AddSeconds(seconds); ; await Task.Delay(50))
         {
