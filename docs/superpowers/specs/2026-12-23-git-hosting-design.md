@@ -327,7 +327,7 @@ Plain, server-rendered pages. The interface language is Turkish. JavaScript is u
 | `/{owner}/{repo}/pushes` | Who pushed what and when, with buttons to undo |
 | `/{owner}/{repo}/tags` | Tags with their messages, newest first |
 | `/{owner}/{repo}/archive` | All files of a branch, tag or commit as one zip file |
-| `/{owner}/{repo}/stats` | Numbers of one branch: languages, commits by week, day and hour, and who wrote them |
+| `/{owner}/{repo}/stats` | Numbers of one branch: languages, commits by week, day and hour, lines added and removed by week, pull requests merged into it by month and how long the middle one was open, and who wrote the commits |
 | `/{owner}/{repo}/file-list` | The paths of all files as JSON, for the window that finds a file |
 | `/{owner}/{repo}/search` | Finds a text in the files and file names of one branch or all |
 | `/{owner}/{repo}/pulls/{number}/since/{commit}` | What is new in a pull request since somebody looked at that commit |
@@ -649,7 +649,7 @@ Tests connect a real `git` client to the running application.
 41. A renamed repository keeps its commits, permissions and record of pushes. An archived one refuses pushes from everyone, over git and on the page of pushes, and can still be cloned.
 42. The page of a commit shows a changed picture before and after, whatever characters its path has, and each file can be opened from there. Side by side shows the same lines as one below the other.
 43. The window finds a file of the chosen branch by letters of its path, with the keyboard alone, also when the path has spaces or letters outside ASCII. Those who cannot read a repository cannot get its list of paths.
-44. The statistics count commits by person, week and hour correctly, also when a commit's clock was wrong, and do not count files of others as code of the repository.
+44. The statistics count commits by person, week and hour correctly, also when a commit's clock was wrong, and do not count files of others as code of the repository. Lines are counted by week without those of merges and of files of others; a week far larger than the rest is cut off in the drawing and says so. Counting lines is given up after five seconds, and the rest of the page is shown without it.
 45. Every change to accounts, permissions, tokens and settings appears once in the log of changes, with the user who made it, and stays there when the repository is deleted. No secret appears in it, and only admins can open it.
 46. A pull request merged on the web gives the target the same files as `git merge` would, appears in the record of pushes, and is merged once however often the button is pressed. With a conflict nothing changes.
 47. Nobody can merge a pull request into a branch they could not push to. Those who cannot read a repository cannot see its pull requests.

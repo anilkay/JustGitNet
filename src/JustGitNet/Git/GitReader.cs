@@ -50,6 +50,7 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
     // Both can be as long as whoever pushed them likes.
     private const int MaxMessageLength = 64 * 1024;
     private const int MaxDiffLength = 4 * 1024 * 1024;
+    private const int MaxPathLength = 4096;
 
     /// <summary>The newest are listed. More are of no use on a page.</summary>
     public const int MaxTags = 500;
@@ -222,6 +223,22 @@ public sealed class GitReader(GitRunner git, ILogger<GitReader> logger)
         var lines = result.Output.TrimEnd('\n').Split('\n');
         var isCut = lines.Length > CommitStats.MaxCommits;
         return CommitStats.Parse(isCut ? string.Join('\n', lines[..CommitStats.MaxCommits]) : result.Output, now, isCut);
+    }
+
+    /// <summary>
+    /// How many lines the commits up to a tip added and removed in the last year, without those of merges, which others wrote.
+    /// Null if there is too much of it. The tip must be an id taken from git.
+    /// </summary>
+    public async Task<LineStats?> CountLinesAsync(string repoPath, string tip, DateTimeOffset now, CancellationToken ct = default)
+    {
+        // By the time of the commit, which is never before that of the work in it unless a clock was wrong.
+        var since = new DateTimeOffset(CommitStats.FirstMonday(now), TimeOnly.MinValue, TimeSpan.Zero).ToUnixTimeSeconds();
+        var result = await git.RunAsync(
+            ["--git-dir", repoPath, "log", "--format=%x00%at", "--numstat", "--no-merges", Invariant($"--since-as-filter={since}"), Invariant($"-n{CommitStats.MaxCommits}"), tip, "--"],
+            ct, MaxPathLength, cutAt: MaxDiffLength);
+        return result.IsCut ? null
+            : result.ExitCode != 0 ? throw new InvalidOperationException($"git log failed: {result.Error.Trim()}")
+            : LineStats.Parse(result.Output, now);
     }
 
     /// <summary>The newest commits behind these ids whose message matches, whatever the case. The option tells git how to read the pattern.</summary>

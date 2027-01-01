@@ -494,6 +494,19 @@ form > .people { margin-top: 1rem; }
 .weeks, .hours { --line: light-dark(#2447d8, #8ea2ff); }
 .weeks li:hover, .hours td:hover { background: var(--surface-2); }
 .weeks .month { position: absolute; top: calc(100% + .25rem); left: 0; color: var(--muted); font-size: .75rem; white-space: nowrap; }
+.legend + .weeks-top { margin-top: .75rem; }
+.weeks + .hint { margin-top: 2rem; }
+.line-added { --part: light-dark(#2447d8, #338ced); }
+.line-removed { --part: light-dark(#d9480f, #e76624); }
+.by-line { gap: 0; border-bottom: 0; }
+.by-line svg { height: 10rem; }
+.by-line rect { fill: var(--part); }
+.by-line .beyond { fill: var(--surface); }
+.by-line line { stroke: var(--control-border); }
+.numbers + .by-month { margin-top: 1rem; }
+.by-month svg { height: 8rem; }
+.by-month text { fill: var(--text); font-size: .875rem; text-anchor: middle; }
+.by-month .month { left: 50%; translate: -50% 0; }
 [data-tip]:hover::after { content: attr(data-tip); position: absolute; z-index: 1; bottom: calc(100% + .25rem); left: 50%; translate: -50% 0; padding: .25rem .625rem; color: var(--sign-text); background: var(--sign); border: 1px solid var(--sign-muted); border-radius: 4px; font-size: .8125rem; white-space: nowrap; pointer-events: none; }
 [data-tip].near-start:hover::after { left: 0; translate: 0 0; }
 [data-tip].near-end:hover::after { left: auto; right: 0; translate: 0 0; }
@@ -505,12 +518,16 @@ form > .people { margin-top: 1rem; }
 .hours td { position: relative; padding: 0; text-align: center; background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat; }
 .hours svg { display: block; margin: auto; }
 .hours circle { fill: var(--line); }
+.rows.people { display: block; }
 .people > li { flex-wrap: nowrap; }
 .people .row-name { flex: 0 1 14rem; }
 .people meter { --line: light-dark(#2447d8, #8ea2ff); flex: 1 1 6rem; min-width: 3rem; margin: 0; }
 .people meter::-webkit-meter-bar { background: var(--surface-2); border: 0; }
 .people meter::-webkit-meter-optimum-value { background: var(--line); }
 .people meter::-moz-meter-bar { background: var(--line); }
+.people .year { --line: light-dark(#2447d8, #8ea2ff); position: relative; flex: 0 0 10rem; border-bottom: 1px solid var(--border); }
+.people .year svg { display: block; width: 100%; height: 1.5rem; }
+.people .year path { fill: var(--line); }
 .people .row-end { min-width: 6rem; text-align: right; }
 
 /* Settings */
@@ -544,6 +561,8 @@ summary { width: fit-content; padding: .25rem 0; color: var(--accent); cursor: p
     .topbar nav { gap: .875rem; }
     .topbar .keys { display: none; }
     .weeks .month.odd { display: none; }
+    .by-month .month { font-size: .6875rem; }
+    .people .year, .year-hint { display: none; }
     .rows .row-actions { flex-basis: 100%; margin-left: 0; }
     .picks .subject { flex-basis: 100%; }
     .picks .meta { flex: 1 1 0; }

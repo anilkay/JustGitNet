@@ -13,6 +13,12 @@ namespace JustGitNet.Repos;
 /// <summary>A pull request in a list: how many comments it has, and what those who reviewed it say now.</summary>
 public sealed record PullSummary(PullRequest Pull, int Comments, int Approvals, int Objections);
 
+/// <summary>How many were merged in each month, how long the one in the middle was open until then, and how many are open now.</summary>
+public sealed record PullStats(IReadOnlyList<(DateOnly Month, int Merged)> Months, TimeSpan? Median, int Open)
+{
+    public const int MonthCount = 12;
+}
+
 /// <summary>What somebody says of the changes. It is outdated once the source has other commits.</summary>
 public sealed record PullReview(User User, bool IsApproval, string CommitId, bool IsOutdated);
 
@@ -94,6 +100,22 @@ public sealed class PullService(
 
     public Task<int> CountOpenAsync(int repoId, CancellationToken ct = default) =>
         db.PullRequests.CountAsync(p => p.RepositoryId == repoId && p.State == PullState.Open, ct);
+
+    /// <summary>What was merged into a branch in the last twelve months, this one included, with pull requests.</summary>
+    public async Task<PullStats> CountMergedAsync(int repoId, string target, DateTimeOffset now, CancellationToken ct = default)
+    {
+        var first = new DateOnly(now.UtcDateTime.Year, now.UtcDateTime.Month, 1).AddMonths(1 - PullStats.MonthCount);
+        var start = new DateTimeOffset(first, TimeOnly.MinValue, TimeSpan.Zero);
+        var into = db.PullRequests.Where(p => p.RepositoryId == repoId && p.Target == target);
+        var merged = (await into.Where(p => p.State == PullState.Merged && p.EndedAt >= start).Select(p => new { p.CreatedAt, p.EndedAt }).ToListAsync(ct))
+            .ConvertAll(p => (At: p.EndedAt!.Value.UtcDateTime, Took: p.EndedAt.Value - p.CreatedAt));
+        var counts = merged.ToLookup(p => (p.At.Year, p.At.Month));
+        var times = merged.ConvertAll(p => p.Took).Order().ToList();
+        return new PullStats(
+            [.. Enumerable.Range(0, PullStats.MonthCount).Select(first.AddMonths).Select(month => (month, counts[(month.Year, month.Month)].Count()))],
+            times.Count == 0 ? null : (times[(times.Count - 1) / 2] + times[times.Count / 2]) / 2,
+            await into.CountAsync(p => p.State == PullState.Open, ct));
+    }
 
     public async Task<(IReadOnlyList<PullSummary> Items, bool HasNext)> ListAsync(int repoId, PullState state, int page, CancellationToken ct = default)
     {

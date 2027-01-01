@@ -81,7 +81,7 @@ public sealed class FileReader(GitRunner git)
     }
 
     /// <summary>Written by others or by a program, by the usual names for it.</summary>
-    private static bool IsForeign(string path) =>
+    internal static bool IsForeign(string path) =>
         path.Split('/').SkipLast(1).Any(folder => folder is "node_modules" or "vendor" or "third_party" or "dist") || path.EndsWith(".min.js", StringComparison.Ordinal) || path.EndsWith(".min.css", StringComparison.Ordinal);
 
     public async Task<FileContent> ReadAsync(string repoPath, TreeEntry file, CancellationToken ct = default)

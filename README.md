@@ -18,7 +18,8 @@ It is meant for a small team that wants its code on its own server:
 - co-authors beside the author, whether people or tools such as Claude Code
 - a list of tags with their messages, and a zip file of any branch, tag or commit
 - a window that finds a file while you type its name, and shortcuts for the keyboard (press `?`)
-- statistics of a branch: languages, commits of the last year, and a timetable of the hours they were written in
+- statistics of a branch: languages, commits and changed lines of the last year, merged pull requests, a timetable of the hours
+  commits were written in, and who wrote them
 - a search in the code, file names and commit messages of one branch or of all of them
 - a check that refuses a push with a key or token in it, before it is too late
 - a record of who pushed what and when, with a button that undoes a force push or a deletion for 90 days

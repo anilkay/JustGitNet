@@ -10,7 +10,8 @@
     <h2>Bu sayılar nereden geliyor?</h2>
     <p>Hepsi git geçmişinden okunur: her commit'te yazanın adı ve saati vardır. Az commit az iş demek değildir; bir commit bir satır da olabilir, bir haftalık iş de.</p>
     <pre><code>git shortlog -sn
-git log --since="1 year ago" --oneline</code></pre>
+git log --since="1 year ago" --oneline
+git log --since="1 year ago" --numstat</code></pre>
 </aside>
 @if (Model.Branch is not { } branch)
 {
@@ -100,6 +101,98 @@ git log --since="1 year ago" --oneline</code></pre>
         </ol>
     }
 </section>
+@if (Model.Lines is not { } lines)
+{
+    <section class="card">
+        <h2>Satırlar</h2>
+        <p class="muted">Son bir yılda değişen satırları saymak uzun sürdü ve durduruldu.</p>
+    </section>
+}
+else if (lines.Scale > 0)
+{
+    // Both directions have the same scale, so that they can be compared.
+    double scale = lines.Scale;
+    var above = Math.Min(lines.Weeks.Max(week => week.Added), scale);
+    var below = Math.Min(lines.Weeks.Max(week => week.Removed), scale);
+    var zero = 100 * above / (above + below);
+    double HeightOf(long count) => count == 0 ? 0 : Math.Max(100 * Math.Min(count, scale) / (above + below), 0.8);
+    var isBeyond = lines.Weeks.Any(week => week.Added > scale || week.Removed > scale);
+    <section class="card">
+        <h2>Satırlar</h2>
+        <p class="muted">Son bir yılda haftalara göre eklenen ve silinen satırlar. Değişen satır, hem silinmiş hem eklenmiş sayılır.</p>
+        <ul class="legend">
+            <li><svg class="line-added" width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="3"></rect></svg><span>Eklenen <strong>@StatsModel.Count(lines.Added)</strong></span></li>
+            <li><svg class="line-removed" width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="3"></rect></svg><span>Silinen <strong>@StatsModel.Count(lines.Removed)</strong></span></li>
+        </ul>
+        <p class="weeks-top">@StatsModel.Count((long)above)</p>
+        <ol class="weeks by-line">
+            @foreach (var (index, (monday, added, removed)) in lines.Weeks.Index())
+            {
+                var tip = $"{StatsModel.DateOf(monday)} haftası: {StatsModel.Count(added)} eklendi, {StatsModel.Count(removed)} silindi";
+                var (up, down) = (HeightOf(added), HeightOf(removed));
+                <li data-tip="@tip" class="@(index < 14 ? "near-start" : index >= CommitStats.WeekCount - 14 ? "near-end" : null)">
+                    <svg role="img" aria-label="@tip">
+                        <rect class="line-added" x="8%" width="84%" y="@StatsModel.Number(zero - up)%" height="@StatsModel.Number(up)%"></rect>
+                        <rect class="line-removed" x="8%" width="84%" y="@StatsModel.Number(zero)%" height="@StatsModel.Number(down)%"></rect>
+                        @if (added > scale)
+                        {
+                            <rect class="beyond" width="100%" y="@StatsModel.Number(zero - up + 6)%" height="3"></rect>
+                        }
+                        @if (removed > scale)
+                        {
+                            <rect class="beyond" width="100%" y="@StatsModel.Number(zero + down - 6)%" height="3"></rect>
+                        }
+                        <line x1="0" x2="100%" y1="@StatsModel.Number(zero)%" y2="@StatsModel.Number(zero)%"></line>
+                    </svg>
+                    @if (monday.Day <= 7 && index < CommitStats.WeekCount - 1)
+                    {
+                        <span class="month @(monday.Month % 2 == 0 ? "odd" : null)" aria-hidden="true">@StatsModel.MonthOf(monday)</span>
+                    }
+                </li>
+            }
+        </ol>
+        @if (isBeyond)
+        {
+            <p class="hint">Ortasından kesik çubuklar ölçeğe sığmıyor; gerçek sayı, üzerine gelince görünür.</p>
+        }
+    </section>
+}
+@if (Model.Pulls is { } pulls && (pulls.Open > 0 || pulls.Median is not null))
+{
+    var mostMerged = pulls.Months.Max(month => month.Merged);
+    <section class="card">
+        <h2>Pull request'ler</h2>
+        <dl class="numbers">
+            <div><dt>bir yılda merge</dt><dd>@pulls.Months.Sum(month => month.Merged)</dd></div>
+            @if (pulls.Median is { } median)
+            {
+                <div><dt>açılıştan merge'e, ortanca</dt><dd>@StatsModel.Duration(median)</dd></div>
+            }
+            <div><dt>şu an açık</dt><dd><a href="@Model.Path/pulls">@pulls.Open</a></dd></div>
+        </dl>
+        @if (mostMerged > 0)
+        {
+            <ol class="weeks by-month" aria-label="Aylara göre merge edilenler">
+                @foreach (var (month, merged) in pulls.Months)
+                {
+                    // Room for the number above the highest bar.
+                    var height = merged == 0 ? 0 : Math.Max(82.0 * merged / mostMerged, 2);
+                    <li>
+                        <svg role="img" aria-label="@StatsModel.MonthOf(month) @month.Year: @merged merge">
+                            <rect x="20%" width="60%" y="@StatsModel.Number(100 - height)%" height="@StatsModel.Number(height)%" rx="2"></rect>
+                            @if (merged > 0)
+                            {
+                                <g><text x="50%" y="@StatsModel.Number(100 - height)%" dy="-6">@merged</text></g>
+                            }
+                        </svg>
+                        <span class="month" aria-hidden="true">@StatsModel.MonthOf(month)</span>
+                    </li>
+                }
+            </ol>
+        }
+        <p class="hint">Yalnızca <strong>@branch.Name</strong> branch'ine açılanlar.</p>
+    </section>
+}
 @{
     var busiest = stats.Hours.SelectMany((row, day) => row.Select((commits, hour) => (day, hour, commits))).MaxBy(cell => cell.commits);
 }
@@ -142,18 +235,29 @@ git log --since="1 year ago" --oneline</code></pre>
         </div>
         <p class="hint">Saatler, commit'i yazan kişinin kendi saatidir.</p>
     </section>
+    var shown = stats.People.Take(StatsModel.MaxPeople).ToList();
+    var bestWeek = shown.Max(person => person.Weeks.Max());
     <h2>Yazanlar</h2>
     <ul class="card rows people">
-        @foreach (var person in stats.People.Take(StatsModel.MaxPeople))
+        @foreach (var person in shown)
         {
             <li>
                 <partial name="_Avatar" model="person.Name" />
                 <span class="row-name">@(person.Name.Length > 0 ? person.Name : "(adsız)")</span>
                 <meter min="0" max="@stats.People[0].Total" value="@person.Total" aria-hidden="true"></meter>
+                @if (bestWeek > 0)
+                {
+                    var year = $"Son bir yılda {person.Weeks.Sum()} commit";
+                    <span class="year" data-tip="@year"><svg viewBox="0 @(-bestWeek) @CommitStats.WeekCount @bestWeek" preserveAspectRatio="none" role="img" aria-label="@year"><path d="@StatsModel.Bars(person.Weeks)"></path></svg></span>
+                }
                 <span class="row-end muted">@(person.Commits > 0 ? $"{person.Commits} commit" : "")@(person is { Commits: > 0, Shared: > 0 } ? ", " : "")@(person.Shared > 0 ? $"{person.Shared} kez yan yazar" : "")</span>
             </li>
         }
     </ul>
+    @if (bestWeek > 0)
+    {
+        <p class="hint year-hint">Çizgi bütün commit'leri, yanındaki çizim son bir yılı haftalara göre gösterir. Çizimlerin ölçeği herkeste aynıdır.</p>
+    }
     @if (stats.People.Count > StatsModel.MaxPeople)
     {
         <p class="hint">Ve @(stats.People.Count - StatsModel.MaxPeople) kişi daha.</p>
