@@ -69,7 +69,7 @@ public sealed class LineTalk
 
     /// <summary>
     /// The line a comment is about, in a change that may have moved it. It is the same line only if its text is, and if its text
-    /// tells little, something before it has to be the same as well.
+    /// tells little, something before it has to be the same as well, or its number if nothing was before it.
     /// </summary>
     public static int? FindAgain(FileDiff file, PullEvent root)
     {
@@ -109,7 +109,7 @@ public sealed class LineTalk
             }
         }
 
-        return best is { } found && (found.Same > 1 || quoted.Count == 1 || quoted[0].Count(char.IsLetterOrDigit) >= 4) ? found.Index : null;
+        return best is { } found && (found.Same > 1 || quoted.Count == 1 && found.Distance == 0 || quoted[0].Count(char.IsLetterOrDigit) >= 4) ? found.Index : null;
     }
 
     /// <summary>

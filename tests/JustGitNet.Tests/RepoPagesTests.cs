@@ -209,4 +209,33 @@ public class PublicUrlTests(PublicUrlApp app) : IClassFixture<PublicUrlApp>
         using var browser = await WebClient.LoggedInAsync(app, "ali");
         Assert.Contains("https://git.example.com/ali/proje.git", await browser.GetTextAsync("/ali/proje"));
     }
+
+    /// <summary>The proxy may not say that the visitor came over HTTPS, or may not be believed.</summary>
+    [Theory]
+    [InlineData("git.example.com", true)]
+    [InlineData("GIT.example.com", true)]
+    [InlineData("git.example.com:8080", false)]
+    [InlineData("localhost", false)] // Straight to the server, where a browser would not send such a cookie back.
+    public async Task Cookies_for_the_public_address_are_for_https_only(string host, bool secure)
+    {
+        var name = $"cerez{host.Length}{host[0]}{(int)host[0]}".ToLowerInvariant();
+        await app.AddUserAsync(name);
+        using var http = new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }) { BaseAddress = app.BaseAddress };
+        http.DefaultRequestHeaders.Host = host;
+        var form = await http.GetAsync("/login");
+        var formCookie = form.Headers.GetValues("Set-Cookie").First();
+        var token = System.Text.RegularExpressions.Regex.Match(
+            await form.Content.ReadAsStringAsync(), "__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
+        using var post = new HttpRequestMessage(HttpMethod.Post, "/login")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["Username"] = name, ["Password"] = "parola-12345", ["__RequestVerificationToken"] = token }),
+        };
+        post.Headers.Add("Cookie", formCookie.Split(';')[0]);
+
+        var response = await http.SendAsync(post);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var session = Assert.Single(response.Headers.GetValues("Set-Cookie"), c => c.StartsWith("justgitnet="));
+        Assert.Equal((secure, secure), (formCookie.Contains("; secure", StringComparison.OrdinalIgnoreCase), session.Contains("; secure", StringComparison.OrdinalIgnoreCase)));
+    }
 }

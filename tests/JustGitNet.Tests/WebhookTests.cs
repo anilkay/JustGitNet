@@ -248,6 +248,17 @@ public partial class WebhookTests(OutsideFixture app) : IClassFixture<OutsideFix
     }
 
     [Fact]
+    public async Task Addresses_are_only_read_by_who_may_change_them()
+    {
+        await app.WithServiceAsync((WebhookService hooks) => hooks.AddAsync(_user, _repo.Id, "https://ci.example.com/gizli"));
+        var writer = await app.AddUserAsync("adresokur" + _repo.Id);
+        await app.GrantAsync(_repo, writer, AccessLevel.Write);
+
+        Assert.Equal("https://ci.example.com/gizli", Assert.Single(await app.WithServiceAsync((WebhookService hooks) => hooks.ListAsync(_user, _repo.Id))).Url);
+        Assert.Empty(await app.WithServiceAsync((WebhookService hooks) => hooks.ListAsync(writer, _repo.Id)));
+    }
+
+    [Fact]
     public async Task Number_of_webhooks_is_limited()
     {
         var results = new List<OpStatus>();

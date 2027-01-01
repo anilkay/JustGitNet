@@ -234,6 +234,9 @@ public sealed class PullLineTests(AppFixture app) : IClassFixture<AppFixture>
     [InlineData("{|}|x|{|}", "{|}|x|y|{|}", 5, 6)] // The same text twice: what stands before it decides.
     [InlineData("x|}", "y|}", 2, null)] // A bracket alone tells nothing.
     [InlineData("x|return sonuç;", "y|return sonuç;", 2, 2)]
+    [InlineData("}|a|b", "x|}|y", 1, null)] // Nothing was before it, so a bracket elsewhere is another one.
+    [InlineData("{|a", "{|b", 1, 1)]
+    [InlineData("return sonuç;|b", "y|return sonuç;", 1, 2)]
     public void A_line_is_found_again_by_its_text(string before, string after, int line, int? expected)
     {
         static FileDiff File(string text) => new("a", null, FileChange.Modified, false, 0, 0,

@@ -333,10 +333,14 @@ public sealed partial class GitHttpHandler(
         }
 
         var body = context.Request.Body;
+        if ("gzip".Equals(context.Request.Headers.ContentEncoding, StringComparison.OrdinalIgnoreCase))
+        {
+            body = new GZipStream(body, CompressionMode.Decompress, leaveOpen: true);
+            context.Response.RegisterForDispose(body);
+        }
+
         return new LimitedStream(
-            "gzip".Equals(context.Request.Headers.ContentEncoding, StringComparison.OrdinalIgnoreCase)
-                ? new GZipStream(body, CompressionMode.Decompress)
-                : body,
+            body,
             maxBytes,
             options.Value.IdleTimeout,
             MaxBodyTime);

@@ -22,6 +22,11 @@ public sealed class AppOptions
     public string AddressFor(HttpRequest request) =>
         string.IsNullOrWhiteSpace(PublicUrl) ? $"{request.Scheme}://{request.Host}" : PublicUrl.Trim().TrimEnd('/');
 
+    /// <summary>Whether the request is for the address users see, and that one is HTTPS.</summary>
+    public bool IsForPublicHttps(HttpRequest request) =>
+        Uri.TryCreate(PublicUrl?.Trim(), UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps
+        && address.Authority.Equals(request.Host.Value, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Networks whose forwarded headers are believed. Empty means loopback only.</summary>
     public string[] TrustedProxyNetworks { get; set; } = [];
 

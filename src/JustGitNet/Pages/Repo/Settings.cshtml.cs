@@ -232,7 +232,7 @@ public sealed class SettingsModel(
             .ToListAsync(ct);
         KnownChecks = await db.CommitChecks.Where(check => check.RepositoryId == id).GroupBy(check => check.Name)
             .Select(group => new { Name = group.Key, Last = group.Max(check => check.Id) }).OrderByDescending(item => item.Last).Take(10).Select(item => item.Name).ToListAsync(ct);
-        Webhooks = await webhooks.ListAsync(id, ct);
+        Webhooks = await webhooks.ListAsync(HttpContext.CurrentUser(), id, ct);
         Mirror = await mirrors.FindAsync(id, ct);
         return Page();
     }

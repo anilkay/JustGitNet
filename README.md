@@ -87,6 +87,8 @@ The proxy should
   container, or if you name its network**, for example `-e JustGitNet__TrustedProxyNetworks__0=10.89.0.0/24` for a container
   network. Otherwise all visitors count as one for the login limit, and cookies and links are those of plain HTTP. The log
   names the address of a proxy that is not known. Do not name a network that your users are in.
+- belong to an address that is set as `PublicUrl`. If that one starts with `https://`, the cookies are marked as HTTPS only even
+  when the proxy does not say how the visitor came.
 - keep the original `Host` header, or set `PublicUrl`, so that the clone addresses on the pages are right.
 - allow large request bodies and not collect them first. In nginx: `client_max_body_size 0` and
   `proxy_request_buffering off`.
@@ -305,6 +307,9 @@ Pull requests send a `pull_request` event when they are opened, closed, merged o
 Check the signature on the other side: `X-Hub-Signature-256` is the HMAC-SHA256 of the body with the key that is shown once
 when you add the webhook. "Dene" sends a `ping`, and the page shows how the last message went. If the other side does not
 answer, there are two more attempts within about a minute.
+
+**Set `PublicUrl` if you use webhooks.** Without it, the addresses in a message, such as `clone_url`, start with the host name that
+the client named in its push, and whoever may push could name another one.
 
 The server calls public addresses only, over HTTPS. For a CI server in your own network, an admin has to open that network
 with the setting `AllowedPrivateNetworks`. Do not open the network where your databases are.

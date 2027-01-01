@@ -59,7 +59,7 @@ Releases with files or notes of their own are out of scope too; the interface li
 
 ### Sessions
 
-- Web: a cookie that is `HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS; 14 days, extended with use.
+- Web: a cookie that is `HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS, or if the request is for the host of a `PublicUrl` that starts with `https://`; 14 days, extended with use.
 - When a password changes or an account is deactivated, web sessions become invalid on their next request.
 - **[Decision]** After 5 failed attempts within 15 minutes for the same username and IP pair, `429` is returned for 15 minutes. So it is after 100 failures for a username from everywhere, and after 50 from one address with any username, since addresses can be many or, behind a proxy that is trusted too widely, made up. These two do not hold for the address from where that user logged in last; otherwise anybody could lock anybody out. The counters live in memory and reset on restart. They cover the web login only. Whoever changes their password gets five attempts at the current one in the same way.
 - The error message does not reveal whether the username or the password was wrong, or that the account is deactivated.

@@ -15,9 +15,14 @@ public sealed class WebhookService(
     private const string Characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     private const int SecretLength = 40;
 
-    /// <summary>With their whole addresses in Url, as far as they can still be read.</summary>
-    public async Task<IReadOnlyList<Webhook>> ListAsync(int repoId, CancellationToken ct = default)
+    /// <summary>With their whole addresses in Url, as far as they can still be read. None for a user who may not change them.</summary>
+    public async Task<IReadOnlyList<Webhook>> ListAsync(User actor, int repoId, CancellationToken ct = default)
     {
+        if (await RefuseAsync(actor, repoId) is not null)
+        {
+            return [];
+        }
+
         var hooks = await db.Webhooks.AsNoTracking().Where(h => h.RepositoryId == repoId).OrderBy(h => h.Id).ToListAsync(ct);
         hooks.ForEach(hook => hook.Url = AddressOf(hook, box) ?? hook.Url);
         return hooks;

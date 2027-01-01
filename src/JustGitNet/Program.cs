@@ -113,7 +113,11 @@ services.AddHttpClient(WebhookSender.ClientName, client => client.Timeout = Time
     .RemoveAllLoggers();
 
 services.AddSessions();
-services.AddAntiforgery(antiforgery => antiforgery.Cookie.Name = "justgitnet-form");
+services.AddAntiforgery(antiforgery =>
+{
+    antiforgery.Cookie.Name = "justgitnet-form";
+    antiforgery.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+});
 services.AddRazorPages(pages =>
 {
     pages.Conventions.AuthorizeFolder("/");
@@ -156,6 +160,16 @@ app.Use((context, next) =>
     return next(context);
 });
 app.UseForwardedHeaders();
+app.Use((context, next) =>
+{
+    // A proxy may not say so, or not be believed. The cookies would then be sent without encryption as well.
+    if (context.RequestServices.GetRequiredService<IOptions<AppOptions>>().Value.IsForPublicHttps(context.Request))
+    {
+        context.Request.Scheme = Uri.UriSchemeHttps;
+    }
+
+    return next(context);
+});
 app.UseSecurityHeaders();
 app.UseExceptionHandler("/error/500");
 app.UseStatusCodePagesWithReExecute("/error/{0}");

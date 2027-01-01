@@ -48,7 +48,7 @@ public sealed class CheckService(AppDbContext db, RepoService repos, GitReader r
         text = string.Concat(text.Select(c => char.IsControl(c) ? ' ' : c)).Trim();
         if (text.Length > MaxTextLength)
         {
-            text = GitReader.Shorten(text, MaxTextLength);
+            text = GitReader.Shorten(text, MaxTextLength - 1);
         }
 
         // The write lock keeps two results of the same name apart.

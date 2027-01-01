@@ -124,6 +124,8 @@ public sealed class StatusTests(AppFixture app) : IClassFixture<AppFixture>, IDi
         await AssertAsync(HttpStatusCode.NotFound, new { state = "success" }, commit[..10]);
         await AssertAsync(HttpStatusCode.NotFound, new { state = "success" }, "main");
         await AssertAsync(HttpStatusCode.Created, new { state = "success", description = new string('ş', 2000) });
+        var text = await app.WithServiceAsync((AppDbContext db) => db.CommitChecks.Where(c => c.CommitId == commit).Select(c => c.Text).SingleAsync());
+        Assert.Equal(new string('ş', CheckService.MaxTextLength - 1) + "…", text);
     }
 
     [Fact]
