@@ -21,7 +21,7 @@
 > **Not (30 Aralık 2026):** Bu bölüm `cddd803` commit'indeki durumu anlatır ve sonrasında
 > güncellenmedi. `ff7bd0d` ve `c582f10` ile düzeltilenler aşağıdaki tabloda hâlâ "Açık" ya da
 > "Kısmen" görünür. Güncel durum, her bulgunun kendi başlığının altındaki **Durum** satırındadır.
-> Durum satırı olmayan bulgular düzeltilmedi; etkileri küçük ya da bilinçli tasarım tercihleri.
+> Kod kalitesi listesinde işareti olmayan maddeler düzeltilmedi; etkileri küçük.
 
 İncelenen düzeltme commit'leri (üzerine ayrıca `61edbb7` AgentGuide ve `387d1b9` çift yönlü sync
 commit'leri gelmişti):
@@ -421,6 +421,8 @@ uygulayın ve canlı DB'nin `wal` olduğunu doğrulayan test ekleyin.
 ## Düşük
 
 ### D1 — Oturum çerezi yalnızca istek HTTPS görünüyorsa `Secure`; HSTS/HTTPS yönlendirmesi yok
+> **Durum: KISMEN DÜZELTİLDİ** — `1f6bbb7`: `PublicUrl` `https://` ile başlıyorsa, proxy bildirmese de çerez `Secure` oluyor. HSTS ve yönlendirme proxy'nin işi.
+
 `src/JustGitNet/Accounts/Session.cs:24-33`, `src/JustGitNet/Web/SecurityHeaders.cs:5-15`, `src/JustGitNet/Program.cs:146-172`
 Cookie `SameAsRequest` + 14 gün kalıcı (`IsPersistent = true`). Proxy TLS sonlandırıp
 `X-Forwarded-Proto` iletmezse veya doğrudan HTTP erişilirse çerez `Secure` olmadan gider. HSTS yok.
@@ -436,6 +438,8 @@ Cookie `SameAsRequest` + 14 gün kalıcı (`IsPersistent = true`). Proxy TLS son
 **Öneri:** Middleware'i sonrasına alın veya `Response.OnStarting` ile ekleyin.
 
 ### D3 — `PublicUrl` boşken URL'ler `Host` başlığından türetiliyor; `AllowedHosts: "*"`
+> **Durum: BELGELENDİ** — `1f6bbb7`: README, webhook kullanılıyorsa `PublicUrl` ayarlanmasını söylüyor. Ayarlanmadığında adres hâlâ istekten alınıyor.
+
 `src/JustGitNet/AppOptions.cs:18-23`, `src/JustGitNet/appsettings.json:9,15`, `src/JustGitNet/Outside/PushEvents.cs:14-17, 67`, `src/JustGitNet/Mcp/McpEndpoint.cs:25-27`
 Webhook payload'larındaki `clone_url`/`html_url`/`compare`, clone komutları, MCP URL'si ve anonim
 `/mcp/SKILL.md` içeriği `request.Host`'u yansıtır. Proxy/vhost yanlış yapılandırmasında saldırgan
@@ -497,6 +501,8 @@ yok (`Write` dışı Read sayılıyor) ama tutarsız kayıt/denetim metni oluşu
 **Öneri:** Değeri string bağlayıp yalnızca `Read`/`Write` eşleyin veya `Enum.IsDefined` doğrulayın.
 
 ### D10 — GET istekleri kullanıcı durumunu değiştiriyor (okundu işareti / yolculuk durakları)
+> **Durum: BİLİNÇLİ TERCİH** — Yalnızca kullanıcının kendi "okundu" işareti değişiyor.
+
 `src/JustGitNet/Pages/Repo/Pull.cshtml.cs:107-118` (`waiting.LookAsync`), `src/JustGitNet/Repos/WaitingService.cs:107-132`, `src/JustGitNet/Pages/Shared/_Layout.cshtml:3-4`, `src/JustGitNet/Learning/Journey.cs:78-97`
 PR sayfasının GET'i "sizi bekleyenler" öğesini okundu işaretler; `_Layout` her sayfa render'ında
 `TakeNewAsync` ile `IsSeen` günceller. SameSite=Lax çerezle üst düzey çapraz-site linki/prefetch
@@ -527,6 +533,8 @@ try içine alın.
 **Öneri:** Staging + rollback, toplam boyut/entry bütçesi, ayrıştırma hatalarını sarmalayın.
 
 ### D13 — Yedek dosyası bütünlük kontrolü var, kimlik doğrulama (imza/HMAC) yok
+> **Durum: BİLİNÇLİ TERCİH** — README, yedeğin sunucu kadar korunmasını söylüyor.
+
 `src/JustGitNet/Backup/BackupService.cs:190-225, 233-273`, `src/JustGitNet/Backup/BackupManifest.cs:7-18`
 gzip CRC/ISIZE ve DB `integrity_check` yalnızca bozulmayı yakalar; yedeği değiştirebilen biri
 `app.db`'ye admin ekleyip CRC'yi yeniden hesaplayabilir. README yedeğin sunucu kadar korunmasını
@@ -624,6 +632,8 @@ onayladığı için yetki yükseltmesi değil, içerik karışıklığı.
 git merge-tree sonucuyla doğrulayın.
 
 ### D24 — `LineTalk.FindAgain` tek satırlık alıntıyı yeterince ayırt edici olmadan kabul ediyor
+> **Durum: DÜZELTİLDİ** — `1f6bbb7`: az şey anlatan tek satır, yalnızca satır numarası da aynıysa aynı satır sayılıyor.
+
 `src/JustGitNet/Repos/LineTalk.cs:74-113`
 `quoted.Count == 1` durumunda `Same == 1` olsa bile eşleşme kabul ediliyor; sonraki commit'te
 aynı satırın üstüne benzer bir satır eklenirse yorum yanlış satıra bağlanabilir (gösterim hatası;
@@ -639,6 +649,8 @@ merge `JudgeAsync` ise saymıyor. UX yanılgısı (yetki bypass'ı yok).
 **Öneri:** Ortak bir değerlendirme yardımcısı paylaşın.
 
 ### D26 — `BranchPattern`'de `/` içermeyen joker önekler beklenenden geniş eşleşiyor
+> **Durum: BİLİNÇLİ TERCİH** — Desen, README'de ve ayarlar sayfasında "bir başlangıç ve ardından `*`" olarak anlatılıyor.
+
 `src/JustGitNet/Access/BranchPattern.cs:20-50, 62-65`
 `release*` kuralı `releases`, `release-old` gibi branch'leri de kapsar; `main*` `main`'i de eşler.
 UI metni `release/*` örneği veriyor.
@@ -682,13 +694,15 @@ geri yükleten operatör diski doldurabilir.
   **B2 — `ShowCommitAsync` null-forgiving yarışı:** `src/JustGitNet/Mcp/McpTools.cs:505-509`
   İkinci `FindCommitAsync` sonucu `!` ile açılıyor; branch arada silinirse `NullReferenceException`
   (500) oluşur, `Refusal` dönmek doğru olur.
-- **B3 — `CheckService` küçük hataları:** `CheckService.cs:78` boş dizide `Max` fırlatıyor (çağıranlar
+- **[DÜZELTİLDİ]** (`1f6bbb7`: metin 200 karakteri aşmıyor. `Max` yalnızca kontrolü olan commit için çağrılıyor.)
+  **B3 — `CheckService` küçük hataları:** `CheckService.cs:78` boş dizide `Max` fırlatıyor (çağıranlar
   şimdilik guard'lı); `SaveAsync` `Shorten` ile 200 sınırını 1 karakter aşabiliyor (`:46-49`).
 - **[FALSE POSITIVE]** (Klasörler `IgnoreInaccessible` ile okunuyor, erişilemeyenler zaten atlanıyor.)
   **B4 — Depolama hata yönetimi:** `src/JustGitNet/Repos/StorageService.cs:36-67` klasör
   okuma/`Parallel.ForEach` istisnalarını yakalamıyor; `FolderSize.cs:13-36` yalnızca `IOException`
   yakalıyor (`UnauthorizedAccessException` admin Storage sayfasını 500 yapabilir).
-- **B5 — `GZipStream` dispose edilmiyor:** `GitHttpEndpoints.cs:317-323` `OpenBody` içinde
+- **[DÜZELTİLDİ]** (`1f6bbb7`)
+  **B5 — `GZipStream` dispose edilmiyor:** `GitHttpEndpoints.cs:317-323` `OpenBody` içinde
   decompressor `LimitedStream`'e sarılıp bırakılıyor; native zlib kaynağı finalizer'a kalıyor.
 - **[FALSE POSITIVE]** (Git tag mesajını NUL karakterinde kesiyor, kayma olmuyor.)
   **B6 — `GitReader.ListTagsAsync` NUL içeren tag mesajında kayıyor:** `GitReader.cs:77-104`
@@ -714,7 +728,8 @@ geri yükleten operatör diski doldurabilir.
 - **B12 — `SecretBox` tek sabit purpose, kayıt bazlı AAD yok:** `SecretBox.cs:12`. DB yazma
   erişimi olan biri ciphertext'i kayıtlar arasında taşıyabilir; ayrıca anahtarlar veri klasöründe
   yan yana (O15'e bakın). Entity id içeren purpose önerilir.
-- **B13 — Servis katmanında yetki çağırana bağlı:** `WebhookService.ListAsync(int repoId)` aktör
+- **[DÜZELTİLDİ]** (`1f6bbb7`: webhook adreslerini yalnızca onları değiştirebilen okuyabiliyor.)
+  **B13 — Servis katmanında yetki çağırana bağlı:** `WebhookService.ListAsync(int repoId)` aktör
   almıyor (düz URL + şifreli secret döner); `WaitingService.ListAsync` repo id'lerine güveniyor.
   Bugünkü çağrılar doğru ama yeni bir sayfa unutursa sızıntı riski; servis içinde kontrol edin.
 - **B14 — Token ömrü / parola değişimi (belgeli tasarım):** README'ye göre token'lar süresiz ve
